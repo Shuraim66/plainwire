@@ -18,21 +18,21 @@ import { Node, RequestTree } from './ui/tree';
 function paths(): { root: string; apiDir: string } | undefined {
   const ws = vscode.workspace.workspaceFolders?.[0];
   if (!ws) return undefined;
-  const folder = vscode.workspace.getConfiguration('localApiClient').get<string>('folder', 'api') || 'api';
+  const folder = vscode.workspace.getConfiguration('plainwire').get<string>('folder', 'api') || 'api';
   return { root: ws.uri.fsPath, apiDir: path.resolve(ws.uri.fsPath, folder) };
 }
 
 function requirePaths(): { root: string; apiDir: string } | undefined {
   const p = paths();
-  if (!p) void vscode.window.showWarningMessage('Local API Client: open a folder or workspace first. Requests are stored as files inside it.');
+  if (!p) void vscode.window.showWarningMessage('Plainwire: open a folder or workspace first. Requests are stored as files inside it.');
   return p;
 }
 
 export function activate(ctx: vscode.ExtensionContext): void {
-  const out = vscode.window.createOutputChannel('Local API Client');
+  const out = vscode.window.createOutputChannel('Plainwire');
   const env = new EnvManager(ctx, paths);
   const tree = new RequestTree(() => paths()?.apiDir);
-  const view = vscode.window.createTreeView('localApiClient.requests', { treeDataProvider: tree, showCollapseAll: true });
+  const view = vscode.window.createTreeView('plainwire.requests', { treeDataProvider: tree, showCollapseAll: true });
   ctx.subscriptions.push(out, env, view);
 
   // Refresh tree + open editors when files change on disk (git checkout, edits, etc).
@@ -62,7 +62,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
   ctx.subscriptions.push({ dispose: () => watcher?.dispose() });
   ctx.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('localApiClient.folder')) {
+      if (e.affectsConfiguration('plainwire.folder')) {
         watcher?.dispose();
         watcher = setupWatcher();
         tree.refresh();
@@ -86,9 +86,9 @@ export function activate(ctx: vscode.ExtensionContext): void {
 
   const reg = (id: string, fn: (...args: never[]) => unknown) => ctx.subscriptions.push(vscode.commands.registerCommand(id, fn));
 
-  reg('localApiClient.refresh', () => tree.refresh());
+  reg('plainwire.refresh', () => tree.refresh());
 
-  reg('localApiClient.newRequest', async (node?: Node) => {
+  reg('plainwire.newRequest', async (node?: Node) => {
     if (!requirePaths()) return;
     const dir = targetDir(node)!;
     const input = await vscode.window.showInputBox({
@@ -108,7 +108,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     RequestPanel.open(ctx, env, file);
   });
 
-  reg('localApiClient.newFolder', async (node?: Node) => {
+  reg('plainwire.newFolder', async (node?: Node) => {
     if (!requirePaths()) return;
     const parent = targetDir(node)!;
     const name = await vscode.window.showInputBox({ prompt: 'Collection / folder name', placeHolder: 'users' });
@@ -117,21 +117,21 @@ export function activate(ctx: vscode.ExtensionContext): void {
     tree.refresh();
   });
 
-  reg('localApiClient.openRequest', (node?: RequestNode) => {
+  reg('plainwire.openRequest', (node?: RequestNode) => {
     if (node?.type === 'request') RequestPanel.open(ctx, env, node.file);
   });
 
-  reg('localApiClient.sendRequest', (node?: Node) => {
+  reg('plainwire.sendRequest', (node?: Node) => {
     if (node?.type === 'request') {
       RequestPanel.open(ctx, env, node.file).requestSend();
       return;
     }
     const p = RequestPanel.active();
     if (p) p.requestSend();
-    else void vscode.window.showInformationMessage('Open a request first (click one in the Local API Client view).');
+    else void vscode.window.showInformationMessage('Open a request first (click one in the Plainwire view).');
   });
 
-  reg('localApiClient.renameItem', async (node?: Node) => {
+  reg('plainwire.renameItem', async (node?: Node) => {
     const n = node ?? view.selection[0];
     if (!n) return;
     const name = await vscode.window.showInputBox({ prompt: 'New name', value: n.name });
@@ -149,7 +149,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     tree.refresh();
   });
 
-  reg('localApiClient.deleteItem', async (node?: Node) => {
+  reg('plainwire.deleteItem', async (node?: Node) => {
     const n = node ?? view.selection[0];
     if (!n) return;
     const what = n.type === 'folder' ? `folder "${n.name}" and all requests in it` : `request "${n.name}"`;
@@ -165,8 +165,8 @@ export function activate(ctx: vscode.ExtensionContext): void {
     tree.refresh();
   });
 
-  reg('localApiClient.switchEnvironment', () => env.pick());
-  reg('localApiClient.openEnvironments', () => env.openFile());
+  reg('plainwire.switchEnvironment', () => env.pick());
+  reg('plainwire.openEnvironments', () => env.openFile());
 
   // ---------- Importers ----------
   const runImport = async (results: ImportResult[]) => {
@@ -200,7 +200,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     out.show(true);
     tree.refresh();
     env.notifyChanged();
-    void vscode.window.showInformationMessage(`Imported ${reqs} request(s). See the "Local API Client" output for details and anything skipped.`);
+    void vscode.window.showInformationMessage(`Imported ${reqs} request(s). See the "Plainwire" output for details and anything skipped.`);
   };
 
   const pickFiles = async (title: string, folders = false) =>
@@ -212,7 +212,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
       filters: folders ? undefined : { JSON: ['json'] },
     });
 
-  reg('localApiClient.importThunder', async () => {
+  reg('plainwire.importThunder', async () => {
     const ws = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
     const tcConfig = vscode.workspace.getConfiguration('thunder-client');
     const extra: string[] = [];
@@ -238,12 +238,12 @@ export function activate(ctx: vscode.ExtensionContext): void {
     if (uris?.length) await runImport(uris.map((u) => importPath(u.fsPath)));
   });
 
-  reg('localApiClient.importPostman', async () => {
+  reg('plainwire.importPostman', async () => {
     const uris = await pickFiles('Postman collection (v2.1) or environment JSON');
     if (uris?.length) await runImport(uris.map((u) => importPath(u.fsPath)));
   });
 
-  reg('localApiClient.import', async () => {
+  reg('plainwire.import', async () => {
     const pick = await vscode.window.showQuickPick(
       [
         { label: 'Thunder Client', description: 'local data or exported JSON', id: 'thunder' },
@@ -254,11 +254,11 @@ export function activate(ctx: vscode.ExtensionContext): void {
     );
     if (!pick) return;
     if (pick.id === 'thunder') {
-      await vscode.commands.executeCommand('localApiClient.importThunder');
+      await vscode.commands.executeCommand('plainwire.importThunder');
       return;
     }
     if (pick.id === 'postman') {
-      await vscode.commands.executeCommand('localApiClient.importPostman');
+      await vscode.commands.executeCommand('plainwire.importPostman');
       return;
     }
     const uris = await pickFiles('Files to import');
@@ -266,7 +266,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
   });
 
   // ---------- Runner ----------
-  reg('localApiClient.runFolder', async (node?: Node) => {
+  reg('plainwire.runFolder', async (node?: Node) => {
     const p = requirePaths();
     if (!p) return;
     let folder: FolderNode | undefined = node?.type === 'folder' ? node : undefined;
@@ -299,7 +299,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     const panel = new RunnerPanel(ctx, folder.name, items.length, env.active);
     let cancelled = false;
     panel.onDispose(() => (cancelled = true));
-    const timeoutMs = vscode.workspace.getConfiguration('localApiClient').get<number>('timeoutMs', 30000);
+    const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
     const summary = await runCollection(items, env.varMaps(), sendRequest, {
       timeoutMs,
       isCancelled: () => cancelled,

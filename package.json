@@ -1,14 +1,14 @@
 {
-  "name": "local-api-client",
-  "displayName": "Local API Client - No Account, Git-Native",
-  "description": "A no-account, offline, git-native API client. Requests are plain JSON files in your workspace. Imports Thunder Client and Postman collections.",
+  "name": "plainwire",
+  "displayName": "Plainwire - Git-Native REST Client, No Login",
+  "description": "Git-native, offline REST/HTTP client with no login. Requests are plain JSON files in your workspace that diff cleanly in git. Imports Thunder Client and Postman collections.",
   "version": "0.1.0",
   "publisher": "shuraim",
   "license": "MIT",
   "icon": "media/icon.png",
   "repository": {
     "type": "git",
-    "url": "https://github.com/shuraim/local-api-client"
+    "url": "https://github.com/shuraim/plainwire"
   },
   "engines": {
     "vscode": "^1.85.0"
@@ -18,15 +18,16 @@
     "Other"
   ],
   "keywords": [
-    "api",
     "rest",
+    "api",
     "http",
     "client",
-    "postman",
-    "thunder client",
     "git",
-    "offline",
-    "no account"
+    "collections",
+    "postman import",
+    "thunder import",
+    "no login",
+    "offline"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
@@ -36,216 +37,216 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "localApiClient",
-          "title": "Local API Client",
+          "id": "plainwire",
+          "title": "Plainwire",
           "icon": "media/activity.svg"
         }
       ]
     },
     "views": {
-      "localApiClient": [
+      "plainwire": [
         {
-          "id": "localApiClient.requests",
+          "id": "plainwire.requests",
           "name": "Requests"
         }
       ]
     },
     "viewsWelcome": [
       {
-        "view": "localApiClient.requests",
-        "contents": "No requests yet. Requests are stored as JSON files in the api/ folder of your workspace.\n[New Request](command:localApiClient.newRequest)\n[Import from Thunder Client](command:localApiClient.importThunder)\n[Import Postman Collection](command:localApiClient.importPostman)"
+        "view": "plainwire.requests",
+        "contents": "No requests yet. Requests are stored as JSON files in the api/ folder of your workspace.\n[New Request](command:plainwire.newRequest)\n[Import from Thunder Client](command:plainwire.importThunder)\n[Import Postman Collection](command:plainwire.importPostman)"
       }
     ],
     "commands": [
       {
-        "command": "localApiClient.newRequest",
+        "command": "plainwire.newRequest",
         "title": "New Request",
-        "category": "Local API",
+        "category": "Plainwire",
         "icon": "$(add)"
       },
       {
-        "command": "localApiClient.newFolder",
+        "command": "plainwire.newFolder",
         "title": "New Collection Folder",
-        "category": "Local API",
+        "category": "Plainwire",
         "icon": "$(new-folder)"
       },
       {
-        "command": "localApiClient.openRequest",
+        "command": "plainwire.openRequest",
         "title": "Open Request",
-        "category": "Local API"
+        "category": "Plainwire"
       },
       {
-        "command": "localApiClient.sendRequest",
+        "command": "plainwire.sendRequest",
         "title": "Send Request",
-        "category": "Local API",
+        "category": "Plainwire",
         "icon": "$(play)"
       },
       {
-        "command": "localApiClient.renameItem",
+        "command": "plainwire.renameItem",
         "title": "Rename",
-        "category": "Local API"
+        "category": "Plainwire"
       },
       {
-        "command": "localApiClient.deleteItem",
+        "command": "plainwire.deleteItem",
         "title": "Delete",
-        "category": "Local API"
+        "category": "Plainwire"
       },
       {
-        "command": "localApiClient.refresh",
+        "command": "plainwire.refresh",
         "title": "Refresh",
-        "category": "Local API",
+        "category": "Plainwire",
         "icon": "$(refresh)"
       },
       {
-        "command": "localApiClient.import",
+        "command": "plainwire.import",
         "title": "Import...",
-        "category": "Local API",
+        "category": "Plainwire",
         "icon": "$(cloud-download)"
       },
       {
-        "command": "localApiClient.importThunder",
+        "command": "plainwire.importThunder",
         "title": "Import from Thunder Client",
-        "category": "Local API"
+        "category": "Plainwire"
       },
       {
-        "command": "localApiClient.importPostman",
+        "command": "plainwire.importPostman",
         "title": "Import Postman Collection / Environment",
-        "category": "Local API"
+        "category": "Plainwire"
       },
       {
-        "command": "localApiClient.switchEnvironment",
+        "command": "plainwire.switchEnvironment",
         "title": "Switch Environment",
-        "category": "Local API",
+        "category": "Plainwire",
         "icon": "$(server-environment)"
       },
       {
-        "command": "localApiClient.runFolder",
+        "command": "plainwire.runFolder",
         "title": "Run Collection",
-        "category": "Local API",
+        "category": "Plainwire",
         "icon": "$(run-all)"
       },
       {
-        "command": "localApiClient.openEnvironments",
+        "command": "plainwire.openEnvironments",
         "title": "Edit Environments File",
-        "category": "Local API"
+        "category": "Plainwire"
       }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "localApiClient.newRequest",
-          "when": "view == localApiClient.requests",
+          "command": "plainwire.newRequest",
+          "when": "view == plainwire.requests",
           "group": "navigation@1"
         },
         {
-          "command": "localApiClient.newFolder",
-          "when": "view == localApiClient.requests",
+          "command": "plainwire.newFolder",
+          "when": "view == plainwire.requests",
           "group": "navigation@2"
         },
         {
-          "command": "localApiClient.switchEnvironment",
-          "when": "view == localApiClient.requests",
+          "command": "plainwire.switchEnvironment",
+          "when": "view == plainwire.requests",
           "group": "navigation@3"
         },
         {
-          "command": "localApiClient.import",
-          "when": "view == localApiClient.requests",
+          "command": "plainwire.import",
+          "when": "view == plainwire.requests",
           "group": "navigation@4"
         },
         {
-          "command": "localApiClient.refresh",
-          "when": "view == localApiClient.requests",
+          "command": "plainwire.refresh",
+          "when": "view == plainwire.requests",
           "group": "navigation@5"
         },
         {
-          "command": "localApiClient.runFolder",
-          "when": "view == localApiClient.requests",
+          "command": "plainwire.runFolder",
+          "when": "view == plainwire.requests",
           "group": "1_run"
         }
       ],
       "view/item/context": [
         {
-          "command": "localApiClient.sendRequest",
-          "when": "view == localApiClient.requests && viewItem == request",
+          "command": "plainwire.sendRequest",
+          "when": "view == plainwire.requests && viewItem == request",
           "group": "inline"
         },
         {
-          "command": "localApiClient.runFolder",
-          "when": "view == localApiClient.requests && viewItem == folder",
+          "command": "plainwire.runFolder",
+          "when": "view == plainwire.requests && viewItem == folder",
           "group": "inline"
         },
         {
-          "command": "localApiClient.newRequest",
-          "when": "view == localApiClient.requests && viewItem == folder",
+          "command": "plainwire.newRequest",
+          "when": "view == plainwire.requests && viewItem == folder",
           "group": "1_new"
         },
         {
-          "command": "localApiClient.newFolder",
-          "when": "view == localApiClient.requests && viewItem == folder",
+          "command": "plainwire.newFolder",
+          "when": "view == plainwire.requests && viewItem == folder",
           "group": "1_new"
         },
         {
-          "command": "localApiClient.renameItem",
-          "when": "view == localApiClient.requests",
+          "command": "plainwire.renameItem",
+          "when": "view == plainwire.requests",
           "group": "2_edit@1"
         },
         {
-          "command": "localApiClient.deleteItem",
-          "when": "view == localApiClient.requests",
+          "command": "plainwire.deleteItem",
+          "when": "view == plainwire.requests",
           "group": "2_edit@2"
         }
       ],
       "commandPalette": [
         {
-          "command": "localApiClient.openRequest",
+          "command": "plainwire.openRequest",
           "when": "false"
         },
         {
-          "command": "localApiClient.renameItem",
+          "command": "plainwire.renameItem",
           "when": "false"
         },
         {
-          "command": "localApiClient.deleteItem",
+          "command": "plainwire.deleteItem",
           "when": "false"
         }
       ]
     },
     "keybindings": [
       {
-        "command": "localApiClient.sendRequest",
+        "command": "plainwire.sendRequest",
         "key": "ctrl+alt+enter",
         "mac": "cmd+alt+enter"
       },
       {
-        "command": "localApiClient.newRequest",
+        "command": "plainwire.newRequest",
         "key": "ctrl+alt+n",
         "mac": "cmd+alt+n"
       },
       {
-        "command": "localApiClient.import",
+        "command": "plainwire.import",
         "key": "ctrl+alt+i",
         "mac": "cmd+alt+i"
       },
       {
-        "command": "localApiClient.switchEnvironment",
+        "command": "plainwire.switchEnvironment",
         "key": "ctrl+alt+e",
         "mac": "cmd+alt+e"
       }
     ],
     "configuration": {
-      "title": "Local API Client",
+      "title": "Plainwire",
       "properties": {
-        "localApiClient.folder": {
+        "plainwire.folder": {
           "type": "string",
           "default": "api",
           "description": "Workspace-relative folder that holds request files."
         },
-        "localApiClient.timeoutMs": {
+        "plainwire.timeoutMs": {
           "type": "number",
           "default": 30000,
           "description": "Request timeout in milliseconds."
         },
-        "localApiClient.historySize": {
+        "plainwire.historySize": {
           "type": "number",
           "default": 20,
           "description": "Number of recent responses kept in memory (never written to disk)."

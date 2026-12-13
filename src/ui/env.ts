@@ -5,7 +5,7 @@ import { emptyEnvironments, ENV_FILE, EnvironmentsFile, parseEnvironments, resol
 import { slugify } from '../model/schema';
 import { parseDotenv, VarMap } from '../model/variables';
 
-const ACTIVE_KEY = 'localApiClient.activeEnvironment';
+const ACTIVE_KEY = 'plainwire.activeEnvironment';
 
 /** Environments + .env handling. Values are never logged or shown in bulk. */
 export class EnvManager implements vscode.Disposable {
@@ -15,8 +15,8 @@ export class EnvManager implements vscode.Disposable {
 
   constructor(private ctx: vscode.ExtensionContext, private paths: () => { root: string; apiDir: string } | undefined) {
     this.status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
-    this.status.command = 'localApiClient.switchEnvironment';
-    this.status.tooltip = 'Local API Client: switch environment';
+    this.status.command = 'plainwire.switchEnvironment';
+    this.status.tooltip = 'Plainwire: switch environment';
     this.refreshStatus();
     this.status.show();
   }

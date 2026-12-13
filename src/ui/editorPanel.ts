@@ -66,7 +66,7 @@ export class RequestPanel {
   private readonly panel: vscode.WebviewPanel;
 
   private constructor(private ctx: vscode.ExtensionContext, private env: EnvManager, private file: string) {
-    this.panel = vscode.window.createWebviewPanel('localApiClient.request', path.basename(file, '.json'), vscode.ViewColumn.Active, {
+    this.panel = vscode.window.createWebviewPanel('plainwire.request', path.basename(file, '.json'), vscode.ViewColumn.Active, {
       enableScripts: true,
       retainContextWhenHidden: true,
       localResourceRoots: [vscode.Uri.joinPath(ctx.extensionUri, 'media')],
@@ -156,12 +156,12 @@ export class RequestPanel {
       return;
     }
     void this.panel.webview.postMessage({ type: 'sending', missing: built.missingVars });
-    const timeoutMs = vscode.workspace.getConfiguration('localApiClient').get<number>('timeoutMs', 30000);
+    const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
     const response = await sendRequest(built, { timeoutMs, signal: ctrl.signal });
     if (this.inflight !== ctrl) return; // superseded
     this.inflight = undefined;
     const entry: HistoryEntry = { at: new Date().toLocaleTimeString(), method: built.method, url: built.url, response };
-    const max = Math.max(1, vscode.workspace.getConfiguration('localApiClient').get<number>('historySize', 20));
+    const max = Math.max(1, vscode.workspace.getConfiguration('plainwire').get<number>('historySize', 20));
     this.history.unshift(entry);
     this.history.length = Math.min(this.history.length, max);
     void this.panel.webview.postMessage({
@@ -195,7 +195,7 @@ export class RequestPanel {
         break;
       }
       case 'switchEnv':
-        await vscode.commands.executeCommand('localApiClient.switchEnvironment');
+        await vscode.commands.executeCommand('plainwire.switchEnvironment');
         break;
       case 'openFile':
         await vscode.window.showTextDocument(vscode.Uri.file(this.file), { viewColumn: vscode.ViewColumn.Beside });

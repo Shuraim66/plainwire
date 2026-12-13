@@ -1,4 +1,4 @@
-# Local API Client - No Account, Git-Native
+# Plainwire - No Account, Git-Native
 
 A REST client for VS Code that keeps your requests as **plain JSON files in your repo**.
 No account. No sign-in. No telemetry. Works fully offline. Free core, forever - file storage will never be paywalled.
@@ -15,7 +15,7 @@ No account. No sign-in. No telemetry. Works fully offline. Free core, forever - 
 ## Getting started
 
 1. Open a folder in VS Code.
-2. Click the **Local API Client** icon in the activity bar.
+2. Click the **Plainwire** icon in the activity bar.
 3. Click **New Request** (or `Ctrl+Alt+N` / `Cmd+Alt+N`). A file like `api/get-users.json` is created and opened.
 4. Enter a URL and press **Send** (`Ctrl+Enter` inside the editor, or `Ctrl+Alt+Enter` / `Cmd+Alt+Enter`).
 
@@ -25,20 +25,20 @@ Tip: type `POST Create user` as the request name to pre-select the method.
 
 | Command | Keybinding |
 | --- | --- |
-| Local API: Send Request | `Ctrl+Alt+Enter` (`Cmd+Alt+Enter` on macOS) |
-| Local API: New Request | `Ctrl+Alt+N` (`Cmd+Alt+N`) |
-| Local API: Import... | `Ctrl+Alt+I` (`Cmd+Alt+I`) |
-| Local API: Switch Environment | `Ctrl+Alt+E` (`Cmd+Alt+E`) |
-| Local API: Run Collection | - |
-| Local API: Import from Thunder Client | - |
-| Local API: Import Postman Collection / Environment | - |
-| Local API: Edit Environments File | - |
+| Plainwire: Send Request | `Ctrl+Alt+Enter` (`Cmd+Alt+Enter` on macOS) |
+| Plainwire: New Request | `Ctrl+Alt+N` (`Cmd+Alt+N`) |
+| Plainwire: Import... | `Ctrl+Alt+I` (`Cmd+Alt+I`) |
+| Plainwire: Switch Environment | `Ctrl+Alt+E` (`Cmd+Alt+E`) |
+| Plainwire: Run Collection | - |
+| Plainwire: Import from Thunder Client | - |
+| Plainwire: Import Postman Collection / Environment | - |
+| Plainwire: Edit Environments File | - |
 
 Right-click items in the tree to rename, delete, add folders, or run a folder.
 
 ## File format (version 1)
 
-Everything lives under the folder set by `localApiClient.folder` (default `api/`).
+Everything lives under the folder set by `plainwire.folder` (default `api/`).
 
 ```
 api/
@@ -127,7 +127,7 @@ Unresolved variables are left as-is and shown as a warning above the editor.
 
 ## Importing
 
-The importer only **reads** the source. It never modifies or deletes Thunder Client or Postman data, and never overwrites existing files in your workspace (a second import of the same collection lands in `name-2/`). A summary with counts, plus everything that was skipped, is written to the **Local API Client** output channel.
+The importer only **reads** the source. It never modifies or deletes Thunder Client or Postman data, and never overwrites existing files in your workspace (a second import of the same collection lands in `name-2/`). A summary with counts, plus everything that was skipped, is written to the **Plainwire** output channel.
 
 Secret handling during import:
 
@@ -136,7 +136,7 @@ Secret handling during import:
 
 ### From Thunder Client
 
-Run **Local API: Import from Thunder Client**. It looks for Thunder Client data automatically:
+Run **Plainwire: Import from Thunder Client**. It looks for Thunder Client data automatically:
 
 - the extension's global storage for VS Code, VS Code Insiders, VSCodium, Cursor and Windsurf (`.../User/globalStorage/rangav.vscode-thunder-client`)
 - `thunder-tests/` in your open workspace folders (the "save to workspace" option)
@@ -159,7 +159,7 @@ Not converted yet (reported in the output): OAuth2/AWS/NTLM/other auth types, fi
 
 ### From Postman
 
-Run **Local API: Import Postman Collection / Environment** and select a collection exported as **v2.1** (v2.0 also works) and/or environment files.
+Run **Plainwire: Import Postman Collection / Environment** and select a collection exported as **v2.1** (v2.0 also works) and/or environment files.
 
 Converted: nested folders, URL (string or object form) with query params and `:path` variables, headers, raw/urlencoded/form-data/GraphQL bodies, `noauth`/basic/bearer auth with collection and folder inheritance, API key auth (as a header or query param), `pm.response.to.have.status(...)` tests as expected status, collection variables (as an environment) and environment files (secret-typed values go to `.env.<environment>`).
 
@@ -167,7 +167,7 @@ Not converted yet: scripts (other than recognising a status check), OAuth/Digest
 
 ## Collection runner
 
-Click the run icon on a folder (or **Local API: Run Collection**). Requests run one after another in tree order using the active environment. A request passes when the status equals its expected status (set in the editor's **Settings** tab), or is any 2xx when none is set. Results appear in a panel. Close the panel to stop the run.
+Click the run icon on a folder (or **Plainwire: Run Collection**). Requests run one after another in tree order using the active environment. A request passes when the status equals its expected status (set in the editor's **Settings** tab), or is any 2xx when none is set. Results appear in a panel. Close the panel to stop the run.
 
 ## Privacy
 
@@ -181,9 +181,9 @@ Click the run icon on a folder (or **Local API: Run Collection**). Requests run 
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `localApiClient.folder` | `api` | Workspace-relative folder holding request files. |
-| `localApiClient.timeoutMs` | `30000` | Request timeout in milliseconds. |
-| `localApiClient.historySize` | `20` | Responses kept in memory per editor. |
+| `plainwire.folder` | `api` | Workspace-relative folder holding request files. |
+| `plainwire.timeoutMs` | `30000` | Request timeout in milliseconds. |
+| `plainwire.historySize` | `20` | Responses kept in memory per editor. |
 
 ## Development
 

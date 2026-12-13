@@ -9,7 +9,7 @@ export class RunnerPanel {
   private summary: RunSummary | undefined;
 
   constructor(private ctx: vscode.ExtensionContext, private title: string, private total: number, private env: string | undefined) {
-    this.panel = vscode.window.createWebviewPanel('localApiClient.runner', `Run: ${title}`, vscode.ViewColumn.Active, {
+    this.panel = vscode.window.createWebviewPanel('plainwire.runner', `Run: ${title}`, vscode.ViewColumn.Active, {
       enableScripts: false,
       localResourceRoots: [vscode.Uri.joinPath(ctx.extensionUri, 'media')],
     });

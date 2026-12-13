@@ -62,7 +62,7 @@ export class RequestTree implements vscode.TreeDataProvider<Node> {
     item.iconPath = el.error ? new vscode.ThemeIcon('warning') : new vscode.ThemeIcon(methodIcon(el.method));
     item.command = el.error
       ? { command: 'vscode.open', title: 'Open File', arguments: [vscode.Uri.file(el.file)] }
-      : { command: 'localApiClient.openRequest', title: 'Open Request', arguments: [el] };
+      : { command: 'plainwire.openRequest', title: 'Open Request', arguments: [el] };
     return item;
   }
 }
