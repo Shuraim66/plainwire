@@ -1,0 +1,314 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import * as vscode from 'vscode';
+import { HTTP_METHODS, HttpMethod, newRequest } from './model/schema';
+import { createFolder, createRequestFile, flattenRequests, FolderNode, readRequest, renameFolder, renameRequestFile, RequestNode } from './model/store';
+import { importPath } from './importers';
+import { thunderCandidateDirs } from './importers/thunder';
+import { countRequests, ImportResult } from './importers/types';
+import { formatReport, writeImport } from './importers/writer';
+import { RunItem, runCollection } from './runner/runner';
+import { sendRequest } from './http/send';
+import { EnvManager } from './ui/env';
+import { RequestPanel } from './ui/editorPanel';
+import { RunnerPanel } from './ui/runnerPanel';
+import { Node, RequestTree } from './ui/tree';
+
+function paths(): { root: string; apiDir: string } | undefined {
+  const ws = vscode.workspace.workspaceFolders?.[0];
+  if (!ws) return undefined;
+  const folder = vscode.workspace.getConfiguration('localApiClient').get<string>('folder', 'api') || 'api';
+  return { root: ws.uri.fsPath, apiDir: path.resolve(ws.uri.fsPath, folder) };
+}
+
+function requirePaths(): { root: string; apiDir: string } | undefined {
+  const p = paths();
+  if (!p) void vscode.window.showWarningMessage('Local API Client: open a folder or workspace first. Requests are stored as files inside it.');
+  return p;
+}
+
+export function activate(ctx: vscode.ExtensionContext): void {
+  const out = vscode.window.createOutputChannel('Local API Client');
+  const env = new EnvManager(ctx, paths);
+  const tree = new RequestTree(() => paths()?.apiDir);
+  const view = vscode.window.createTreeView('localApiClient.requests', { treeDataProvider: tree, showCollapseAll: true });
+  ctx.subscriptions.push(out, env, view);
+
+  // Refresh tree + open editors when files change on disk (git checkout, edits, etc).
+  const setupWatcher = () => {
+    const p = paths();
+    if (!p) return undefined;
+    const rel = path.relative(p.root, p.apiDir).split(path.sep).join('/');
+    const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(p.root, `${rel}/**`));
+    let timer: NodeJS.Timeout | undefined;
+    const bump = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => tree.refresh(), 150);
+    };
+    w.onDidCreate(bump);
+    w.onDidDelete((u) => {
+      RequestPanel.onFileDeleted(u.fsPath);
+      bump();
+    });
+    w.onDidChange((u) => {
+      RequestPanel.onFileChanged(u.fsPath);
+      if (u.fsPath.endsWith('environments.json')) env.notifyChanged();
+      bump();
+    });
+    return w;
+  };
+  let watcher = setupWatcher();
+  ctx.subscriptions.push({ dispose: () => watcher?.dispose() });
+  ctx.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('localApiClient.folder')) {
+        watcher?.dispose();
+        watcher = setupWatcher();
+        tree.refresh();
+      }
+    }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => {
+      watcher?.dispose();
+      watcher = setupWatcher();
+      tree.refresh();
+    }),
+  );
+
+  const targetDir = (node?: Node): string | undefined => {
+    if (node?.type === 'folder') return node.dir;
+    if (node?.type === 'request') return path.dirname(node.file);
+    const sel = view.selection[0];
+    if (sel?.type === 'folder') return sel.dir;
+    if (sel?.type === 'request') return path.dirname(sel.file);
+    return paths()?.apiDir;
+  };
+
+  const reg = (id: string, fn: (...args: never[]) => unknown) => ctx.subscriptions.push(vscode.commands.registerCommand(id, fn));
+
+  reg('localApiClient.refresh', () => tree.refresh());
+
+  reg('localApiClient.newRequest', async (node?: Node) => {
+    if (!requirePaths()) return;
+    const dir = targetDir(node)!;
+    const input = await vscode.window.showInputBox({
+      prompt: 'Request name (optionally prefix a method, e.g. "POST Create user")',
+      placeHolder: 'Get users',
+    });
+    if (!input) return;
+    let name = input.trim();
+    let method: HttpMethod = 'GET';
+    const m = /^([A-Za-z]+)\s+(.+)$/.exec(name);
+    if (m && (HTTP_METHODS as readonly string[]).includes(m[1].toUpperCase())) {
+      method = m[1].toUpperCase() as HttpMethod;
+      name = m[2];
+    }
+    const file = createRequestFile(dir, name, newRequest(name, method, ''));
+    tree.refresh();
+    RequestPanel.open(ctx, env, file);
+  });
+
+  reg('localApiClient.newFolder', async (node?: Node) => {
+    if (!requirePaths()) return;
+    const parent = targetDir(node)!;
+    const name = await vscode.window.showInputBox({ prompt: 'Collection / folder name', placeHolder: 'users' });
+    if (!name) return;
+    createFolder(parent, name.trim());
+    tree.refresh();
+  });
+
+  reg('localApiClient.openRequest', (node?: RequestNode) => {
+    if (node?.type === 'request') RequestPanel.open(ctx, env, node.file);
+  });
+
+  reg('localApiClient.sendRequest', (node?: Node) => {
+    if (node?.type === 'request') {
+      RequestPanel.open(ctx, env, node.file).requestSend();
+      return;
+    }
+    const p = RequestPanel.active();
+    if (p) p.requestSend();
+    else void vscode.window.showInformationMessage('Open a request first (click one in the Local API Client view).');
+  });
+
+  reg('localApiClient.renameItem', async (node?: Node) => {
+    const n = node ?? view.selection[0];
+    if (!n) return;
+    const name = await vscode.window.showInputBox({ prompt: 'New name', value: n.name });
+    if (!name || name === n.name) return;
+    try {
+      if (n.type === 'request') {
+        const target = renameRequestFile(n.file, name.trim());
+        RequestPanel.onFileRenamed(n.file, target);
+      } else {
+        renameFolder(n.dir, name.trim());
+      }
+    } catch (e) {
+      void vscode.window.showErrorMessage(`Rename failed: ${(e as Error).message}`);
+    }
+    tree.refresh();
+  });
+
+  reg('localApiClient.deleteItem', async (node?: Node) => {
+    const n = node ?? view.selection[0];
+    if (!n) return;
+    const what = n.type === 'folder' ? `folder "${n.name}" and all requests in it` : `request "${n.name}"`;
+    const ok = await vscode.window.showWarningMessage(`Delete ${what}? Files are moved to the trash when possible.`, { modal: true }, 'Delete');
+    if (ok !== 'Delete') return;
+    const uri = vscode.Uri.file(n.type === 'folder' ? n.dir : n.file);
+    try {
+      await vscode.workspace.fs.delete(uri, { recursive: true, useTrash: true });
+    } catch {
+      await vscode.workspace.fs.delete(uri, { recursive: true, useTrash: false });
+    }
+    if (n.type === 'request') RequestPanel.onFileDeleted(n.file);
+    tree.refresh();
+  });
+
+  reg('localApiClient.switchEnvironment', () => env.pick());
+  reg('localApiClient.openEnvironments', () => env.openFile());
+
+  // ---------- Importers ----------
+  const runImport = async (results: ImportResult[]) => {
+    const p = requirePaths();
+    if (!p) return;
+    const nonEmpty = results.filter((r) => r.collections.length || r.environments.length);
+    const skipped = results.flatMap((r) => r.skipped);
+    if (!nonEmpty.length) {
+      out.appendLine(`[import] nothing to import:\n  ${skipped.join('\n  ')}`);
+      out.show(true);
+      void vscode.window.showWarningMessage(`Nothing to import. ${skipped[0] ?? ''}`);
+      return;
+    }
+    const reqs = nonEmpty.reduce((n, r) => n + r.collections.reduce((m, c) => m + countRequests(c), 0), 0);
+    const cols = nonEmpty.reduce((n, r) => n + r.collections.length, 0);
+    const envs = nonEmpty.reduce((n, r) => n + r.environments.length, 0);
+    const rel = path.relative(p.root, p.apiDir) || '.';
+    const ok = await vscode.window.showInformationMessage(
+      `Import ${reqs} request(s) in ${cols} collection(s) and ${envs} environment(s) into ${rel}/? Source data is only read, never changed. Existing files are never overwritten.`,
+      { modal: true },
+      'Import',
+    );
+    if (ok !== 'Import') return;
+    for (const r of nonEmpty) {
+      const report = writeImport(r, p.root, p.apiDir);
+      out.appendLine(`[import] ${new Date().toISOString()} from ${r.source}`);
+      out.appendLine(formatReport(report));
+      out.appendLine('');
+    }
+    if (skipped.length) out.appendLine(`[import] skipped sources:\n  ${skipped.join('\n  ')}`);
+    out.show(true);
+    tree.refresh();
+    env.notifyChanged();
+    void vscode.window.showInformationMessage(`Imported ${reqs} request(s). See the "Local API Client" output for details and anything skipped.`);
+  };
+
+  const pickFiles = async (title: string, folders = false) =>
+    vscode.window.showOpenDialog({
+      title,
+      canSelectMany: !folders,
+      canSelectFiles: !folders,
+      canSelectFolders: folders,
+      filters: folders ? undefined : { JSON: ['json'] },
+    });
+
+  reg('localApiClient.importThunder', async () => {
+    const ws = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
+    const tcConfig = vscode.workspace.getConfiguration('thunder-client');
+    const extra: string[] = [];
+    const custom = tcConfig.get<string>('customLocation');
+    if (custom) extra.push(custom.replace(/^\$HOME|^~/, os.homedir()), path.join(custom.replace(/^\$HOME|^~/, os.homedir()), 'thunder-tests'));
+    const found = [
+      ...new Set([...thunderCandidateDirs(os.homedir(), process.platform, process.env.APPDATA, ws), ...extra.filter((d) => fs.existsSync(d))]),
+    ];
+    type Item = vscode.QuickPickItem & { dir?: string; action?: 'file' | 'folder' };
+    const items: Item[] = found.map((d) => ({ label: `$(database) ${path.basename(path.dirname(path.dirname(d))) || d}`, description: d, dir: d }));
+    items.push({ label: '$(file) Choose exported Thunder Client JSON file(s)...', action: 'file' });
+    items.push({ label: '$(folder) Choose a Thunder Client data folder...', action: 'folder', detail: 'e.g. thunder-tests/ or the extension globalStorage folder' });
+    const pick = await vscode.window.showQuickPick(items, {
+      title: 'Import from Thunder Client',
+      placeHolder: found.length ? 'Local Thunder Client data found. Pick a source:' : 'No local Thunder Client data found automatically. Choose a file or folder:',
+    });
+    if (!pick) return;
+    if (pick.dir) {
+      await runImport([importPath(pick.dir)]);
+      return;
+    }
+    const uris = await pickFiles(pick.action === 'folder' ? 'Thunder Client data folder' : 'Thunder Client export file(s)', pick.action === 'folder');
+    if (uris?.length) await runImport(uris.map((u) => importPath(u.fsPath)));
+  });
+
+  reg('localApiClient.importPostman', async () => {
+    const uris = await pickFiles('Postman collection (v2.1) or environment JSON');
+    if (uris?.length) await runImport(uris.map((u) => importPath(u.fsPath)));
+  });
+
+  reg('localApiClient.import', async () => {
+    const pick = await vscode.window.showQuickPick(
+      [
+        { label: 'Thunder Client', description: 'local data or exported JSON', id: 'thunder' },
+        { label: 'Postman', description: 'collection v2.1 / environment JSON', id: 'postman' },
+        { label: 'Any supported file(s)...', description: 'auto-detect format', id: 'any' },
+      ],
+      { title: 'Import requests' },
+    );
+    if (!pick) return;
+    if (pick.id === 'thunder') {
+      await vscode.commands.executeCommand('localApiClient.importThunder');
+      return;
+    }
+    if (pick.id === 'postman') {
+      await vscode.commands.executeCommand('localApiClient.importPostman');
+      return;
+    }
+    const uris = await pickFiles('Files to import');
+    if (uris?.length) await runImport(uris.map((u) => importPath(u.fsPath)));
+  });
+
+  // ---------- Runner ----------
+  reg('localApiClient.runFolder', async (node?: Node) => {
+    const p = requirePaths();
+    if (!p) return;
+    let folder: FolderNode | undefined = node?.type === 'folder' ? node : undefined;
+    if (!folder) {
+      const root = tree.rootNode();
+      if (!root) return;
+      const all: { label: string; f: FolderNode }[] = [{ label: '(all requests)', f: root }];
+      const walk = (f: FolderNode, prefix: string) => f.folders.forEach((c) => {
+        all.push({ label: prefix + c.name, f: c });
+        walk(c, prefix + c.name + '/');
+      });
+      walk(root, '');
+      const pick = await vscode.window.showQuickPick(all.map((a) => ({ label: a.label, f: a.f })), { title: 'Run which collection?' });
+      if (!pick) return;
+      folder = pick.f;
+    }
+    const nodes = flattenRequests(folder);
+    if (!nodes.length) {
+      void vscode.window.showInformationMessage('No requests in this folder.');
+      return;
+    }
+    const items: RunItem[] = nodes.map((n) => {
+      const label = path.relative(folder!.dir, n.file).replace(/\.json$/, '').split(path.sep).join('/');
+      try {
+        return { file: n.file, label, request: readRequest(n.file) };
+      } catch (e) {
+        return { file: n.file, label, loadError: (e as Error).message };
+      }
+    });
+    const panel = new RunnerPanel(ctx, folder.name, items.length, env.active);
+    let cancelled = false;
+    panel.onDispose(() => (cancelled = true));
+    const timeoutMs = vscode.workspace.getConfiguration('localApiClient').get<number>('timeoutMs', 30000);
+    const summary = await runCollection(items, env.varMaps(), sendRequest, {
+      timeoutMs,
+      isCancelled: () => cancelled,
+      onResult: (r) => panel.add(r),
+    });
+    panel.finish(summary);
+  });
+}
+
+export function deactivate(): void {
+  RequestPanel.disposeAll();
+}

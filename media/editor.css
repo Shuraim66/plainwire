@@ -1,0 +1,46 @@
+body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); padding: 8px 16px; }
+.title { font-size: 1.1em; font-weight: 600; margin: 4px 0 10px; }
+input, select, textarea, button { font-family: inherit; font-size: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); border-radius: 2px; padding: 4px 6px; }
+input:focus, select:focus, textarea:focus, button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+textarea { width: 100%; box-sizing: border-box; min-height: 160px; resize: vertical; }
+textarea.small { min-height: 70px; }
+textarea.code, .code-view { font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size); }
+button { cursor: pointer; background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); border: none; }
+button.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); padding: 4px 16px; font-weight: 600; }
+button.primary:hover { background: var(--vscode-button-hoverBackground); }
+button.link { background: none; color: var(--vscode-textLink-foreground); padding: 4px 0; }
+button.icon { background: none; color: var(--vscode-foreground); opacity: .7; padding: 2px 8px; }
+button.icon:hover { opacity: 1; }
+a { color: var(--vscode-textLink-foreground); }
+.topbar { display: flex; gap: 6px; align-items: stretch; }
+.topbar .url { flex: 1; font-family: var(--vscode-editor-font-family); }
+.method { font-weight: 700; min-width: 90px; }
+.m-GET { color: var(--vscode-charts-green); } .m-POST { color: var(--vscode-charts-yellow); }
+.m-PUT, .m-PATCH { color: var(--vscode-charts-blue); } .m-DELETE { color: var(--vscode-charts-red); }
+.envbar { margin: 6px 0; font-size: .92em; }
+.warn { color: var(--vscode-editorWarning-foreground); }
+.muted { opacity: .75; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--vscode-panel-border); margin-top: 10px; }
+.tab { background: none; color: var(--vscode-foreground); opacity: .75; padding: 6px 10px; border-bottom: 2px solid transparent; border-radius: 0; }
+.tab.active { opacity: 1; border-bottom-color: var(--vscode-focusBorder); }
+.pane { padding: 8px 0; }
+.kv-row { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+.kv-name { flex: 0 0 32%; } .kv-value { flex: 1; }
+.row { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.row label.w { flex: 0 0 120px; }
+.grow { flex: 1; }
+.label { margin: 8px 0 4px; font-weight: 600; }
+.response { border-top: 1px solid var(--vscode-panel-border); margin-top: 12px; padding-top: 8px; }
+.resp-meta { display: flex; gap: 16px; align-items: center; }
+.status { font-weight: 700; padding: 2px 8px; border-radius: 3px; }
+.status.ok { color: var(--vscode-charts-green); } .status.redir { color: var(--vscode-charts-yellow); } .status.err { color: var(--vscode-charts-red); }
+.code-view { white-space: pre-wrap; word-break: break-word; background: var(--vscode-textCodeBlock-background); padding: 8px; border-radius: 3px; max-height: 70vh; overflow: auto; }
+.j-key { color: var(--vscode-symbolIcon-propertyForeground, #9cdcfe); } .j-str { color: var(--vscode-debugTokenExpression-string, #ce9178); }
+.j-num { color: var(--vscode-debugTokenExpression-number, #b5cea8); } .j-lit { color: var(--vscode-debugTokenExpression-boolean, #569cd6); }
+table.headers { border-collapse: collapse; width: 100%; } table.headers td { padding: 3px 8px; border-bottom: 1px solid var(--vscode-panel-border); vertical-align: top; word-break: break-all; }
+td.hk { font-weight: 600; white-space: nowrap; }
+.error-box { color: var(--vscode-errorForeground); background: var(--vscode-inputValidation-errorBackground); border: 1px solid var(--vscode-inputValidation-errorBorder); padding: 6px 8px; margin: 6px 0; }
+.history { margin-top: 10px; } .history select { max-width: 100%; }
+/* runner */
+table.run { border-collapse: collapse; width: 100%; margin-top: 8px; } table.run th, table.run td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--vscode-panel-border); }
+.pass { color: var(--vscode-charts-green); font-weight: 700; } .fail { color: var(--vscode-charts-red); font-weight: 700; }
