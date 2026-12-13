@@ -1,0 +1,4 @@
+[
+  { "_id": "c-legacy", "colName": "Legacy Shop", "created": "2023-01-01T00:00:00.000Z", "sortNum": 10000,
+    "folders": [{ "_id": "lf1", "name": "Orders", "containerId": "", "created": "2023-01-01T00:00:00.000Z", "sortNum": 10000 }] }
+]

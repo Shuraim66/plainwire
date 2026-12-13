@@ -1,0 +1,1 @@
+{ "_id": "v4r2", "name": "Purge cache", "url": "{{base}}/admin/purge", "method": "POST", "sortNum": 10000, "headers": [], "params": [], "auth": { "type": "inherit" } }

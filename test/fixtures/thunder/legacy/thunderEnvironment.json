@@ -1,0 +1,3 @@
+[
+  { "_id": "e-legacy", "name": "Local", "default": true, "sortNum": 10000, "data": [{ "name": "host", "value": "localhost" }] }
+]

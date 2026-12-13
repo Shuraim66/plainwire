@@ -1,0 +1,1 @@
+{ "_id": "v4f1", "name": "Admin", "created": "2025-09-01T00:00:00.000Z", "sortNum": 10000, "settings": { "auth": { "type": "bearer", "bearer": "{{ADMIN_TOKEN}}" } } }

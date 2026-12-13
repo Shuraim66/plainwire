@@ -1,0 +1,10 @@
+{
+  "_id": "c-v3", "colName": "Payments", "created": "2024-05-01T00:00:00.000Z", "sortNum": 10000,
+  "folders": [{ "_id": "v3f", "name": "Refunds", "containerId": "", "created": "2024-05-01T00:00:00.000Z", "sortNum": 10000 }],
+  "requests": [
+    { "_id": "v3r1", "colId": "c-v3", "containerId": "", "name": "Charge", "url": "{{api}}/charges", "method": "POST", "sortNum": 10000,
+      "headers": [], "params": [], "body": { "type": "json", "raw": "{\"amount\": 100}", "form": [] } },
+    { "_id": "v3r2", "colId": "c-v3", "containerId": "v3f", "name": "Refund", "url": "{{api}}/refunds", "method": "POST", "sortNum": 10000, "headers": [], "params": [] }
+  ],
+  "settings": {}
+}

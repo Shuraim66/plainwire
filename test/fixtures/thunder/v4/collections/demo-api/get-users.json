@@ -1,0 +1,2 @@
+{ "_id": "v4r1", "name": "Get users", "url": "{{base}}/users", "method": "GET", "sortNum": 10000, "created": "2025-09-01T00:00:00.000Z", "modified": "2025-09-01T00:00:00.000Z",
+  "headers": [], "params": [], "docs": ["Lists all users.", "Paginated."] }

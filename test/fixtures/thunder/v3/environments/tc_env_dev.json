@@ -1,0 +1,2 @@
+{ "_id": "e-v3", "name": "dev", "default": true, "sortNum": 10000,
+  "data": [ { "name": "api", "value": "http://localhost:4000" }, { "name": "stripeKey", "value": "U2FsdGVkX1+abc", "encrypted": true } ] }

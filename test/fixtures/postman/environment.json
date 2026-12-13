@@ -1,0 +1,10 @@
+{
+  "id": "env-1", "name": "Petstore Prod",
+  "values": [
+    { "key": "baseUrl", "value": "https://petstore.example.com/v1", "type": "default", "enabled": true },
+    { "key": "token", "value": "prod-token-xyz", "type": "secret", "enabled": true },
+    { "key": "region", "value": "us", "type": "default", "enabled": true },
+    { "key": "old", "value": "zzz", "type": "default", "enabled": false }
+  ],
+  "_postman_variable_scope": "environment"
+}

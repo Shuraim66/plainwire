@@ -1,0 +1,6 @@
+[
+  { "_id": "lr1", "colId": "c-legacy", "containerId": "", "name": "Products", "url": "https://shop.example.com/products", "method": "GET", "sortNum": 10000, "headers": [], "params": [] },
+  { "_id": "lr2", "colId": "c-legacy", "containerId": "lf1", "name": "New order", "url": "https://shop.example.com/orders", "method": "POST", "sortNum": 10000,
+    "headers": [], "params": [], "body": { "type": "text", "raw": "hello", "form": [] } },
+  { "_id": "lr3", "colId": "history", "containerId": "", "name": "Scratch", "url": "https://example.com/ping", "method": "GET", "sortNum": 1, "headers": [], "params": [] }
+]

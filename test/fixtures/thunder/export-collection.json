@@ -1,0 +1,45 @@
+{
+  "client": "Thunder Client",
+  "collectionName": "Demo API",
+  "dateExported": "2026-11-01T10:00:00.000Z",
+  "version": "1.2",
+  "folders": [
+    { "_id": "f-users", "name": "Users", "containerId": "", "created": "2026-01-01T00:00:00.000Z", "sortNum": 10000 },
+    { "_id": "f-admin", "name": "Admin", "containerId": "f-users", "created": "2026-01-01T00:00:00.000Z", "sortNum": 20000,
+      "settings": { "auth": { "type": "basic", "basic": { "username": "admin", "password": "{{ADMIN_PASS}}" } } } }
+  ],
+  "requests": [
+    { "_id": "r1", "colId": "c1", "containerId": "", "name": "Health", "url": "{{baseUrl}}/health", "method": "GET", "sortNum": 30000,
+      "created": "2026-01-01T00:00:00.000Z", "modified": "2026-01-01T00:00:00.000Z", "headers": [], "params": [],
+      "tests": [{ "type": "res-code", "custom": "", "action": "equal", "value": "200" }] },
+    { "_id": "r2", "colId": "c1", "containerId": "f-users", "name": "List users", "url": "{{baseUrl}}/users?page=2&limit=10", "method": "GET", "sortNum": 10000,
+      "headers": [{ "name": "Accept", "value": "application/json" }, { "name": "X-Debug", "value": "1", "isDisabled": true }],
+      "params": [{ "name": "page", "value": "2" }, { "name": "limit", "value": "10" }, { "name": "sort", "value": "name", "isDisabled": true }],
+      "auth": { "type": "inherit" },
+      "tests": [{ "type": "res-body", "custom": "", "action": "contains", "value": "id" }] },
+    { "_id": "r3", "colId": "c1", "containerId": "f-users", "name": "Get user", "url": "{{baseUrl}}/users/:id", "method": "GET", "sortNum": 5000,
+      "headers": [], "params": [{ "name": "id", "value": "42", "isPath": true }] },
+    { "_id": "r4", "colId": "c1", "containerId": "f-users", "name": "Create user", "url": "{{baseUrl}}/users", "method": "POST", "sortNum": 20000,
+      "headers": [{ "name": "Content-Type", "value": "application/json" }], "params": [],
+      "body": { "type": "json", "raw": ["{", "  \"name\": \"Ada\"", "}"], "form": [] },
+      "auth": { "type": "bearer", "bearer": "sk_live_abc123" } },
+    { "_id": "r5", "colId": "c1", "containerId": "f-admin", "name": "Delete user", "url": "{{baseUrl}}/admin/users/1", "method": "DELETE", "sortNum": 10000,
+      "headers": [], "params": [], "auth": { "type": "inherit" },
+      "tests": [{ "type": "res-code", "custom": "", "action": "equal", "value": "204" }] },
+    { "_id": "r6", "colId": "c1", "containerId": "f-admin", "name": "Upload avatar", "url": "{{baseUrl}}/admin/avatar", "method": "POST", "sortNum": 20000,
+      "headers": [], "params": [],
+      "body": { "type": "formdata", "raw": "", "form": [{ "name": "userId", "value": "1" }], "files": [{ "name": "file", "value": "/tmp/a.png" }] },
+      "auth": { "type": "oauth2" } },
+    { "_id": "r7", "colId": "c1", "containerId": "", "name": "GraphQL search", "url": "{{baseUrl}}/graphql", "method": "POST", "sortNum": 40000,
+      "headers": [], "params": [],
+      "body": { "type": "graphql", "raw": "", "form": [], "graphql": { "query": "query { users { id } }", "variables": "{\"n\": 1}" } } },
+    { "_id": "r8", "colId": "c1", "containerId": "", "name": "Login form", "url": "{{baseUrl}}/login", "method": "POST", "sortNum": 50000,
+      "headers": [{ "name": "x-api-key", "value": "literal-key-999" }], "params": [],
+      "body": { "type": "formencode", "raw": "", "form": [{ "name": "user", "value": "ada" }, { "name": "debug", "value": "1", "isDisabled": true }] } }
+  ],
+  "settings": {
+    "headers": [{ "name": "X-Client", "value": "demo" }],
+    "auth": { "type": "bearer", "bearer": "{{TOKEN}}" },
+    "options": { "baseUrl": "" }
+  }
+}
