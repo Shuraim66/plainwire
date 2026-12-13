@@ -1,0 +1,277 @@
+{
+  "name": "local-api-client",
+  "displayName": "Local API Client - No Account, Git-Native",
+  "description": "A no-account, offline, git-native API client. Requests are plain JSON files in your workspace. Imports Thunder Client and Postman collections.",
+  "version": "0.1.0",
+  "publisher": "shuraim",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/shuraim/local-api-client"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Testing",
+    "Other"
+  ],
+  "keywords": [
+    "api",
+    "rest",
+    "http",
+    "client",
+    "postman",
+    "thunder client",
+    "git",
+    "offline",
+    "no account"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "workspaceContains:api/**/*.json"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "localApiClient",
+          "title": "Local API Client",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "localApiClient": [
+        {
+          "id": "localApiClient.requests",
+          "name": "Requests"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "localApiClient.requests",
+        "contents": "No requests yet. Requests are stored as JSON files in the api/ folder of your workspace.\n[New Request](command:localApiClient.newRequest)\n[Import from Thunder Client](command:localApiClient.importThunder)\n[Import Postman Collection](command:localApiClient.importPostman)"
+      }
+    ],
+    "commands": [
+      {
+        "command": "localApiClient.newRequest",
+        "title": "New Request",
+        "category": "Local API",
+        "icon": "$(add)"
+      },
+      {
+        "command": "localApiClient.newFolder",
+        "title": "New Collection Folder",
+        "category": "Local API",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "localApiClient.openRequest",
+        "title": "Open Request",
+        "category": "Local API"
+      },
+      {
+        "command": "localApiClient.sendRequest",
+        "title": "Send Request",
+        "category": "Local API",
+        "icon": "$(play)"
+      },
+      {
+        "command": "localApiClient.renameItem",
+        "title": "Rename",
+        "category": "Local API"
+      },
+      {
+        "command": "localApiClient.deleteItem",
+        "title": "Delete",
+        "category": "Local API"
+      },
+      {
+        "command": "localApiClient.refresh",
+        "title": "Refresh",
+        "category": "Local API",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "localApiClient.import",
+        "title": "Import...",
+        "category": "Local API",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "localApiClient.importThunder",
+        "title": "Import from Thunder Client",
+        "category": "Local API"
+      },
+      {
+        "command": "localApiClient.importPostman",
+        "title": "Import Postman Collection / Environment",
+        "category": "Local API"
+      },
+      {
+        "command": "localApiClient.switchEnvironment",
+        "title": "Switch Environment",
+        "category": "Local API",
+        "icon": "$(server-environment)"
+      },
+      {
+        "command": "localApiClient.runFolder",
+        "title": "Run Collection",
+        "category": "Local API",
+        "icon": "$(run-all)"
+      },
+      {
+        "command": "localApiClient.openEnvironments",
+        "title": "Edit Environments File",
+        "category": "Local API"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "localApiClient.newRequest",
+          "when": "view == localApiClient.requests",
+          "group": "navigation@1"
+        },
+        {
+          "command": "localApiClient.newFolder",
+          "when": "view == localApiClient.requests",
+          "group": "navigation@2"
+        },
+        {
+          "command": "localApiClient.switchEnvironment",
+          "when": "view == localApiClient.requests",
+          "group": "navigation@3"
+        },
+        {
+          "command": "localApiClient.import",
+          "when": "view == localApiClient.requests",
+          "group": "navigation@4"
+        },
+        {
+          "command": "localApiClient.refresh",
+          "when": "view == localApiClient.requests",
+          "group": "navigation@5"
+        },
+        {
+          "command": "localApiClient.runFolder",
+          "when": "view == localApiClient.requests",
+          "group": "1_run"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "localApiClient.sendRequest",
+          "when": "view == localApiClient.requests && viewItem == request",
+          "group": "inline"
+        },
+        {
+          "command": "localApiClient.runFolder",
+          "when": "view == localApiClient.requests && viewItem == folder",
+          "group": "inline"
+        },
+        {
+          "command": "localApiClient.newRequest",
+          "when": "view == localApiClient.requests && viewItem == folder",
+          "group": "1_new"
+        },
+        {
+          "command": "localApiClient.newFolder",
+          "when": "view == localApiClient.requests && viewItem == folder",
+          "group": "1_new"
+        },
+        {
+          "command": "localApiClient.renameItem",
+          "when": "view == localApiClient.requests",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "localApiClient.deleteItem",
+          "when": "view == localApiClient.requests",
+          "group": "2_edit@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "localApiClient.openRequest",
+          "when": "false"
+        },
+        {
+          "command": "localApiClient.renameItem",
+          "when": "false"
+        },
+        {
+          "command": "localApiClient.deleteItem",
+          "when": "false"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "localApiClient.sendRequest",
+        "key": "ctrl+alt+enter",
+        "mac": "cmd+alt+enter"
+      },
+      {
+        "command": "localApiClient.newRequest",
+        "key": "ctrl+alt+n",
+        "mac": "cmd+alt+n"
+      },
+      {
+        "command": "localApiClient.import",
+        "key": "ctrl+alt+i",
+        "mac": "cmd+alt+i"
+      },
+      {
+        "command": "localApiClient.switchEnvironment",
+        "key": "ctrl+alt+e",
+        "mac": "cmd+alt+e"
+      }
+    ],
+    "configuration": {
+      "title": "Local API Client",
+      "properties": {
+        "localApiClient.folder": {
+          "type": "string",
+          "default": "api",
+          "description": "Workspace-relative folder that holds request files."
+        },
+        "localApiClient.timeoutMs": {
+          "type": "number",
+          "default": 30000,
+          "description": "Request timeout in milliseconds."
+        },
+        "localApiClient.historySize": {
+          "type": "number",
+          "default": 20,
+          "description": "Number of recent responses kept in memory (never written to disk)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src test",
+    "test": "vitest run",
+    "package": "vsce package --no-dependencies",
+    "vscode:prepublish": "node esbuild.mjs --production",
+    "smoke": "node esbuild.mjs && node scripts/smoke-activate.cjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^20.19.43",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.9.2",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^4.1.12"
+  }
+}

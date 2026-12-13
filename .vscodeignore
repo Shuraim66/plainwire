@@ -1,0 +1,10 @@
+**
+!dist/extension.js
+!media/editor.js
+!media/editor.css
+!media/icon.png
+!media/activity.svg
+!package.json
+!README.md
+!CHANGELOG.md
+!LICENSE
