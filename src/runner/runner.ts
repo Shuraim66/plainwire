@@ -1,0 +1,88 @@
+/**
+ * Sequential collection runner. Pure logic with an injected sender so it is
+ * unit-testable and reusable by a future CLI (phase 2: Go CLI runner reads the
+ * same request files and environments.json; this module documents the contract:
+ * order = folder display order, pass = expect.status or any 2xx).
+ */
+import { ApiRequest } from '../model/schema';
+import { VarMap } from '../model/variables';
+import { buildRequest } from '../http/build';
+import { ResponseData, Sender } from '../http/send';
+
+export interface RunItem {
+  file: string;
+  /** Display path, e.g. "users/get-user". */
+  label: string;
+  request?: ApiRequest;
+  loadError?: string;
+}
+
+export interface RunResult {
+  label: string;
+  file: string;
+  method: string;
+  url: string;
+  status: number;
+  expected: string;
+  passed: boolean;
+  timeMs: number;
+  message?: string;
+}
+
+export interface RunSummary {
+  results: RunResult[];
+  passed: number;
+  failed: number;
+  totalMs: number;
+  cancelled: boolean;
+}
+
+export function checkStatus(req: ApiRequest, res: ResponseData): { passed: boolean; expected: string } {
+  if (res.error) return { passed: false, expected: req.expect?.status ? String(req.expect.status) : '2xx' };
+  if (req.expect?.status !== undefined) return { passed: res.status === req.expect.status, expected: String(req.expect.status) };
+  return { passed: res.status >= 200 && res.status < 300, expected: '2xx' };
+}
+
+export async function runCollection(
+  items: RunItem[],
+  maps: VarMap[],
+  send: Sender,
+  opts: { timeoutMs?: number; isCancelled?: () => boolean; onResult?: (r: RunResult, index: number) => void } = {},
+): Promise<RunSummary> {
+  const results: RunResult[] = [];
+  let cancelled = false;
+  const started = Date.now();
+  for (let i = 0; i < items.length; i++) {
+    if (opts.isCancelled?.()) {
+      cancelled = true;
+      break;
+    }
+    const it = items[i];
+    let r: RunResult;
+    if (!it.request) {
+      r = { label: it.label, file: it.file, method: '?', url: '', status: 0, expected: '-', passed: false, timeMs: 0, message: it.loadError ?? 'Could not load request' };
+    } else {
+      const built = buildRequest(it.request, maps);
+      const res = await send(built, { timeoutMs: opts.timeoutMs });
+      const check = checkStatus(it.request, res);
+      const msgs: string[] = [];
+      if (res.error) msgs.push(res.error);
+      if (built.missingVars.length) msgs.push(`unresolved: ${built.missingVars.map((v) => `{{${v}}}`).join(', ')}`);
+      r = {
+        label: it.label,
+        file: it.file,
+        method: built.method,
+        url: built.url,
+        status: res.status,
+        expected: check.expected,
+        passed: check.passed,
+        timeMs: res.timeMs,
+        message: msgs.join('; ') || undefined,
+      };
+    }
+    results.push(r);
+    opts.onResult?.(r, i);
+  }
+  const passed = results.filter((r) => r.passed).length;
+  return { results, passed, failed: results.length - passed, totalMs: Date.now() - started, cancelled };
+}

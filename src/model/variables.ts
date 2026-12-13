@@ -1,0 +1,80 @@
+/** {{var}} substitution and .env parsing. Pure functions, no I/O. */
+
+export type VarMap = Record<string, string>;
+
+const VAR_RE = /\{\{\s*([A-Za-z0-9_.$-]+)\s*\}\}/g;
+
+export interface SubstituteResult {
+  text: string;
+  missing: string[];
+}
+
+/**
+ * Replace {{name}} with values from the first map (in order) that defines it.
+ * Unknown variables are left untouched and reported in `missing`.
+ * Substitution is single-pass: values are not re-expanded (no recursion loops).
+ */
+export function substitute(text: string, ...maps: VarMap[]): SubstituteResult {
+  const missing: string[] = [];
+  const out = text.replace(VAR_RE, (whole, name: string) => {
+    for (const m of maps) {
+      if (Object.prototype.hasOwnProperty.call(m, name)) return m[name];
+    }
+    if (!missing.includes(name)) missing.push(name);
+    return whole;
+  });
+  return { text: out, missing };
+}
+
+export function listVariables(text: string): string[] {
+  const names = new Set<string>();
+  for (const m of text.matchAll(VAR_RE)) names.add(m[1]);
+  return [...names];
+}
+
+/**
+ * Parse dotenv text. Supports comments, `export KEY=`, single/double quotes,
+ * \n escapes inside double quotes, and inline `#` comments for unquoted values.
+ */
+export function parseDotenv(text: string): VarMap {
+  const out: VarMap = {};
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  for (const line0 of lines) {
+    let line = line0.trim();
+    if (!line || line.startsWith('#')) continue;
+    if (line.startsWith('export ')) line = line.slice(7).trim();
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(key)) continue;
+    let val = line.slice(eq + 1).trim();
+    if (val.startsWith('"')) {
+      const end = val.lastIndexOf('"');
+      val = end > 0 ? val.slice(1, end) : val.slice(1);
+      val = val.replace(/\\n/g, '\n').replace(/\\r/g, '\r').replace(/\\t/g, '\t').replace(/\\"/g, '"');
+    } else if (val.startsWith("'")) {
+      const end = val.lastIndexOf("'");
+      val = end > 0 ? val.slice(1, end) : val.slice(1);
+    } else {
+      const hash = val.search(/\s#/);
+      if (hash >= 0) val = val.slice(0, hash).trim();
+    }
+    out[key] = val;
+  }
+  return out;
+}
+
+export function serializeDotenv(vars: VarMap, header?: string): string {
+  const lines: string[] = [];
+  if (header) for (const h of header.split('\n')) lines.push(`# ${h}`);
+  for (const [k, v] of Object.entries(vars)) {
+    const needsQuote = /[\s#"'\\]/.test(v) || v === '';
+    lines.push(needsQuote ? `${k}="${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"` : `${k}=${v}`);
+  }
+  return lines.join('\n') + '\n';
+}
+
+/** Heuristic: does a variable name look like it holds a secret? */
+export function looksSecret(name: string): boolean {
+  return /(secret|token|password|passwd|pwd|api[-_]?key|apikey|private|credential|auth|session|cookie|client[-_]?secret)/i.test(name);
+}
