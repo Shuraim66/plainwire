@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { assertSafeTarget } from '../model/safefs';
 import * as vscode from 'vscode';
 import { emptyEnvironments, ENV_FILE, EnvironmentsFile, parseEnvironments, resolveVarMaps, serializeEnvironments } from '../model/environments';
 import { slugify } from '../model/schema';
@@ -73,13 +74,14 @@ export class EnvManager implements vscode.Disposable {
       envFile: this.readEnvFile().file,
       active,
       dotenv: this.readDotenv('.env'),
-      dotenvActive: active ? this.readDotenv(`.env.${slugify(active)}`) ?? this.readDotenv(`.env.${active}`) : undefined,
+      dotenvActive: active ? this.readDotenv(`.env.${slugify(active)}`) ?? (/^[A-Za-z0-9_.-]+$/.test(active) && !active.includes('..') ? this.readDotenv(`.env.${active}`) : undefined) : undefined,
     });
   }
 
   async pick(): Promise<void> {
     const { file, error } = this.readEnvFile();
     if (error) void vscode.window.showWarningMessage(error);
+    const envBroken = !!error;
     const names = Object.keys(file.environments);
     type Item = vscode.QuickPickItem & { value?: string; action?: 'none' | 'create' | 'edit' };
     const items: Item[] = names.map((n) => ({ label: n, value: n, description: n === this.active ? 'active' : undefined }));
@@ -95,6 +97,12 @@ export class EnvManager implements vscode.Disposable {
       if (!name) return;
       const f = this.envFilePath();
       if (!f) return;
+      if (envBroken) {
+        void vscode.window.showErrorMessage(`Fix ${ENV_FILE} first; it could not be parsed, so it was not overwritten.`);
+        return this.openFile();
+      }
+      const p = this.paths();
+      if (p) assertSafeTarget(p.root, f);
       if (!file.environments[name]) file.environments[name] = {};
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, serializeEnvironments(file), 'utf8');
@@ -113,6 +121,8 @@ export class EnvManager implements vscode.Disposable {
     if (!fs.existsSync(f)) {
       const init = emptyEnvironments();
       init.environments.dev = { baseUrl: 'http://localhost:3000' };
+      const p = this.paths();
+      if (p) assertSafeTarget(p.root, f);
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, serializeEnvironments(init), 'utf8');
     }

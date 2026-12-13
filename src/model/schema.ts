@@ -220,8 +220,11 @@ export function slugify(name: string): string {
     .replace(/[^a-z0-9._-]+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^[-.]+|[-.]+$/g, '')
-    .slice(0, 80);
-  return s || 'untitled';
+    .slice(0, 80)
+    .replace(/[-.]+$/g, '');
+  if (!s) return 'untitled';
+  // Windows reserved device names (also with an extension, e.g. "con.txt").
+  return /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/.test(s) ? `${s}-_` : s;
 }
 
 /** Pick a name not in `taken` by appending -2, -3, ... */

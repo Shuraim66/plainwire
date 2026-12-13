@@ -51,7 +51,8 @@ export function parseDotenv(text: string): VarMap {
     if (val.startsWith('"')) {
       const end = val.lastIndexOf('"');
       val = end > 0 ? val.slice(1, end) : val.slice(1);
-      val = val.replace(/\\n/g, '\n').replace(/\\r/g, '\r').replace(/\\t/g, '\t').replace(/\\"/g, '"');
+      const esc: Record<string, string> = { n: '\n', r: '\r', t: '\t' };
+      val = val.replace(/\\(.)/g, (_m, c: string) => esc[c] ?? c);
     } else if (val.startsWith("'")) {
       const end = val.lastIndexOf("'");
       val = end > 0 ? val.slice(1, end) : val.slice(1);
@@ -66,10 +67,13 @@ export function parseDotenv(text: string): VarMap {
 
 export function serializeDotenv(vars: VarMap, header?: string): string {
   const lines: string[] = [];
-  if (header) for (const h of header.split('\n')) lines.push(`# ${h}`);
+  if (header) for (const h of header.split(/\r\n?|\n/)) lines.push(`# ${h}`);
   for (const [k, v] of Object.entries(vars)) {
-    const needsQuote = /[\s#"'\\]/.test(v) || v === '';
-    lines.push(needsQuote ? `${k}="${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"` : `${k}=${v}`);
+    // Always quote so a value can never inject lines or be shell-expanded if
+    // the file is ever sourced. Single quotes are literal in both shells and
+    // our parser; fall back to escaped double quotes when needed.
+    if (!/['\r\n]/.test(v)) lines.push(`${k}='${v}'`);
+    else lines.push(`${k}="${v.replace(/[\\"$`]/g, (c) => '\\' + c).replace(/\n/g, '\\n').replace(/\r/g, '\\r')}"`);
   }
   return lines.join('\n') + '\n';
 }

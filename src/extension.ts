@@ -12,14 +12,28 @@ import { RunItem, runCollection } from './runner/runner';
 import { sendRequest } from './http/send';
 import { EnvManager } from './ui/env';
 import { RequestPanel } from './ui/editorPanel';
+import { isInside } from './model/safefs';
 import { RunnerPanel } from './ui/runnerPanel';
 import { Node, RequestTree } from './ui/tree';
+
+let warnedFolder = false;
 
 function paths(): { root: string; apiDir: string } | undefined {
   const ws = vscode.workspace.workspaceFolders?.[0];
   if (!ws) return undefined;
   const folder = vscode.workspace.getConfiguration('plainwire').get<string>('folder', 'api') || 'api';
-  return { root: ws.uri.fsPath, apiDir: path.resolve(ws.uri.fsPath, folder) };
+  const root = ws.uri.fsPath;
+  let apiDir = path.resolve(root, folder);
+  // The setting can come from a committed .vscode/settings.json: never let it
+  // point outside the workspace.
+  if (path.isAbsolute(folder) || !isInside(root, apiDir) || apiDir === path.resolve(root)) {
+    if (!warnedFolder) {
+      warnedFolder = true;
+      void vscode.window.showWarningMessage(`Plainwire: setting plainwire.folder="${folder}" points outside the workspace; using "api" instead.`);
+    }
+    apiDir = path.resolve(root, 'api');
+  }
+  return { root, apiDir };
 }
 
 function requirePaths(): { root: string; apiDir: string } | undefined {

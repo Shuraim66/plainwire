@@ -13,6 +13,7 @@ import { ApiRequest, slugify, uniqueName } from '../model/schema';
 import { emptyEnvironments, ENV_FILE, EnvironmentsFile, parseEnvironments, serializeEnvironments } from '../model/environments';
 import { looksSecret, parseDotenv, serializeDotenv, VarMap } from '../model/variables';
 import { createFolder, createRequestFile } from '../model/store';
+import { assertSafeTarget, safeWriteFile } from '../model/safefs';
 import { countFolders, countRequests, ImportFolder, ImportResult } from './types';
 
 export interface WriteReport {
@@ -86,7 +87,8 @@ function writeFolder(dir: string, f: ImportFolder): void {
 }
 
 /** Append keys that don't already exist. Returns true if the file changed. */
-export function appendDotenv(file: string, vars: VarMap, header: string): boolean {
+export function appendDotenv(file: string, vars: VarMap, header: string, root = path.dirname(file)): boolean {
+  assertSafeTarget(root, file);
   let existing: VarMap = {};
   let text = '';
   if (fs.existsSync(file)) {
@@ -97,7 +99,7 @@ export function appendDotenv(file: string, vars: VarMap, header: string): boolea
   for (const [k, v] of Object.entries(vars)) if (!(k in existing)) fresh[k] = v;
   if (Object.keys(fresh).length === 0) return false;
   const sep = text && !text.endsWith('\n') ? '\n' : '';
-  fs.writeFileSync(file, text + sep + (text ? '\n' : '') + serializeDotenv(fresh, header), 'utf8');
+  safeWriteFile(root, file, text + sep + (text ? '\n' : '') + serializeDotenv(fresh, header));
   return true;
 }
 
@@ -111,6 +113,7 @@ export function writeImport(result: ImportResult, workspaceRoot: string, apiDir:
     warnings: [...result.warnings],
     skipped: [...result.skipped],
   };
+  assertSafeTarget(workspaceRoot, path.join(apiDir, ENV_FILE));
   fs.mkdirSync(apiDir, { recursive: true });
 
   const sharedSink = new SecretSink('');
@@ -128,12 +131,14 @@ export function writeImport(result: ImportResult, workspaceRoot: string, apiDir:
   if (result.environments.length) {
     const envPath = path.join(apiDir, ENV_FILE);
     let envFile: EnvironmentsFile = emptyEnvironments();
+    let envWritable = true;
     if (fs.existsSync(envPath)) {
       try {
         envFile = parseEnvironments(fs.readFileSync(envPath, 'utf8'));
       } catch (e) {
         report.warnings.push(`Existing ${ENV_FILE} could not be parsed (${(e as Error).message}); environments were not imported.`);
         result = { ...result, environments: [] };
+        envWritable = false; // never clobber a file we could not read
       }
     }
     const taken = new Set(Object.keys(envFile.environments).map((k) => k.toLowerCase()));
@@ -149,7 +154,7 @@ export function writeImport(result: ImportResult, workspaceRoot: string, apiDir:
       report.environments.push(name);
       if (Object.keys(secret).length) {
         const dot = path.join(workspaceRoot, `.env.${slugify(name)}`);
-        if (appendDotenv(dot, secret, `Secrets imported from ${result.source} for environment "${name}".\nKeep this file out of git.`)) {
+        if (appendDotenv(dot, secret, `Secrets imported from ${result.source} for environment "${name}".\nKeep this file out of git.`, workspaceRoot)) {
           report.dotenvFiles.push(dot);
         }
         report.secretsMoved += Object.keys(secret).length;
@@ -161,12 +166,12 @@ export function writeImport(result: ImportResult, workspaceRoot: string, apiDir:
         report.warnings.push(`Environment "${name}": ${env.unreadable.length} encrypted variable(s) could not be imported (${env.unreadable.join(', ')}). Add their values to .env.${slugify(name)}.`);
       }
     }
-    fs.writeFileSync(envPath, serializeEnvironments(envFile), 'utf8');
+    if (envWritable) safeWriteFile(workspaceRoot, envPath, serializeEnvironments(envFile));
   }
 
   if (sharedSink.count) {
     const dot = path.join(workspaceRoot, '.env');
-    if (appendDotenv(dot, sharedSink.vars, `Secrets extracted from requests imported from ${result.source}.\nKeep this file out of git.`)) {
+    if (appendDotenv(dot, sharedSink.vars, `Secrets extracted from requests imported from ${result.source}.\nKeep this file out of git.`, workspaceRoot)) {
       report.dotenvFiles.push(dot);
     }
     report.secretsMoved += sharedSink.count;

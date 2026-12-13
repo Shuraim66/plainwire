@@ -87,6 +87,14 @@ export function readRequest(file: string): ApiRequest {
 
 export function writeRequest(file: string, req: ApiRequest): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  // Never write through a symlink planted in a shared repo.
+  let st: fs.Stats | undefined;
+  try {
+    st = fs.lstatSync(file);
+  } catch {
+    st = undefined;
+  }
+  if (st?.isSymbolicLink()) throw new Error(`Refusing to write through a symbolic link: ${path.basename(file)}`);
   fs.writeFileSync(file, serializeRequest(req), 'utf8');
 }
 
