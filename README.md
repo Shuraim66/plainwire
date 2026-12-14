@@ -222,17 +222,21 @@ Supported Thunder Client storage layouts:
 | Split files (v3) | `collections/tc_col_*.json`, `environments/tc_env_*.json` |
 | Folder tree (v4) | `collections/<collection>/_info.json`, sub-folders, one JSON per request |
 
-Converted: folders (nested), request order, method, URL, query and path params, headers (including disabled ones), JSON/text/XML/form/GraphQL bodies, none/basic/bearer auth including **inherited** folder and collection auth, collection/folder headers, "status code equals" tests, and request notes.
+Converted: folders (nested), request order, method, URL, query and path params, headers (including disabled ones), JSON/text/XML/form/GraphQL bodies, none/basic/bearer auth including **inherited** folder and collection auth, OAuth2 client credentials auth, collection/folder headers and `baseUrl`, tests (status code, response time, body contains, Content-Type and other headers, `json.*` queries for equal/not equal/type/is JSON, inherited folder tests) as declarative assertions, and request notes.
 
-Not converted yet (reported in the output): OAuth2/AWS/NTLM/other auth types, file fields in form-data, binary bodies, pre/post-request scripts, tests other than status code equals, and environment variables Thunder Client stored **encrypted** (their names are listed so you can add values to `.env.<environment>`).
+Not converted yet (reported in the output, per request): OAuth2 grants other than client credentials, AWS/NTLM/other auth types, file fields in form-data, binary bodies, pre/post-request scripts, tests that cannot be expressed declaratively (for example `set-env-var` or `.length` comparisons), and environment variables Thunder Client stored **encrypted** (their names are listed so you can add values to `.env.<environment>`).
 
 ### Importing collection v2.1 exports
 
 Run **Plainwire: Import Postman Collection / Environment** and select a collection exported as **v2.1** (v2.0 also works) and/or environment files.
 
-Converted: nested folders, URL (string or object form) with query params and `:path` variables, headers, raw/urlencoded/form-data/GraphQL bodies, `noauth`/basic/bearer auth with collection and folder inheritance, API key auth (as a header or query param), `pm.response.to.have.status(...)` tests as expected status, collection variables (as an environment) and environment files (secret-typed values go to `.env.<environment>`).
+Converted: nested folders, URL (string or object form) with query params and `:path` variables, headers, raw/urlencoded/form-data/GraphQL bodies, `noauth`/basic/bearer auth with collection and folder inheritance, API key auth (as a header or query param), OAuth2 client credentials auth (secret moved to `.env`), simple `pm.test` / `pm.expect` checks on status, headers, response time, body text and JSON fields as declarative assertions (scripts are pattern-matched, never run; a script with control flow is not partially converted), collection variables (as an environment) and environment files (secret-typed values go to `.env.<environment>`).
 
-Not converted yet: scripts (other than recognising a status check), OAuth/Digest/AWS and other auth types, file uploads, Postman v1 collections.
+Not converted yet (reported per request): pre-request and folder/collection scripts, test statements outside the recognised patterns, OAuth2 grants other than client credentials, Digest/AWS and other auth types, file uploads, saved example responses. Postman v1 collections are refused with a message to re-export as v2.1.
+
+### Real-world importer validation
+
+The importers are tested against 33 public sources (11 Thunder Client export files, 7 Thunder data folders, 15 Postman collections) from permissively licensed GitHub repositories (MIT, MIT-0, Apache-2.0, Unlicense), sanitized of secrets. Source URLs, commits, licenses and sanitization notes are in [`test/fixtures/real/README.md`](test/fixtures/real/README.md). For each file the tests check request counts match the source, every lossy feature is reported, and the written files are schema-valid with no literal secrets.
 
 ## Collection runner
 
@@ -361,7 +365,7 @@ jobs:
 | Secrets | `.env` files kept out of git | Vendor vault or app storage |
 | Price of file storage | Free, never paywalled | Sometimes a paid feature |
 
-Plainwire is deliberately small: no scripting, no OAuth2 flows and no cloud sync in this release (see the importer notes for what is skipped).
+Plainwire is deliberately small: no scripting, OAuth2 client credentials only (no browser flows) and no cloud sync in this release (see the importer notes for what is skipped).
 
 ## Settings
 

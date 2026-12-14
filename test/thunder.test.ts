@@ -67,8 +67,10 @@ describe('Thunder Client export import', () => {
   it('maps status tests to expect, warns on unsupported features', () => {
     expect(find(col, 'Health')!.expect).toEqual({ status: 200 });
     expect(find(col, 'Delete user')!.expect).toEqual({ status: 204 });
+    // res-body contains is now converted to a declarative assertion instead of being dropped.
+    expect(find(col, 'List users')!.expect).toEqual({ assertions: [{ source: 'body', op: 'contains', value: 'id' }] });
     const w = res.warnings.join('\n');
-    expect(w).toMatch(/List users.*1 test assertion/);
+    expect(w).not.toMatch(/List users/);
     expect(w).toMatch(/Upload avatar.*1 file field/);
     expect(w).toMatch(/Upload avatar.*oauth2/);
   });

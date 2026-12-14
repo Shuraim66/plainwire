@@ -1,0 +1,626 @@
+[
+  {
+    "_id": "382e4841-e435-4de5-a393-a47d7a2e888e",
+    "colId": "03f3c972-fdc1-4fcf-85f1-ba70d0beb33c",
+    "containerId": "",
+    "name": "Evaluate EXM124 - Numerator",
+    "url": "{{dQMServer}}Measure/CervicalCancerScreeningFHIR/$evaluate-measure?subject=numer-EXM124&periodStart=2019-01-01&periodEnd=2019-12-31",
+    "method": "GET",
+    "sortNum": 20000,
+    "created": "2022-05-31T22:09:40.973Z",
+    "modified": "2022-06-06T23:08:19.406Z",
+    "headers": [],
+    "params": [
+      {
+        "name": "subject",
+        "value": "numer-EXM124",
+        "isPath": false
+      },
+      {
+        "name": "periodStart",
+        "value": "2019-01-01",
+        "isPath": false
+      },
+      {
+        "name": "periodEnd",
+        "value": "2019-12-31",
+        "isPath": false
+      }
+    ],
+    "auth": {
+      "type": "basic",
+      "basic": {
+        "username": "Setuser",
+        "password": "REDACTED_PASSWORD"
+      }
+    },
+    "tests": []
+  },
+  {
+    "_id": "74ed02fb-ab2c-4d81-9458-0cef675d72ee",
+    "colId": "03f3c972-fdc1-4fcf-85f1-ba70d0beb33c",
+    "containerId": "",
+    "name": "Evaluate EXM130 - Numerator",
+    "url": "{{dQMServer}}Measure/ColorectalCancerScreeningsFHIR/$evaluate-measure?subject=numer-EXM130&periodStart=2019-01-01&periodEnd=2019-12-31",
+    "method": "GET",
+    "sortNum": 30000,
+    "created": "2022-05-31T22:10:57.719Z",
+    "modified": "2022-05-31T22:13:58.340Z",
+    "headers": [],
+    "params": [
+      {
+        "name": "subject",
+        "value": "numer-EXM130",
+        "isPath": false
+      },
+      {
+        "name": "periodStart",
+        "value": "2019-01-01",
+        "isPath": false
+      },
+      {
+        "name": "periodEnd",
+        "value": "2019-12-31",
+        "isPath": false
+      }
+    ],
+    "tests": []
+  },
+  {
+    "_id": "67d17151-f944-4f3f-beaa-8f00a6c90250",
+    "colId": "03f3c972-fdc1-4fcf-85f1-ba70d0beb33c",
+    "containerId": "",
+    "name": "Evaluate EXM124 - Denominator",
+    "url": "{{dQMServer}}Measure/CervicalCancerScreeningFHIR/$evaluate-measure?subject=denom-EXM124&periodStart=2019-01-01&periodEnd=2019-12-31",
+    "method": "GET",
+    "sortNum": 15000,
+    "created": "2022-05-31T22:11:51.459Z",
+    "modified": "2023-01-11T05:31:07.262Z",
+    "headers": [],
+    "params": [
+      {
+        "name": "subject",
+        "value": "denom-EXM124",
+        "isPath": false
+      },
+      {
+        "name": "periodStart",
+        "value": "2019-01-01",
+        "isPath": false
+      },
+      {
+        "name": "periodEnd",
+        "value": "2019-12-31",
+        "isPath": false
+      }
+    ],
+    "tests": []
+  },
+  {
+    "_id": "077e1644-e23a-4641-82c8-ef0117f98dd1",
+    "colId": "03f3c972-fdc1-4fcf-85f1-ba70d0beb33c",
+    "containerId": "",
+    "name": "Evaluate EXM130 - Denominator",
+    "url": "{{dQMServer}}Measure/ColorectalCancerScreeningsFHIR/$evaluate-measure?subject=denom-EXM130&periodStart=2019-01-01&periodEnd=2019-12-31",
+    "method": "GET",
+    "sortNum": 28750,
+    "created": "2022-05-31T22:12:40.016Z",
+    "modified": "2023-01-11T05:31:01.824Z",
+    "headers": [],
+    "params": [
+      {
+        "name": "subject",
+        "value": "denom-EXM130",
+        "isPath": false
+      },
+      {
+        "name": "periodStart",
+        "value": "2019-01-01",
+        "isPath": false
+      },
+      {
+        "name": "periodEnd",
+        "value": "2019-12-31",
+        "isPath": false
+      }
+    ],
+    "tests": []
+  },
+  {
+    "_id": "852e4218-053e-442e-bd0d-c43f32ba1a6d",
+    "colId": "03f3c972-fdc1-4fcf-85f1-ba70d0beb33c",
+    "containerId": "4ef36ff9-0e3b-428d-b150-aa0c2cbadbc6",
+    "name": "$care-gaps Author and Reporter",
+    "url": "{{dQMServer}}",
+    "method": "POST",
+    "sortNum": 70000,
+    "created": "2022-07-01T18:21:46.211Z",
+    "modified": "2022-07-02T18:38:15.132Z",
+    "headers": [],
+    "params": [],
+    "body": {
+      "type": "json",
+      "raw": "{\n    \"resourceType\": \"Bundle\",\n    \"id\": \"gic-configuration\",\n    \"type\": \"transaction\",\n    \"entry\": [\n        {\n            \"resource\": {\n                \"resourceType\": \"Organization\",\n                \"id\": \"alphora\",\n                \"meta\": {\n                    \"profile\": [\n                        \"http://hl7.org/fhir/us/davinci-deqm/StructureDefinition/organization-deqm\"\n                    ]\n                },\n                \"identifier\": [\n                    {\n                        \"use\": \"official\",\n                        \"type\": {\n                            \"coding\": [\n                                {\n                                    \"system\": \"http://terminology.hl7.org/CodeSystem/v2-0203\",\n                                    \"code\": \"TAX\",\n                                    \"display\": \"Tax ID number\"\n                                }\n                            ]\n                        },\n                        \"system\": \"urn:oid:2.16.840.1.113883.4.4\",\n                        \"value\": \"123456789\",\n                        \"assigner\": {\n                            \"display\": \"www.irs.gov\"\n                        }\n                    }\n                ],\n                \"active\": true,\n                \"type\": [\n                    {\n                        \"coding\": [\n                            {\n                                \"system\": \"http://terminology.hl7.org/CodeSystem/organization-type\",\n                                \"code\": \"prov\",\n                                \"display\": \"Healthcare Provider\"\n                            }\n                        ]\n                    }\n                ],\n                \"name\": \"alphora\",\n                \"telecom\": [\n                    {\n                        \"system\": \"phone\",\n                        \"value\": \"(+1) 401-555-1212\"\n                    }\n                ],\n                \"address\": [\n                    {\n                        \"line\": [\n                            \"73 Lakewood Street\"\n                        ],\n                        \"city\": \"Warwick\",\n                        \"state\": \"RI\",\n                        \"postalCode\": \"02886\",\n                        \"country\": \"USA\"\n                    }\n                ]\n            },\n            \"request\": {\n                \"method\": \"PUT\",\n                \"url\": \"Organization/alphora\"\n            }\n        },\n        {\n            \"resource\": {\n                \"resourceType\": \"Organization\",\n                \"id\": \"alphora-author\",\n                \"meta\": {\n                    \"profile\": [\n                        \"http://hl7.org/fhir/us/davinci-deqm/StructureDefinition/organization-deqm\"\n                    ]\n                },\n                \"identifier\": [\n                    {\n                        \"use\": \"official\",\n                        \"type\": {\n                            \"coding\": [\n                                {\n                                    \"system\": \"http://terminology.hl7.org/CodeSystem/v2-0203\",\n                                    \"code\": \"TAX\",\n                                    \"display\": \"Tax ID number\"\n                                }\n                            ]\n                        },\n                        \"system\": \"urn:oid:2.16.840.1.113883.4.4\",\n                        \"value\": \"12345678910\",\n                        \"assigner\": {\n                            \"display\": \"www.irs.gov\"\n                        }\n                    }\n                ],\n                \"active\": true,\n                \"type\": [\n                    {\n                        \"coding\": [\n                            {\n                                \"system\": \"http://terminology.hl7.org/CodeSystem/organization-type\",\n                                \"code\": \"prov\",\n                                \"display\": \"Healthcare Provider\"\n                            }\n                        ]\n                    }\n                ],\n                \"name\": \"alphora-author\",\n                \"telecom\": [\n                    {\n                        \"system\": \"phone\",\n                        \"value\": \"(+1) 401-555-1313\"\n                    }\n                ],\n                \"address\": [\n                    {\n                        \"line\": [\n                            \"737 Lakewood Street\"\n                        ],\n                        \"city\": \"Warwick\",\n                        \"state\": \"RI\",\n                        \"postalCode\": \"02886\",\n                        \"country\": \"USA\"\n                    }\n                ]\n            },\n            \"request\": {\n                \"method\": \"PUT\",\n                \"url\": \"Organization/alphora-author\"\n            }\n        }\n    ]\n}",
+      "form": []
+    },
+    "tests": []
+  },
+  {
+    "_id": "cb9da60d-927c-450a-b1c9-24560bbf2baf",
+    "colId": "03f3c972-fdc1-4fcf-85f1-ba70d0beb33c",
+    "containerId": "",
+    "name": "Care Gaps EXM130 - Closed Gap",
+    "url": "{{dQMServer}}Measure/$care-gaps?periodStart=2019-01-01&periodEnd=2019-12-31&status=open-gap&status=closed-gap&subject=Patient/numer-EXM130&measureId=ColorectalCancerScreeningsFHIR",
+    "method": "GET",
+    "sortNum": 80000,
+    "created": "2022-07-01T18:22:38.640Z",
+    "modified": "2022-07-21T22:26:10.559Z",
+    "headers": [],
+    "params": [
+      {
+        "name": "periodStart",
+        "value": "2019-01-01",
+        "isPath": false
+      },
+      {
+        "name": "periodEnd",
+        "value": "2019-12-31",
+        "isPath": false
+      },
+      {
+        "name": "status",
+        "value": "open-gap",
+        "isPath": false
+      },
+      {
+        "name": "status",
+        "value": "closed-gap",
+        "isPath": false
+      },
+      {
+        "name": "subject",
+        "value": "Patient/numer-EXM130",
+        "isPath": false
+      },
+      {
+        "name": "measureId",
+        "value": "ColorectalCancerScreeningsFHIR",
+        "isPath": false
+      }
+    ],
+    "tests": []
+  },
+  {
+    "_id": "9e4765a7-c365-48c9-a3b5-5941e71e5338",
+    "colId": "03f3c972-fdc1-4fcf-85f1-ba70d0beb33c",
+    "containerId": "4ef36ff9-0e3b-428d-b150-aa0c2cbadbc6",
+    "name": "$care-gaps Numerator",
+    "url": "{{dQMServer}}/Measure/ColorectalCancerScreeningsFHIR/$submit-data",
+    "method": "POST",
+    "sortNum": 80000,
+    "created": "2022-07-01T18:24:00.314Z",
+    "modified": "2022-07-02T18:38:19.769Z",
+    "headers": [],
+    "params": [],
+    "body": {
+      "type": "json",
+      "raw": "{\n    \"resourceType\": \"Parameters\",\n    \"id\": \"EXM130-7.3.000-end-to-end-submit-data-bundle\",\n    \"parameter\": [\n        {\n            \"name\": \"measureReport\",\n            \"resource\": {\n                \"resourceType\": \"MeasureReport\",\n                \"id\": \"col-measurereport\",\n                \"meta\": {\n                    \"profile\": [\n                        \"http://hl7.org/fhir/us/davinci-deqm/StructureDefinition/datax-measurereport-deqm\"\n                    ]\n                },\n                \"extension\": [\n                    {\n                        \"url\": \"http://hl7.org/fhir/us/davinci-deqm/StructureDefinition/extension-submitDataUpdateType\",\n                        \"valueCode\": \"incremental\"\n                    }\n                ],\n                \"status\": \"complete\",\n                \"type\": \"data-collection\",\n                \"measure\": \"http://ecqi.healthit.gov/ecqms/Measure/ColorectalCancerScreeningsFHIR\",\n                \"subject\": {\n                    \"reference\": \"Patient/numer-EXM130\"\n                },\n                \"date\": \"2021-01-01T16:59:52.404Z\",\n                \"reporter\": {\n                    \"reference\": \"Organization/organization03\"\n                },\n                \"period\": {\n                    \"start\": \"2019-01-01\",\n                    \"end\": \"2019-12-31\"\n                },\n                \"evaluatedResource\": [\n                    {\n                        \"reference\": \"Procedure/numer-EXM130-2\"\n                    }\n                ]\n            }\n        },\n        {\n            \"name\": \"resource\",\n            \"resource\": {\n                \"resourceType\": \"Patient\",\n                \"id\": \"numer-EXM130\",\n                \"meta\": {\n                    \"profile\": [\n                        \"http://hl7.org/fhir/us/core/StructureDefinition/us-core-patient\"\n                    ]\n                },\n                \"extension\": [\n                    {\n                        \"url\": \"http://hl7.org/fhir/us/core/StructureDefinition/us-core-race\",\n                        \"extension\": [\n                            {\n                                \"url\": \"ombCategory\",\n                                \"valueCoding\": {\n                                    \"system\": \"urn:oid:2.16.840.1.113883.6.238\",\n                                    \"code\": \"2028-9\",\n                                    \"display\": \"Asian\"\n                                }\n                            }\n                        ]\n                    },\n                    {\n                        \"url\": \"http://hl7.org/fhir/us/core/StructureDefinition/us-core-ethnicity\",\n                        \"extension\": [\n                            {\n                                \"url\": \"ombCategory\",\n                                \"valueCoding\": {\n                                    \"system\": \"urn:oid:2.16.840.1.113883.6.238\",\n                                    \"code\": \"2135-2\",\n                                    \"display\": \"Hispanic or Latino\"\n                                }\n                            }\n                        ]\n                    }\n                ],\n                \"identifier\": [\n                    {\n                        \"use\": \"usual\",\n                        \"type\": {\n                            \"coding\": [\n                                {\n                                    \"system\": \"http://terminology.hl7.org/CodeSystem/v2-0203\",\n                                    \"code\": \"MR\",\n                                    \"display\": \"Medical Record Number\"\n                                }\n                            ]\n                        },\n                        \"system\": \"http://hospital.smarthealthit.org\",\n                        \"value\": \"999999992\"\n                    }\n                ],\n                \"name\": [\n                    {\n                        \"family\": \"Blitz\",\n                        \"given\": [\n                            \"Don\"\n                        ]\n                    }\n                ],\n                \"gender\": \"male\",\n                \"birthDate\": \"1965-01-01\"\n            }\n        },\n        {\n            \"name\": \"resource\",\n            \"resource\": {\n                \"resourceType\": \"Encounter\",\n                \"id\": \"numer-EXM130-2\",\n                \"meta\": {\n                    \"profile\": [\n                        \"http://hl7.org/fhir/us/core/StructureDefinition/us-core-encounter\"\n                    ]\n                },\n                \"status\": \"finished\",\n                \"class\": {\n                    \"system\": \"http://terminology.hl7.org/CodeSystem/v3-ActCode\",\n                    \"code\": \"AMB\",\n                    \"display\": \"ambulatory\"\n                },\n                \"type\": [\n                    {\n                        \"coding\": [\n                            {\n                                \"system\": \"http://www.ama-assn.org/go/cpt\",\n                                \"code\": \"99201\",\n                                \"display\": \"Office or other outpatient visit for the evaluation and management of a new patient, which requires these 3 key components: A problem focused history; A problem focused examination; Straightforward medical decision making. Counseling and/or coordination of care with other physicians, other qualified health care professionals, or agencies are provided consistent with the nature of the problem(s) and the patient's and/or family's needs. Usually, the presenting problem(s) are self limited or minor. Typically, 10 minutes are spent face-to-face with the patient and/or family.\"\n                            }\n                        ]\n                    }\n                ],\n                \"subject\": {\n                    \"reference\": \"Patient/numer-EXM130\"\n                },\n                \"period\": {\n                    \"start\": \"2020-05-01T09:00:00-06:00\",\n                    \"end\": \"2020-05-01T14:00:00-06:00\"\n                }\n            }\n        },\n        {\n            \"name\": \"resource\",\n            \"resource\": {\n                \"resourceType\": \"Procedure\",\n                \"id\": \"numer-EXM130-2\",\n                \"meta\": {\n                    \"profile\": [\n                        \"http://hl7.org/fhir/us/core/StructureDefinition/us-core-procedure\"\n                    ]\n                },\n                \"status\": \"completed\",\n                \"code\": {\n                    \"coding\": [\n                        {\n                            \"system\": \"http://www.ama-assn.org/go/cpt\",\n                            \"code\": \"44388\",\n                            \"display\": \"Colonoscopy through stoma; with ablation of tumor(s), polyp(s), or other lesion(s) not amenable to removal by hot biopsy forceps, bipolar cautery or snare technique\"\n                        }\n                    ]\n                },\n                \"subject\": {\n                    \"reference\": \"Patient/numer-EXM130\"\n                },\n                \"performedPeriod\": {\n                    \"start\": \"2020-05-01T10:00:00-06:00\",\n                    \"end\": \"2020-05-01T12:00:00-06:00\"\n                }\n            }\n        },\n        {\n            \"name\": \"resource\",\n            \"resource\": {\n                \"resourceType\": \"Practitioner\",\n                \"id\": \"practitioner01\",\n                \"meta\": {\n                    \"source\": \"http://example.org/fhir/server\",\n                    \"profile\": [\n                        \"http://hl7.org/fhir/us/davinci-deqm/StructureDefinition/practitioner-deqm\"\n                    ]\n                },\n                \"identifier\": [\n                    {\n                        \"use\": \"official\",\n                        \"type\": {\n                            \"coding\": [\n                                {\n                                    \"system\": \"http://terminology.hl7.org/CodeSystem/v2-0203\",\n                                    \"code\": \"PRN\",\n                                    \"display\": \"Provider number\"\n                                }\n                            ]\n                        },\n                        \"system\": \"http://hl7.org/fhir/sid/us-npi\",\n                        \"value\": \"456789123\"\n                    }\n                ],\n                \"active\": true,\n                \"name\": [\n                    {\n                        \"family\": \"Hale\",\n                        \"given\": [\n                            \"Cody\"\n                        ],\n                        \"suffix\": [\n                            \"MD\"\n                        ]\n                    }\n                ],\n                \"gender\": \"male\"\n            }\n        },\n        {\n            \"name\": \"resource\",\n            \"resource\": {\n                \"resourceType\": \"Organization\",\n                \"id\": \"organization03\",\n                \"meta\": {\n                    \"profile\": [\n                        \"http://hl7.org/fhir/us/davinci-deqm/StructureDefinition/organization-deqm\"\n                    ]\n                },\n                \"identifier\": [\n                    {\n                        \"use\": \"official\",\n                        \"type\": {\n                            \"coding\": [\n                                {\n                                    \"system\": \"http://terminology.hl7.org/CodeSystem/v2-0203\",\n                                    \"code\": \"PRN\",\n                                    \"display\": \"Provider number\"\n                                }\n                            ]\n                        },\n                        \"system\": \"http://hl7.org/fhir/sid/us-npi\",\n                        \"value\": \"345678912\",\n                        \"assigner\": {\n                            \"display\": \"www.cms.gov\"\n                        }\n                    }\n                ],\n                \"active\": true,\n                \"type\": [\n                    {\n                        \"coding\": [\n                            {\n                                \"system\": \"http://terminology.hl7.org/CodeSystem/organization-type\",\n                                \"code\": \"prov\",\n                                \"display\": \"Healthcare Provider\"\n                            }\n                        ]\n                    }\n                ],\n                \"name\": \"DaVinciHospital03\",\n                \"telecom\": [\n                    {\n                        \"system\": \"phone\",\n                        \"value\": \"(+1) 201-555-1212\"\n                    }\n                ],\n                \"address\": [\n                    {\n                        \"line\": [\n                            \"94 Olive Ave.\"\n                        ],\n                        \"city\": \"Union City\",\n                        \"state\": \"NJ\",\n                        \"postalCode\": \"07087\",\n                        \"country\": \"USA\"\n                    }\n                ]\n            }\n        }\n    ]\n}",
+      "form": []
+    },
+    "tests": []
+  },
+  {
+    "_id": "449a66fb-65d2-46f0-b20d-f7c15175a0d0",
+    "colId": "03f3c972-fdc1-4fcf-85f1-ba70d0beb33c",
+    "containerId": "",
+    "name": "Care Gaps EXM130 - Open Gap",
+    "url": "{{dQMServer}}Measure/$care-gaps?periodStart=2019-01-01&periodEnd=2019-12-31&status=open-gap&status=closed-gap&subject=Patient/denom-EXM130&measureId=ColorectalCancerScreeningsFHIR",
+    "method": "GET",
+    "sortNum": 75000,
+    "created": "2022-07-01T18:25:49.318Z",
+    "modified": "2023-01-11T05:30:56.417Z",
+    "headers": [],
+    "params": [
+      {
+        "name": "periodStart",
+        "value": "2019-01-01",
+        "isPath": false
+      },
+      {
+        "name": "periodEnd",
+        "value": "2019-12-31",
+        "isPath": false
+      },
+      {
+        "name": "status",
+        "value": "open-gap",
+        "isPath": false
+      },
+      {
+        "name": "status",
+        "value": "closed-gap",
+        "isPath": false
+      },
+      {
+        "name": "subject",
+        "value": "Patient/denom-EXM130",
+        "isPath": false
+      },
+      {
+        "name": "measureId",
+        "value": "ColorectalCancerScreeningsFHIR",
+        "isPath": false
+      }
+    ],
+    "tests": []
+  },
+  {
+    "_id": "aaf984bb-4fc0-4e1d-86ee-2a206dbf9cfe",
+    "colId": "03f3c972-fdc1-4fcf-85f1-ba70d0beb33c",
+    "containerId": "",
+    "name": "Care Gaps EXM125 - Numerator",
+    "url": "{{dQMServer}}Measure/$care-gaps?periodStart=2021-01-01&periodEnd=2021-12-31&status=open-gap&status=closed-gap&subject=Patient/numer-EXM125-observation&measureId=BreastCancerScreeningsFHIR",
+    "method": "GET",
+    "sortNum": 60000,
+    "created": "2022-09-08T14:29:25.162Z",
+    "modified": "2022-09-08T15:00:12.471Z",
+    "headers": [],
+    "params": [
+      {
+        "name": "periodStart",
+        "value": "2021-01-01",
+        "isPath": false
+      },
+      {
+        "name": "periodEnd",
+        "value": "2021-12-31",
+        "isPath": false
+      },
+      {
+        "name": "status",
+        "value": "open-gap",
+        "isPath": false
+      },
+      {
+        "name": "status",
+        "value": "closed-gap",
+        "isPath": false
+      },
+      {
+        "name": "subject",
+        "value": "Patient/numer-EXM125-observation",
+        "isPath": false
+      },
+      {
+        "name": "measureId",
+        "value": "BreastCancerScreeningsFHIR",
+        "isPath": false
+      }
+    ],
+    "tests": []
+  },
+  {
+    "_id": "8a46e804-07aa-4a74-a5a5-be76bd77dd7a",
+    "colId": "03f3c972-fdc1-4fcf-85f1-ba70d0beb33c",
+    "containerId": "",
+    "name": "Care Gaps EXM125 - Denominator",
+    "url": "{{dQMServer}}Measure/$care-gaps?periodStart=2021-01-01&periodEnd=2021-12-31&status=open-gap&status=closed-gap&subject=Patient/denom-EXM125&measureId=BreastCancerScreeningsFHIR",
+    "method": "GET",
+    "sortNum": 50000,
+    "created": "2022-09-08T14:29:29.989Z",
+    "modified": "2023-01-11T05:30:59.224Z",
+    "headers": [],
+    "params": [
+      {
+        "name": "periodStart",
+        "value": "2021-01-01",
+        "isPath": false
+      },
+      {
+        "name": "periodEnd",
+        "value": "2021-12-31",
+        "isPath": false
+      },
+      {
+        "name": "status",
+        "value": "open-gap",
+        "isPath": false
+      },
+      {
+        "name": "status",
+        "value": "closed-gap",
+        "isPath": false
+      },
+      {
+        "name": "subject",
+        "value": "Patient/denom-EXM125",
+        "isPath": false
+      },
+      {
+        "name": "measureId",
+        "value": "BreastCancerScreeningsFHIR",
+        "isPath": false
+      }
+    ],
+    "tests": []
+  },
+  {
+    "_id": "b0f1f948-f1f0-4bda-81bc-1e8c72afce63",
+    "colId": "03f3c972-fdc1-4fcf-85f1-ba70d0beb33c",
+    "containerId": "4ef36ff9-0e3b-428d-b150-aa0c2cbadbc6",
+    "name": "Knowledge Artifacts - EXM125 - Breast Cancer Screening Test Cases",
+    "url": "{{dQMServer}}",
+    "method": "POST",
+    "sortNum": 8750,
+    "created": "2022-09-08T14:49:42.757Z",
+    "modified": "2022-09-08T14:58:14.580Z",
+    "headers": [],
+    "params": [],
+    "body": {
+      "type": "json",
+      "raw": "{\r\n  \"resourceType\": \"Bundle\",\r\n  \"id\": \"tests-Encounter-bundle\",\r\n  \"type\": \"transaction\",\r\n  \"entry\": [ {\r\n    \"resource\": {\r\n      \"resourceType\": \"Encounter\",\r\n      \"id\": \"denom-EXM125-1\",\r\n      \"meta\": {\r\n        \"profile\": [ \"http://hl7.org/fhir/us/core/StructureDefinition/us-core-encounter\" ]\r\n      },\r\n      \"status\": \"finished\",\r\n      \"class\": {\r\n        \"system\": \"http://terminology.hl7.org/CodeSystem/v3-ActCode\",\r\n        \"code\": \"AMB\",\r\n        \"display\": \"ambulatory\"\r\n      },\r\n      \"type\": [ {\r\n        \"coding\": [ {\r\n          \"system\": \"http://www.ama-assn.org/go/cpt\",\r\n          \"code\": \"99201\",\r\n          \"display\": \"Office or other outpatient visit for the evaluation and management of a new patient, which requires these 3 key components: A problem focused history; A problem focused examination; Straightforward medical decision making. Counseling and/or coordination of care with other physicians, other qualified health care professionals, or agencies are provided consistent with the nature of the problem(s) and the patient's and/or family's needs. Usually, the presenting problem(s) are self limited or minor. Typically, 10 minutes are spent face-to-face with the patient and/or family.\"\r\n        } ]\r\n      } ],\r\n      \"subject\": {\r\n        \"reference\": \"Patient/denom-EXM125\"\r\n      },\r\n      \"period\": {\r\n        \"start\": \"2021-01-16T08:30:00\",\r\n        \"end\": \"2021-01-20T08:30:00\"\r\n      }\r\n    },\r\n    \"request\": {\r\n      \"method\": \"PUT\",\r\n      \"url\": \"Encounter/denom-EXM125-1\"\r\n    }\r\n  },{\r\n    \"resource\": {\r\n      \"resourceType\": \"Patient\",\r\n      \"id\": \"denom-EXM125\",\r\n      \"meta\": {\r\n        \"profile\": [ \"http://hl7.org/fhir/us/core/StructureDefinition/us-core-patient\" ]\r\n      },\r\n      \"extension\": [ {\r\n        \"url\": \"http://hl7.org/fhir/us/core/StructureDefinition/us-core-race\",\r\n        \"extension\": [ {\r\n          \"url\": \"ombCategory\",\r\n          \"valueCoding\": {\r\n            \"system\": \"urn:oid:2.16.840.1.113883.6.238\",\r\n            \"code\": \"2106-3\",\r\n            \"display\": \"White\"\r\n          }\r\n        } ]\r\n      }, {\r\n        \"url\": \"http://hl7.org/fhir/us/core/StructureDefinition/us-core-ethnicity\",\r\n        \"extension\": [ {\r\n          \"url\": \"ombCategory\",\r\n          \"valueCoding\": {\r\n            \"system\": \"urn:oid:2.16.840.1.113883.6.238\",\r\n            \"code\": \"2186-5\",\r\n            \"display\": \"Not Hispanic or Latino\"\r\n          }\r\n        } ]\r\n      } ],\r\n      \"identifier\": [ {\r\n        \"use\": \"usual\",\r\n        \"type\": {\r\n          \"coding\": [ {\r\n            \"system\": \"http://terminology.hl7.org/CodeSystem/v2-0203\",\r\n            \"code\": \"MR\",\r\n            \"display\": \"Medical Record Number\"\r\n          } ]\r\n        },\r\n        \"system\": \"http://hospital.smarthealthit.org\",\r\n        \"value\": \"999999995\"\r\n      } ],\r\n      \"name\": [ {\r\n        \"family\": \"Dunn\",\r\n        \"given\": [ \"June\" ]\r\n      } ],\r\n      \"gender\": \"female\",\r\n      \"birthDate\": \"1965-01-01\"\r\n    },\r\n    \"request\": {\r\n      \"method\": \"PUT\",\r\n      \"url\": \"Patient/denom-EXM125\"\r\n    }\r\n  },{\r\n    \"resource\": {\r\n      \"resourceType\": \"Encounter\",\r\n      \"id\": \"numer-EXM125-observation-1\",\r\n      \"meta\": {\r\n        \"profile\": [ \"http://hl7.org/fhir/us/core/StructureDefinition/us-core-encounter\" ]\r\n      },\r\n      \"status\": \"finished\",\r\n      \"class\": {\r\n        \"system\": \"http://terminology.hl7.org/CodeSystem/v3-ActCode\",\r\n        \"code\": \"AMB\",\r\n        \"display\": \"ambulatory\"\r\n      },\r\n      \"type\": [ {\r\n        \"coding\": [ {\r\n          \"system\": \"http://www.ama-assn.org/go/cpt\",\r\n          \"code\": \"99201\",\r\n          \"display\": \"Office or other outpatient visit for the evaluation and management of a new patient, which requires these 3 key components: A problem focused history; A problem focused examination; Straightforward medical decision making. Counseling and/or coordination of care with other physicians, other qualified health care professionals, or agencies are provided consistent with the nature of the problem(s) and the patient's and/or family's needs. Usually, the presenting problem(s) are self limited or minor. Typically, 10 minutes are spent face-to-face with the patient and/or family.\"\r\n        } ]\r\n      } ],\r\n      \"subject\": {\r\n        \"reference\": \"Patient/numer-EXM125-observation\"\r\n      },\r\n      \"period\": {\r\n        \"start\": \"2021-01-16T08:30:00-00:00\",\r\n        \"end\": \"2021-01-20T08:30:00-00:00\"\r\n      }\r\n    },\r\n    \"request\": {\r\n      \"method\": \"PUT\",\r\n      \"url\": \"Encounter/numer-EXM125-observation-1\"\r\n    }\r\n  },{\r\n    \"resource\": {\r\n      \"resourceType\": \"Observation\",\r\n      \"id\": \"numer-EXM125-observation-3\",\r\n      \"meta\": {\r\n        \"profile\": [ \"http://hl7.org/fhir/us/core/StructureDefinition/us-core-diagnosticreport-note\" ]\r\n      },\r\n      \"status\": \"final\",\r\n      \"code\": {\r\n        \"coding\": [ {\r\n          \"system\": \"http://loinc.org\",\r\n          \"code\": \"24604-1\",\r\n          \"display\": \"MG Breast Diagnostic Limited Views\"\r\n        } ]\r\n      },\r\n      \"subject\": {\r\n        \"reference\": \"Patient/numer-EXM125-observation\"\r\n      },\r\n      \"effectivePeriod\": {\r\n        \"start\": \"2021-01-17T12:30:00\",\r\n        \"end\": \"2021-01-17T12:30:00\"\r\n      }\r\n    },\r\n    \"request\": {\r\n      \"method\": \"PUT\",\r\n      \"url\": \"Observation/numer-EXM125-observation-3\"\r\n    }\r\n  },{\r\n    \"resource\": {\r\n      \"resourceType\": \"Patient\",\r\n      \"id\": \"numer-EXM125-observation\",\r\n      \"meta\": {\r\n        \"profile\": [ \"http://hl7.org/fhir/us/core/StructureDefinition/us-core-patient\" ]\r\n      },\r\n      \"extension\": [ {\r\n        \"url\": \"http://hl7.org/fhir/us/core/StructureDefinition/us-core-race\",\r\n        \"extension\": [ {\r\n          \"url\": \"ombCategory\",\r\n          \"valueCoding\": {\r\n            \"system\": \"urn:oid:2.16.840.1.113883.6.238\",\r\n            \"code\": \"2028-9\",\r\n            \"display\": \"Asian\"\r\n          }\r\n        } ]\r\n      }, {\r\n        \"url\": \"http://hl7.org/fhir/us/core/StructureDefinition/us-core-ethnicity\",\r\n        \"extension\": [ {\r\n          \"url\": \"ombCategory\",\r\n          \"valueCoding\": {\r\n            \"system\": \"urn:oid:2.16.840.1.113883.6.238\",\r\n            \"code\": \"2135-2\",\r\n            \"display\": \"Hispanic or Latino\"\r\n          }\r\n        } ]\r\n      } ],\r\n      \"identifier\": [ {\r\n        \"use\": \"usual\",\r\n        \"type\": {\r\n          \"coding\": [ {\r\n            \"system\": \"http://terminology.hl7.org/CodeSystem/v2-0203\",\r\n            \"code\": \"MR\",\r\n            \"display\": \"Medical Record Number\"\r\n          } ]\r\n        },\r\n        \"system\": \"http://hospital.smarthealthit.org\",\r\n        \"value\": \"999999995\"\r\n      } ],\r\n      \"name\": [ {\r\n        \"family\": \"McCarren\",\r\n        \"given\": [ \"Karen\" ]\r\n      } ],\r\n      \"gender\": \"female\",\r\n      \"birthDate\": \"1947-01-02\"\r\n    },\r\n    \"request\": {\r\n      \"method\": \"PUT\",\r\n      \"url\": \"Patient/numer-EXM125-observation\"\r\n    }\r\n  }]\r\n}",
+      "form": []
+    },
+    "auth": {
+      "type": "basic",
+      "basic": {
+        "username": "Setuser",
+        "password": "REDACTED_PASSWORD"
+      }
+    },
+    "tests": []
+  },
+  {
+    "_id": "15ede36a-db2e-47c7-99bb-e8e59b7e9425",
+    "colId": "03f3c972-fdc1-4fcf-85f1-ba70d0beb33c",
+    "containerId": "",
+    "name": "Evaluate EXM125 - Numerator",
+    "url": "{{dQMServer}}Measure/BreastCancerScreeningsFHIR/$evaluate-measure?subject=numer-EXM125-observation&periodStart=2021-01-01&periodEnd=2021-12-31",
+    "method": "GET",
+    "sortNum": 26250,
+    "created": "2022-09-08T15:08:45.084Z",
+    "modified": "2022-09-08T15:10:56.655Z",
+    "headers": [],
+    "params": [
+      {
+        "name": "subject",
+        "value": "numer-EXM125-observation",
+        "isPath": false
+      },
+      {
+        "name": "periodStart",
+        "value": "2021-01-01",
+        "isPath": false
+      },
+      {
+        "name": "periodEnd",
+        "value": "2021-12-31",
+        "isPath": false
+      }
+    ],
+    "auth": {
+      "type": "basic",
+      "basic": {
+        "username": "Setuser",
+        "password": "REDACTED_PASSWORD"
+      }
+    },
+    "tests": []
+  },
+  {
+    "_id": "d17cc87d-12de-41d0-898f-5af1197e1a27",
+    "colId": "03f3c972-fdc1-4fcf-85f1-ba70d0beb33c",
+    "containerId": "",
+    "name": "Evaluate EXM125 - Denominator",
+    "url": "{{dQMServer}}Measure/BreastCancerScreeningsFHIR/$evaluate-measure?subject=denom-EXM125&periodStart=2021-01-01&periodEnd=2021-12-31",
+    "method": "GET",
+    "sortNum": 25625,
+    "created": "2022-09-08T15:08:49.732Z",
+    "modified": "2023-01-11T05:31:03.436Z",
+    "headers": [],
+    "params": [
+      {
+        "name": "subject",
+        "value": "denom-EXM125",
+        "isPath": false
+      },
+      {
+        "name": "periodStart",
+        "value": "2021-01-01",
+        "isPath": false
+      },
+      {
+        "name": "periodEnd",
+        "value": "2021-12-31",
+        "isPath": false
+      }
+    ],
+    "tests": []
+  },
+  {
+    "_id": "5cdfba61-5060-496b-b482-43cd2627e3fd",
+    "colId": "03f3c972-fdc1-4fcf-85f1-ba70d0beb33c",
+    "containerId": "58f85e8d-c04d-40ae-8c3d-dec16c754ecc",
+    "name": "Reset EXM130 Encounter",
+    "url": "{{dQMServer}}Encounter/end-to-end-EXM130-2",
+    "method": "DELETE",
+    "sortNum": 90000,
+    "created": "2023-01-20T00:11:36.700Z",
+    "modified": "2023-01-20T00:13:04.356Z",
+    "headers": [],
+    "params": [],
+    "tests": []
+  },
+  {
+    "_id": "c0698e5f-3420-4222-b0a2-882afe8db2f4",
+    "colId": "03f3c972-fdc1-4fcf-85f1-ba70d0beb33c",
+    "containerId": "58f85e8d-c04d-40ae-8c3d-dec16c754ecc",
+    "name": "Reset EXM130 Procedure",
+    "url": "{{dQMServer}}Procedure/end-to-end-EXM130-2",
+    "method": "DELETE",
+    "sortNum": 100000,
+    "created": "2023-01-20T00:12:05.097Z",
+    "modified": "2023-01-20T00:13:15.187Z",
+    "headers": [],
+    "params": [],
+    "tests": []
+  },
+  {
+    "_id": "2b403438-60bb-4126-93bd-e8a1c33cbe06",
+    "colId": "03f3c972-fdc1-4fcf-85f1-ba70d0beb33c",
+    "containerId": "6caf88d6-52a5-42a8-9333-6af456a7db3a",
+    "name": "End-to-end Patient Data",
+    "url": "{{dQMServer}}Measure/ColorectalCancerScreeningsFHIR/$submit-data",
+    "method": "POST",
+    "sortNum": 100000,
+    "created": "2023-01-20T00:15:00.660Z",
+    "modified": "2023-01-20T00:16:16.401Z",
+    "headers": [],
+    "params": [],
+    "body": {
+      "type": "json",
+      "raw": "{\r\n    \"resourceType\": \"Parameters\",\r\n    \"id\": \"EXM130-7.3.000-end-to-end-submit-data-bundle\",\r\n    \"parameter\": [\r\n        {\r\n            \"name\": \"measureReport\",\r\n            \"resource\": {\r\n                \"resourceType\": \"MeasureReport\",\r\n                \"id\": \"col-measurereport\",\r\n                \"meta\": {\r\n                    \"profile\": [\r\n                        \"http://hl7.org/fhir/us/davinci-deqm/StructureDefinition/datax-measurereport-deqm\"\r\n                    ]\r\n                },\r\n                \"extension\": [\r\n                    {\r\n                        \"url\": \"http://hl7.org/fhir/us/davinci-deqm/StructureDefinition/extension-submitDataUpdateType\",\r\n                        \"valueCode\": \"incremental\"\r\n                    }\r\n                ],\r\n                \"status\": \"complete\",\r\n                \"type\": \"data-collection\",\r\n                \"measure\": \"http://ecqi.healthit.gov/ecqms/Measure/ColorectalCancerScreeningsFHIR\",\r\n                \"subject\": {\r\n                    \"reference\": \"Patient/end-to-end-EXM130\"\r\n                },\r\n                \"date\": \"2021-01-01T16:59:52.404Z\",\r\n                \"reporter\": {\r\n                    \"reference\": \"Organization/organization03\"\r\n                },\r\n                \"period\": {\r\n                    \"start\": \"2019-01-01\",\r\n                    \"end\": \"2019-12-31\"\r\n                },\r\n                \"evaluatedResource\": [\r\n                    {\r\n                        \"reference\": \"Encounter/end-to-end-EXM130-1\",\r\n                        \"reference\": \"Procedure/end-to-end-EXM130-1\"\r\n                    }\r\n                ]\r\n            }\r\n        },\r\n        {\r\n            \"name\": \"resource\",\r\n            \"resource\": {\r\n                \"resourceType\": \"Patient\",\r\n                \"id\": \"end-to-end-EXM130\",\r\n                \"meta\": {\r\n                    \"profile\": [\r\n                        \"http://hl7.org/fhir/us/core/StructureDefinition/us-core-patient\"\r\n                    ]\r\n                },\r\n                \"extension\": [\r\n                    {\r\n                        \"url\": \"http://hl7.org/fhir/us/core/StructureDefinition/us-core-race\",\r\n                        \"extension\": [\r\n                            {\r\n                                \"url\": \"ombCategory\",\r\n                                \"valueCoding\": {\r\n                                    \"system\": \"urn:oid:2.16.840.1.113883.6.238\",\r\n                                    \"code\": \"2028-9\",\r\n                                    \"display\": \"Asian\"\r\n                                }\r\n                            }\r\n                        ]\r\n                    },\r\n                    {\r\n                        \"url\": \"http://hl7.org/fhir/us/core/StructureDefinition/us-core-ethnicity\",\r\n                        \"extension\": [\r\n                            {\r\n                                \"url\": \"ombCategory\",\r\n                                \"valueCoding\": {\r\n                                    \"system\": \"urn:oid:2.16.840.1.113883.6.238\",\r\n                                    \"code\": \"2135-2\",\r\n                                    \"display\": \"Hispanic or Latino\"\r\n                                }\r\n                            }\r\n                        ]\r\n                    }\r\n                ],\r\n                \"identifier\": [\r\n                    {\r\n                        \"use\": \"usual\",\r\n                        \"type\": {\r\n                            \"coding\": [\r\n                                {\r\n                                    \"system\": \"http://terminology.hl7.org/CodeSystem/v2-0203\",\r\n                                    \"code\": \"MR\",\r\n                                    \"display\": \"Medical Record Number\"\r\n                                }\r\n                            ]\r\n                        },\r\n                        \"system\": \"http://hospital.smarthealthit.org\",\r\n                        \"value\": \"999999992\"\r\n                    }\r\n                ],\r\n                \"name\": [\r\n                    {\r\n                        \"family\": \"Blitz\",\r\n                        \"given\": [\r\n                            \"Don\"\r\n                        ]\r\n                    }\r\n                ],\r\n                \"gender\": \"male\",\r\n                \"birthDate\": \"1965-01-01\"\r\n            }\r\n        },\r\n        {\r\n            \"name\": \"resource\",\r\n            \"resource\": {\r\n                \"resourceType\": \"Practitioner\",\r\n                \"id\": \"practitioner01\",\r\n                \"meta\": {\r\n                    \"source\": \"http://example.org/fhir/server\",\r\n                    \"profile\": [\r\n                        \"http://hl7.org/fhir/us/davinci-deqm/StructureDefinition/practitioner-deqm\"\r\n                    ]\r\n                },\r\n                \"identifier\": [\r\n                    {\r\n                        \"use\": \"official\",\r\n                        \"type\": {\r\n                            \"coding\": [\r\n                                {\r\n                                    \"system\": \"http://terminology.hl7.org/CodeSystem/v2-0203\",\r\n                                    \"code\": \"PRN\",\r\n                                    \"display\": \"Provider number\"\r\n                                }\r\n                            ]\r\n                        },\r\n                        \"system\": \"http://hl7.org/fhir/sid/us-npi\",\r\n                        \"value\": \"456789123\"\r\n                    }\r\n                ],\r\n                \"active\": true,\r\n                \"name\": [\r\n                    {\r\n                        \"family\": \"Hale\",\r\n                        \"given\": [\r\n                            \"Cody\"\r\n                        ],\r\n                        \"suffix\": [\r\n                            \"MD\"\r\n                        ]\r\n                    }\r\n                ],\r\n                \"gender\": \"male\"\r\n            }\r\n        },\r\n        {\r\n            \"name\": \"resource\",\r\n            \"resource\": {\r\n                \"resourceType\": \"Organization\",\r\n                \"id\": \"organization03\",\r\n                \"meta\": {\r\n                    \"profile\": [\r\n                        \"http://hl7.org/fhir/us/davinci-deqm/StructureDefinition/organization-deqm\"\r\n                    ]\r\n                },\r\n                \"identifier\": [\r\n                    {\r\n                        \"use\": \"official\",\r\n                        \"type\": {\r\n                            \"coding\": [\r\n                                {\r\n                                    \"system\": \"http://terminology.hl7.org/CodeSystem/v2-0203\",\r\n                                    \"code\": \"PRN\",\r\n                                    \"display\": \"Provider number\"\r\n                                }\r\n                            ]\r\n                        },\r\n                        \"system\": \"http://hl7.org/fhir/sid/us-npi\",\r\n                        \"value\": \"345678912\",\r\n                        \"assigner\": {\r\n                            \"display\": \"www.cms.gov\"\r\n                        }\r\n                    }\r\n                ],\r\n                \"active\": true,\r\n                \"type\": [\r\n                    {\r\n                        \"coding\": [\r\n                            {\r\n                                \"system\": \"http://terminology.hl7.org/CodeSystem/organization-type\",\r\n                                \"code\": \"prov\",\r\n                                \"display\": \"Healthcare Provider\"\r\n                            }\r\n                        ]\r\n                    }\r\n                ],\r\n                \"name\": \"DaVinciHospital03\",\r\n                \"telecom\": [\r\n                    {\r\n                        \"system\": \"phone\",\r\n                        \"value\": \"(+1) 201-555-1212\"\r\n                    }\r\n                ],\r\n                \"address\": [\r\n                    {\r\n                        \"line\": [\r\n                            \"94 Olive Ave.\"\r\n                        ],\r\n                        \"city\": \"Union City\",\r\n                        \"state\": \"NJ\",\r\n                        \"postalCode\": \"07087\",\r\n                        \"country\": \"USA\"\r\n                    }\r\n                ]\r\n            }\r\n        },\r\n        {\r\n            \"name\": \"resource\",\r\n            \"resource\": {\r\n                \"resourceType\": \"Encounter\",\r\n                \"id\": \"end-to-end-EXM130-1\",\r\n                \"meta\": {\r\n                    \"profile\": [\r\n                        \"http://hl7.org/fhir/us/core/StructureDefinition/us-core-encounter\"\r\n                    ]\r\n                },\r\n                \"status\": \"finished\",\r\n                \"class\": {\r\n                    \"system\": \"http://terminology.hl7.org/CodeSystem/v3-ActCode\",\r\n                    \"code\": \"AMB\",\r\n                    \"display\": \"ambulatory\"\r\n                },\r\n                \"type\": [\r\n                    {\r\n                        \"coding\": [\r\n                            {\r\n                                \"system\": \"http://www.ama-assn.org/go/cpt\",\r\n                                \"code\": \"99201\",\r\n                                \"display\": \"Office or other outpatient visit for the evaluation and management of a new patient, which requires these 3 key components: A problem focused history; A problem focused examination; Straightforward medical decision making. Counseling and/or coordination of care with other physicians, other qualified health care professionals, or agencies are provided consistent with the nature of the problem(s) and the patient's and/or family's needs. Usually, the presenting problem(s) are self limited or minor. Typically, 10 minutes are spent face-to-face with the patient and/or family.\"\r\n                            }\r\n                        ]\r\n                    }\r\n                ],\r\n                \"subject\": {\r\n                    \"reference\": \"Patient/end-to-end-EXM130\"\r\n                },\r\n                \"period\": {\r\n                    \"start\": \"2020-01-01T09:00:00-06:00\",\r\n                    \"end\": \"2020-01-01T14:00:00-06:00\"\r\n                }\r\n            }\r\n        },\r\n        {\r\n            \"name\": \"resource\",\r\n            \"resource\": {\r\n                \"resourceType\": \"Procedure\",\r\n                \"id\": \"end-to-end-EXM130-2\",\r\n                \"meta\": {\r\n                    \"profile\": [\r\n                        \"http://hl7.org/fhir/us/core/StructureDefinition/us-core-procedure\"\r\n                    ]\r\n                },\r\n                \"status\": \"completed\",\r\n                \"code\": {\r\n                    \"coding\": [\r\n                        {\r\n                            \"system\": \"http://www.ama-assn.org/go/cpt\",\r\n                            \"code\": \"33120\",\r\n                            \"display\": \"Colonoscopy through stoma; with ablation of tumor(s), polyp(s), or other lesion(s) not amenable to removal by hot biopsy forceps, bipolar cautery or snare technique\"\r\n                        }\r\n                    ]\r\n                },\r\n                \"subject\": {\r\n                    \"reference\": \"Patient/end-to-end-EXM130\"\r\n                },\r\n                \"performedPeriod\": {\r\n                    \"start\": \"2020-01-01T10:00:00-06:00\",\r\n                    \"end\": \"2020-01-01T12:00:00-06:00\"\r\n                }\r\n            }\r\n        }\r\n    ]\r\n}",
+      "form": []
+    },
+    "tests": []
+  },
+  {
+    "_id": "d70b11f2-d060-4b69-9beb-1a1ee23b6231",
+    "colId": "03f3c972-fdc1-4fcf-85f1-ba70d0beb33c",
+    "containerId": "ae60fb7c-e7df-4490-8040-6fc301151f56",
+    "name": "Open Gap",
+    "url": "{{dQMServer}}Measure/$care-gaps?periodStart=2020-01-01&periodEnd=2020-12-31&status=open-gap&status=closed-gap&subject=Patient/end-to-end-EXM130&measureId=ColorectalCancerScreeningsFHIR",
+    "method": "GET",
+    "sortNum": 110000,
+    "created": "2023-01-20T00:17:02.907Z",
+    "modified": "2023-01-20T00:17:26.285Z",
+    "headers": [],
+    "params": [
+      {
+        "name": "periodStart",
+        "value": "2020-01-01",
+        "isPath": false
+      },
+      {
+        "name": "periodEnd",
+        "value": "2020-12-31",
+        "isPath": false
+      },
+      {
+        "name": "status",
+        "value": "open-gap",
+        "isPath": false
+      },
+      {
+        "name": "status",
+        "value": "closed-gap",
+        "isPath": false
+      },
+      {
+        "name": "subject",
+        "value": "Patient/end-to-end-EXM130",
+        "isPath": false
+      },
+      {
+        "name": "measureId",
+        "value": "ColorectalCancerScreeningsFHIR",
+        "isPath": false
+      }
+    ],
+    "tests": []
+  },
+  {
+    "_id": "d3fe224f-a9a2-4fbd-89a8-4d653028100e",
+    "colId": "03f3c972-fdc1-4fcf-85f1-ba70d0beb33c",
+    "containerId": "ae60fb7c-e7df-4490-8040-6fc301151f56",
+    "name": "Submit Data - Close Gap",
+    "url": "{{dQMServer}}Measure/measure-EXM130-7.3.000/$submit-data",
+    "method": "POST",
+    "sortNum": 112500,
+    "created": "2023-01-20T00:17:36.933Z",
+    "modified": "2023-01-20T00:19:19.135Z",
+    "headers": [],
+    "params": [],
+    "body": {
+      "type": "json",
+      "raw": "{\r\n    \"resourceType\": \"Parameters\",\r\n    \"id\": \"EXM130-7.3.000-end-to-end-submit-data-bundle\",\r\n    \"parameter\": [\r\n        {\r\n            \"name\": \"measureReport\",\r\n            \"resource\": {\r\n                \"resourceType\": \"MeasureReport\",\r\n                \"id\": \"col-measurereport-submit-data\",\r\n                \"meta\": {\r\n                    \"profile\": [\r\n                        \"http://hl7.org/fhir/us/davinci-deqm/StructureDefinition/datax-measurereport-deqm\"\r\n                    ]\r\n                },\r\n                \"extension\": [\r\n                    {\r\n                        \"url\": \"http://hl7.org/fhir/us/davinci-deqm/StructureDefinition/extension-submitDataUpdateType\",\r\n                        \"valueCode\": \"incremental\"\r\n                    }\r\n                ],\r\n                \"status\": \"complete\",\r\n                \"type\": \"data-collection\",\r\n                \"measure\": \"http://ecqi.healthit.gov/ecqms/Measure/ColorectalCancerScreeningsFHIR\",\r\n                \"subject\": {\r\n                    \"reference\": \"Patient/end-to-end-EXM130\"\r\n                },\r\n                \"date\": \"2021-01-01T16:59:52.404Z\",\r\n                \"reporter\": {\r\n                    \"reference\": \"Organization/organization03\"\r\n                },\r\n                \"period\": {\r\n                    \"start\": \"2019-01-01\",\r\n                    \"end\": \"2019-12-31\"\r\n                },\r\n                \"evaluatedResource\": [\r\n                    {\r\n                        \"reference\": \"Procedure/end-to-end-EXM130-2\"\r\n                    }\r\n                ]\r\n            }\r\n        },\r\n        {\r\n            \"name\": \"resource\",\r\n            \"resource\": {\r\n                \"resourceType\": \"Encounter\",\r\n                \"id\": \"end-to-end-EXM130-2\",\r\n                \"meta\": {\r\n                    \"profile\": [\r\n                        \"http://hl7.org/fhir/us/core/StructureDefinition/us-core-encounter\"\r\n                    ]\r\n                },\r\n                \"status\": \"finished\",\r\n                \"class\": {\r\n                    \"system\": \"http://terminology.hl7.org/CodeSystem/v3-ActCode\",\r\n                    \"code\": \"AMB\",\r\n                    \"display\": \"ambulatory\"\r\n                },\r\n                \"type\": [\r\n                    {\r\n                        \"coding\": [\r\n                            {\r\n                                \"system\": \"http://www.ama-assn.org/go/cpt\",\r\n                                \"code\": \"99201\",\r\n                                \"display\": \"Office or other outpatient visit for the evaluation and management of a new patient, which requires these 3 key components: A problem focused history; A problem focused examination; Straightforward medical decision making. Counseling and/or coordination of care with other physicians, other qualified health care professionals, or agencies are provided consistent with the nature of the problem(s) and the patient's and/or family's needs. Usually, the presenting problem(s) are self limited or minor. Typically, 10 minutes are spent face-to-face with the patient and/or family.\"\r\n                            }\r\n                        ]\r\n                    }\r\n                ],\r\n                \"subject\": {\r\n                    \"reference\": \"Patient/end-to-end-EXM130\"\r\n                },\r\n                \"period\": {\r\n                    \"start\": \"2020-05-01T09:00:00-06:00\",\r\n                    \"end\": \"2020-05-01T14:00:00-06:00\"\r\n                }\r\n            }\r\n        },\r\n        {\r\n            \"name\": \"resource\",\r\n            \"resource\": {\r\n                \"resourceType\": \"Procedure\",\r\n                \"id\": \"end-to-end-EXM130-2\",\r\n                \"meta\": {\r\n                    \"profile\": [\r\n                        \"http://hl7.org/fhir/us/core/StructureDefinition/us-core-procedure\"\r\n                    ]\r\n                },\r\n                \"status\": \"completed\",\r\n                \"code\": {\r\n                    \"coding\": [\r\n                        {\r\n                            \"system\": \"http://www.ama-assn.org/go/cpt\",\r\n                            \"code\": \"44388\",\r\n                            \"display\": \"Colonoscopy through stoma; with ablation of tumor(s), polyp(s), or other lesion(s) not amenable to removal by hot biopsy forceps, bipolar cautery or snare technique\"\r\n                        }\r\n                    ]\r\n                },\r\n                \"subject\": {\r\n                    \"reference\": \"Patient/end-to-end-EXM130\"\r\n                },\r\n                \"performedPeriod\": {\r\n                    \"start\": \"2020-05-01T10:00:00-06:00\",\r\n                    \"end\": \"2020-05-01T12:00:00-06:00\"\r\n                }\r\n            }\r\n        }\r\n    ]\r\n}",
+      "form": []
+    },
+    "tests": []
+  },
+  {
+    "_id": "2a11658b-71e1-4b27-978b-9e68ac731d1d",
+    "colId": "03f3c972-fdc1-4fcf-85f1-ba70d0beb33c",
+    "containerId": "ae60fb7c-e7df-4490-8040-6fc301151f56",
+    "name": "Closed Gap",
+    "url": "{{dQMServer}}Measure/$care-gaps?periodStart=2020-01-01&periodEnd=2020-12-31&status=open-gap&status=closed-gap&subject=Patient/end-to-end-EXM130&measureId=ColorectalCancerScreeningsFHIR",
+    "method": "GET",
+    "sortNum": 115000,
+    "created": "2023-01-20T00:19:16.278Z",
+    "modified": "2023-01-20T00:19:16.278Z",
+    "headers": [],
+    "params": [
+      {
+        "name": "periodStart",
+        "value": "2020-01-01",
+        "isPath": false
+      },
+      {
+        "name": "periodEnd",
+        "value": "2020-12-31",
+        "isPath": false
+      },
+      {
+        "name": "status",
+        "value": "open-gap",
+        "isPath": false
+      },
+      {
+        "name": "status",
+        "value": "closed-gap",
+        "isPath": false
+      },
+      {
+        "name": "subject",
+        "value": "Patient/end-to-end-EXM130",
+        "isPath": false
+      },
+      {
+        "name": "measureId",
+        "value": "ColorectalCancerScreeningsFHIR",
+        "isPath": false
+      }
+    ],
+    "tests": []
+  },
+  {
+    "_id": "227c49e3-6610-42cb-829b-29132c938641",
+    "colId": "03f3c972-fdc1-4fcf-85f1-ba70d0beb33c",
+    "containerId": "ae60fb7c-e7df-4490-8040-6fc301151f56",
+    "name": "Measurement Period Reporting",
+    "url": "{{dQMServer}}Measure/ColorectalCancerScreeningsFHIR/$evaluate-measure?patient=end-to-end-EXM130&periodStart=2020-01-01&periodEnd=2020-12-31",
+    "method": "GET",
+    "sortNum": 125000,
+    "created": "2023-01-20T00:19:49.247Z",
+    "modified": "2023-01-20T00:20:22.026Z",
+    "headers": [],
+    "params": [
+      {
+        "name": "patient",
+        "value": "end-to-end-EXM130",
+        "isPath": false
+      },
+      {
+        "name": "periodStart",
+        "value": "2020-01-01",
+        "isPath": false
+      },
+      {
+        "name": "periodEnd",
+        "value": "2020-12-31",
+        "isPath": false
+      }
+    ],
+    "tests": []
+  }
+]

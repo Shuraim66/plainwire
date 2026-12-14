@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Prelaunch: OAuth2, assertions, real-world importer validation
+
+- OAuth2 client credentials auth (format version 1, additive). Token fetched before the request, cached in memory only (per VS Code session / per CLI run), refreshed 30 s before expiry, one retry on 401. The token endpoint goes through the same host confirmation (extension) and `--allow-host` pinning (CLI) as the API host; redirects from the token endpoint are not followed. Client secrets and tokens are masked in responses, history, runner results, reports and errors, and never written to disk or logs.
+- Declarative assertions: `expect.maxTimeMs` and `expect.assertions` (JSON path, header, body checks). No scripts. Same results in the extension runner and the CLI (shared golden tests in `test/fixtures/parity/`). New Tests tab in the request editor.
+- Importers: Thunder tests and simple Postman `pm.test` / `pm.expect` checks become declarative assertions (never executed); OAuth2 client credentials imported from both (secret moved to `.env`); Thunder `baseUrl`, `formencoded` bodies, `clientName` exports and inherited folder tests; Postman `inherit` auth, v1 collections refused with a clear message, saved examples and folder scripts reported. Validated against 33 public, licensed, sanitized real-world sources (`test/fixtures/real/`).
+
 ### plainwire CLI (Go)
 
 - New free `plainwire run` command line runner in `cli/` for the same `api/` request files, in the extension's tree order. Build with `cd cli && go build -o plainwire ./cmd/plainwire`.

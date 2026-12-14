@@ -1,0 +1,373 @@
+{
+  "client": "Thunder Client",
+  "collectionName": "FastAPI CRUD API",
+  "dateExported": "2026-07-10T07:33:00.000Z",
+  "version": "1.1",
+  "folders": [],
+  "settings": {
+    "options": {
+      "baseUrl": "http://localhost:8000"
+    }
+  },
+  "requests": [
+    {
+      "_id": "req-root",
+      "colId": "col-fastapi-crud",
+      "containerId": "",
+      "name": "Get Root",
+      "url": "http://localhost:8000/",
+      "method": "GET",
+      "sortNum": 10000,
+      "created": "2026-07-10T07:10:00.000Z",
+      "modified": "2026-07-10T07:10:00.000Z",
+      "headers": [],
+      "params": [],
+      "tests": [
+        {
+          "type": "res-code",
+          "custom": "",
+          "action": "equal",
+          "value": "200"
+        },
+        {
+          "type": "json-query",
+          "custom": "json.message",
+          "action": "equal",
+          "value": "Hello from FastAPI!"
+        }
+      ]
+    },
+    {
+      "_id": "req-health",
+      "colId": "col-fastapi-crud",
+      "containerId": "",
+      "name": "Health Check",
+      "url": "http://localhost:8000/health",
+      "method": "GET",
+      "sortNum": 20000,
+      "created": "2026-07-10T07:10:00.000Z",
+      "modified": "2026-07-10T07:10:00.000Z",
+      "headers": [],
+      "params": [],
+      "tests": [
+        {
+          "type": "res-code",
+          "custom": "",
+          "action": "equal",
+          "value": "200"
+        },
+        {
+          "type": "json-query",
+          "custom": "json.status",
+          "action": "equal",
+          "value": "ok"
+        }
+      ]
+    },
+    {
+      "_id": "req-get-items",
+      "colId": "col-fastapi-crud",
+      "containerId": "",
+      "name": "Get Items List",
+      "url": "http://localhost:8000/items",
+      "method": "GET",
+      "sortNum": 30000,
+      "created": "2026-07-10T07:10:00.000Z",
+      "modified": "2026-07-10T07:10:00.000Z",
+      "headers": [],
+      "params": [],
+      "tests": [
+        {
+          "type": "res-code",
+          "custom": "",
+          "action": "equal",
+          "value": "200"
+        }
+      ]
+    },
+    {
+      "_id": "req-get-item",
+      "colId": "col-fastapi-crud",
+      "containerId": "",
+      "name": "Get Single Item",
+      "url": "http://localhost:8000/items/1",
+      "method": "GET",
+      "sortNum": 40000,
+      "created": "2026-07-10T07:10:00.000Z",
+      "modified": "2026-07-10T07:10:00.000Z",
+      "headers": [],
+      "params": [],
+      "tests": [
+        {
+          "type": "res-code",
+          "custom": "",
+          "action": "equal",
+          "value": "200"
+        },
+        {
+          "type": "json-query",
+          "custom": "json.name",
+          "action": "equal",
+          "value": "Laptop"
+        }
+      ]
+    },
+    {
+      "_id": "req-get-item-404",
+      "colId": "col-fastapi-crud",
+      "containerId": "",
+      "name": "Get Item Not Found",
+      "url": "http://localhost:8000/items/999",
+      "method": "GET",
+      "sortNum": 50000,
+      "created": "2026-07-10T07:10:00.000Z",
+      "modified": "2026-07-10T07:10:00.000Z",
+      "headers": [],
+      "params": [],
+      "tests": [
+        {
+          "type": "res-code",
+          "custom": "",
+          "action": "equal",
+          "value": "404"
+        }
+      ]
+    },
+    {
+      "_id": "req-create-item",
+      "colId": "col-fastapi-crud",
+      "containerId": "",
+      "name": "Create Item",
+      "url": "http://localhost:8000/items",
+      "method": "POST",
+      "sortNum": 60000,
+      "created": "2026-07-10T07:10:00.000Z",
+      "modified": "2026-07-10T07:10:00.000Z",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "params": [],
+      "body": {
+        "type": "json",
+        "raw": "{\n  \"name\": \"Teclado Gamer\",\n  \"description\": \"Teclado mecánico RGB con switches mecánicos\",\n  \"price\": 79.99,\n  \"tax\": 15.2\n}",
+        "form": []
+      },
+      "tests": [
+        {
+          "type": "res-code",
+          "custom": "",
+          "action": "equal",
+          "value": "201"
+        },
+        {
+          "type": "json-query",
+          "custom": "json.name",
+          "action": "equal",
+          "value": "Teclado Gamer"
+        }
+      ]
+    },
+    {
+      "_id": "req-update-item",
+      "colId": "col-fastapi-crud",
+      "containerId": "",
+      "name": "Update Item",
+      "url": "http://localhost:8000/items/1",
+      "method": "PUT",
+      "sortNum": 70000,
+      "created": "2026-07-10T07:10:00.000Z",
+      "modified": "2026-07-10T07:10:00.000Z",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "type": "json",
+        "raw": "{\n  \"name\": \"Laptop Ultra\",\n  \"description\": \"Laptop potente para desarrollo y diseño\",\n  \"price\": 1299.99,\n  \"tax\": 247.0\n}",
+        "form": []
+      },
+      "tests": [
+        {
+          "type": "res-code",
+          "custom": "",
+          "action": "equal",
+          "value": "200"
+        },
+        {
+          "type": "json-query",
+          "custom": "json.name",
+          "action": "equal",
+          "value": "Laptop Ultra"
+        }
+      ]
+    },
+    {
+      "_id": "req-delete-item",
+      "colId": "col-fastapi-crud",
+      "containerId": "",
+      "name": "Delete Item",
+      "url": "http://localhost:8000/items/2",
+      "method": "DELETE",
+      "sortNum": 80000,
+      "created": "2026-07-10T07:10:00.000Z",
+      "modified": "2026-07-10T07:10:00.000Z",
+      "headers": [],
+      "params": [],
+      "tests": [
+        {
+          "type": "res-code",
+          "custom": "",
+          "action": "equal",
+          "value": "200"
+        },
+        {
+          "type": "json-query",
+          "custom": "json.message",
+          "action": "equal",
+          "value": "Item deleted successfully"
+        }
+      ]
+    },
+    {
+      "_id": "req-get-db-items",
+      "colId": "col-fastapi-crud",
+      "containerId": "",
+      "name": "Get DB Items List",
+      "url": "http://localhost:8000/db/items",
+      "method": "GET",
+      "sortNum": 90000,
+      "created": "2026-07-10T07:33:00.000Z",
+      "modified": "2026-07-10T07:33:00.000Z",
+      "headers": [],
+      "params": [],
+      "tests": [
+        {
+          "type": "res-code",
+          "custom": "",
+          "action": "equal",
+          "value": "200"
+        }
+      ]
+    },
+    {
+      "_id": "req-get-db-item",
+      "colId": "col-fastapi-crud",
+      "containerId": "",
+      "name": "Get Single DB Item",
+      "url": "http://localhost:8000/db/items/1",
+      "method": "GET",
+      "sortNum": 100000,
+      "created": "2026-07-10T07:33:00.000Z",
+      "modified": "2026-07-10T07:33:00.000Z",
+      "headers": [],
+      "params": [],
+      "tests": [
+        {
+          "type": "res-code",
+          "custom": "",
+          "action": "equal",
+          "value": "200"
+        }
+      ]
+    },
+    {
+      "_id": "req-create-db-item",
+      "colId": "col-fastapi-crud",
+      "containerId": "",
+      "name": "Create DB Item",
+      "url": "http://localhost:8000/db/items",
+      "method": "POST",
+      "sortNum": 110000,
+      "created": "2026-07-10T07:33:00.000Z",
+      "modified": "2026-07-10T07:33:00.000Z",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "params": [],
+      "body": {
+        "type": "json",
+        "raw": "{\n  \"name\": \"Teclado Mecanico DB\",\n  \"description\": \"Teclado mecanico persistido en Postgres\",\n  \"price\": 89.99,\n  \"tax\": 17.1\n}",
+        "form": []
+      },
+      "tests": [
+        {
+          "type": "res-code",
+          "custom": "",
+          "action": "equal",
+          "value": "201"
+        },
+        {
+          "type": "json-query",
+          "custom": "json.name",
+          "action": "equal",
+          "value": "Teclado Mecanico DB"
+        }
+      ]
+    },
+    {
+      "_id": "req-update-db-item",
+      "colId": "col-fastapi-crud",
+      "containerId": "",
+      "name": "Update DB Item",
+      "url": "http://localhost:8000/db/items/1",
+      "method": "PUT",
+      "sortNum": 120000,
+      "created": "2026-07-10T07:33:00.000Z",
+      "modified": "2026-07-10T07:33:00.000Z",
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "body": {
+        "type": "json",
+        "raw": "{\n  \"name\": \"Teclado Mecanico DB Pro\",\n  \"description\": \"Teclado mecanico persistido y actualizado en Postgres\",\n  \"price\": 99.99,\n  \"tax\": 19.0\n}",
+        "form": []
+      },
+      "tests": [
+        {
+          "type": "res-code",
+          "custom": "",
+          "action": "equal",
+          "value": "200"
+        },
+        {
+          "type": "json-query",
+          "custom": "json.name",
+          "action": "equal",
+          "value": "Teclado Mecanico DB Pro"
+        }
+      ]
+    },
+    {
+      "_id": "req-delete-db-item",
+      "colId": "col-fastapi-crud",
+      "containerId": "",
+      "name": "Delete DB Item",
+      "url": "http://localhost:8000/db/items/1",
+      "method": "DELETE",
+      "sortNum": 130000,
+      "created": "2026-07-10T07:33:00.000Z",
+      "modified": "2026-07-10T07:33:00.000Z",
+      "headers": [],
+      "params": [],
+      "tests": [
+        {
+          "type": "res-code",
+          "custom": "",
+          "action": "equal",
+          "value": "200"
+        }
+      ]
+    }
+  ]
+}

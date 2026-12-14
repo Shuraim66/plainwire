@@ -2,7 +2,8 @@
  * Postman Collection v2.1 (and v2.0) importer, plus Postman environment files.
  * Read-only. Folder/collection auth is inherited the way Postman does it.
  */
-import { ApiRequest, HTTP_METHODS, HttpMethod, KeyValue, newRequest, RequestAuth } from '../model/schema';
+import { ApiRequest, HTTP_METHODS, HttpMethod, KeyValue, newRequest, OAuth2Auth, RequestAuth } from '../model/schema';
+import { convertPostmanTestScript, ExpectBuilder } from './assertions';
 import { emptyResult, ImportEnvironment, ImportFolder, ImportResult } from './types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -12,6 +13,11 @@ const s = (v: unknown): string => (v === undefined || v === null ? '' : typeof v
 
 export function isPostmanCollection(json: Any): boolean {
   return !!json && typeof json === 'object' && !!json.info && /schema\.getpostman\.com|postman/i.test(s(json.info.schema)) && Array.isArray(json.item);
+}
+
+/** Postman v1 collection export: { id, name, order[], folders[], requests[] } (no info/item). */
+export function isPostmanV1Collection(json: Any): boolean {
+  return !!json && typeof json === 'object' && !json.info && Array.isArray(json.requests) && Array.isArray(json.order) && 'name' in json;
 }
 
 export function isPostmanEnvironment(json: Any): boolean {
@@ -41,6 +47,7 @@ function authParams(a: Any, type: string): Record<string, string> {
 function convertAuth(a: Any, warn: (m: string) => void, name: string): RequestAuth | 'inherit' {
   if (a === undefined || a === null) return 'inherit';
   const type = s(a.type);
+  if (type === 'inherit') return 'inherit';
   if (type === 'noauth' || type === '') return { type: 'none' };
   if (type === 'basic') {
     const p = authParams(a, 'basic');
@@ -54,8 +61,75 @@ function convertAuth(a: Any, warn: (m: string) => void, name: string): RequestAu
     // Represented as a header/query param on the request (handled by caller via returned marker).
     return { type: 'none', ...{ __apikey: authParams(a, 'apikey') } } as Any;
   }
+  if (type === 'oauth2') return convertOAuth2(a, warn, name);
   warn(`"${name}": auth type "${type}" is not supported yet; imported with no auth.`);
   return { type: 'none' };
+}
+
+/** Postman stores some oauth2 values (audience, resource) as { <uuid>: value } maps. */
+function oneValue(v: unknown): string | undefined {
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    const vals = Object.values(v as Record<string, unknown>).map(s).filter(Boolean);
+    return vals.length === 1 ? vals[0] : vals.length ? undefined : '';
+  }
+  return s(v);
+}
+
+/**
+ * Postman oauth2 auth: [{key, value}] with grant_type, accessTokenUrl, clientId, clientSecret, scope,
+ * client_authentication ("header"|"body"), audience, resource, tokenRequestParams[{key,value,send_as,disabled}],
+ * addTokenTo, headerPrefix. Postman's default grant (when unset) is authorization_code.
+ */
+function convertOAuth2(a: Any, warn: (m: string) => void, name: string): RequestAuth {
+  const raw: Record<string, unknown> = {};
+  const v = a?.oauth2;
+  if (Array.isArray(v)) for (const p of v) raw[s(p?.key)] = p?.value;
+  else if (v && typeof v === 'object') Object.assign(raw, v);
+  const grant = s(raw.grant_type) || 'authorization_code';
+  if (grant !== 'client_credentials') {
+    const g = s(raw.grant_type) ? `"${grant}"` : `"${grant}" (Postman's default; grant not set)`;
+    warn(`"${name}": auth type "oauth2" with grant ${g} is not supported (only client_credentials); imported with no auth.`);
+    return { type: 'none' };
+  }
+  const tokenUrl = s(raw.accessTokenUrl).trim();
+  if (!tokenUrl) {
+    warn(`"${name}": auth type "oauth2" is not supported without a token URL (accessTokenUrl); imported with no auth.`);
+    return { type: 'none' };
+  }
+  const out: OAuth2Auth = {
+    type: 'oauth2',
+    grant: 'client_credentials',
+    tokenUrl,
+    clientId: s(raw.clientId),
+    clientSecret: s(raw.clientSecret),
+    clientAuth: s(raw.client_authentication) === 'body' ? 'body' : 'basic',
+  };
+  if (s(raw.scope)) out.scope = s(raw.scope);
+  const notes: string[] = [];
+  const aud = oneValue(raw.audience);
+  if (aud === undefined) notes.push('multiple audience values');
+  else if (aud) out.audience = aud;
+  const extra: KeyValue[] = [];
+  const resource = oneValue(raw.resource);
+  if (resource === undefined) notes.push('multiple resource values');
+  else if (resource) extra.push({ name: 'resource', value: resource });
+  for (const p of Array.isArray(raw.tokenRequestParams) ? (raw.tokenRequestParams as Any[]) : []) {
+    if (!p || !s(p.key)) continue;
+    const sendAs = s(p.send_as) || 'request_body';
+    if (sendAs !== 'request_body') {
+      notes.push(`token parameter "${s(p.key)}" (${sendAs})`);
+      continue;
+    }
+    const kvp: KeyValue = { name: s(p.key), value: s(p.value) };
+    if (p.disabled === true) kvp.enabled = false;
+    extra.push(kvp);
+  }
+  if (extra.length) out.extraParams = extra;
+  if (s(raw.addTokenTo) === 'queryParams') notes.push('token added to query params (header is used)');
+  const prefix = s(raw.headerPrefix).trim();
+  if (prefix && prefix !== 'Bearer') notes.push(`header prefix "${prefix}" ("Bearer" is used)`);
+  if (notes.length) warn(`"${name}": oauth2 settings not supported; skipped: ${notes.join(', ')}.`);
+  return out;
 }
 
 function parseUrl(u: Any): { url: string; params: KeyValue[]; pathVars: KeyValue[] } {
@@ -136,20 +210,41 @@ export function convertPostmanRequest(item: Any, inherited: RequestAuth, warn: (
     req.auth = effective as RequestAuth;
   }
 
-  const events: Any[] = Array.isArray(item.event) ? item.event : [];
-  const scripts = events.filter((e) => Array.isArray(e?.script?.exec) ? e.script.exec.some((l: Any) => s(l).trim()) : s(e?.script?.exec).trim());
+  const scripts = nonEmptyScripts(item.event);
   if (scripts.length) {
-    // Recognize the most common test: pm.response.to.have.status(200)
+    // Simple assertions in test scripts become declarative checks; scripts themselves never run.
+    const eb = new ExpectBuilder();
+    const problems: string[] = [];
+    let converted = 0;
     for (const e of scripts) {
-      const code = Array.isArray(e.script.exec) ? e.script.exec.join('\n') : s(e.script.exec);
-      const m = /pm\.response\.to\.have\.status\((\d{3})\)/.exec(code) ?? /responseCode\.code\s*===?\s*(\d{3})/.exec(code);
-      if (m && e.listen === 'test') req.expect = { status: Number(m[1]) };
+      const listen = s(e.listen);
+      if (listen !== 'test') {
+        problems.push(`${listen === 'prerequest' ? 'pre-request' : listen || 'unknown'} script skipped`);
+        continue;
+      }
+      const r = convertPostmanTestScript(scriptCode(e), eb);
+      converted += r.converted;
+      if (r.unsafe) problems.push('test script uses control flow, nothing converted');
+      else if (r.leftover) problems.push(`test script: ${r.leftover} statement(s) not converted`);
     }
-    warn(`"${name}": ${scripts.length} script(s) (pre-request/test) not supported; ${req.expect ? 'status check kept, ' : ''}scripts skipped.`);
+    req.expect = eb.apply(req.expect);
+    if (problems.length) {
+      warn(`"${name}": ${scripts.length} script(s) (pre-request/test) not supported (scripts are never run); ${converted ? `${converted} check(s) converted to expect; ` : ''}${problems.join('; ')}.`);
+    }
   }
+  const examples = Array.isArray(item.response) ? item.response.length : 0;
+  if (examples) warn(`"${name}": ${examples} saved example response(s) not imported.`);
   const desc = typeof r.description === 'string' ? r.description : s(r.description?.content);
   if (desc.trim()) req.docs = desc.trim();
   return req;
+}
+
+function scriptCode(e: Any): string {
+  return Array.isArray(e?.script?.exec) ? e.script.exec.map(s).join('\n') : s(e?.script?.exec);
+}
+
+function nonEmptyScripts(events: unknown): Any[] {
+  return (Array.isArray(events) ? events : []).filter((e: Any) => scriptCode(e).trim());
 }
 
 function walk(items: Any[], into: ImportFolder, inherited: RequestAuth, warn: (m: string) => void): void {
@@ -157,11 +252,15 @@ function walk(items: Any[], into: ImportFolder, inherited: RequestAuth, warn: (m
     if (!it || typeof it !== 'object') continue;
     if (Array.isArray(it.item)) {
       const folder: ImportFolder = { name: s(it.name) || 'Folder', folders: [], requests: [] };
+      const folderScripts = nonEmptyScripts(it.event);
+      if (folderScripts.length) warn(`Folder "${folder.name}": ${folderScripts.length} folder-level script(s) not supported (scripts are never run); skipped.`);
       const fa = convertAuth(it.auth, warn, s(it.name));
       walk(it.item, folder, fa === 'inherit' ? inherited : fa, warn);
       into.folders.push(folder);
     } else if (it.request !== undefined) {
       into.requests.push(convertPostmanRequest(it, inherited, warn));
+    } else {
+      warn(`Item "${s(it.name) || '(unnamed)'}" has neither a request nor sub-items; skipped.`);
     }
   }
 }
@@ -187,8 +286,7 @@ export function importPostmanCollection(json: Any, source = 'Postman collection'
     res.environments.push({ name: root.name, vars, unreadable: [] });
     res.warnings.push(`Collection variables were imported as environment "${root.name}". Switch to it (or merge into your own environment) to resolve them.`);
   }
-  const evs: Any[] = (Array.isArray(json.event) ? json.event : []).filter((e: Any) =>
-    Array.isArray(e?.script?.exec) ? e.script.exec.some((l: Any) => s(l).trim()) : s(e?.script?.exec).trim());
+  const evs = nonEmptyScripts(json.event);
   if (evs.length) res.warnings.push(`Collection-level scripts (${evs.length}) are not supported; skipped.`);
   return res;
 }

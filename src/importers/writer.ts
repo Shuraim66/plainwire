@@ -70,6 +70,7 @@ export function scrubRequest(req: ApiRequest, sink: SecretSink): void {
   const hint = slugify(req.name);
   if (req.auth.type === 'bearer') req.auth.token = sink.stash(`${hint}_token`, req.auth.token);
   if (req.auth.type === 'basic') req.auth.password = sink.stash(`${hint}_password`, req.auth.password);
+  if (req.auth.type === 'oauth2') req.auth.clientSecret = sink.stash(`${hint}_client_secret`, req.auth.clientSecret);
   for (const h of req.headers) {
     if (SECRET_HEADERS.test(h.name) && h.value && !isTemplate(h.value)) {
       // keep a scheme prefix like "Bearer " readable

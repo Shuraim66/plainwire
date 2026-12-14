@@ -13,7 +13,8 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { ApiRequest, BodyType, HTTP_METHODS, HttpMethod, KeyValue, newRequest, RequestAuth } from '../model/schema';
+import { ApiRequest, BodyType, HTTP_METHODS, HttpMethod, KeyValue, newRequest, OAuth2Auth, RequestAuth } from '../model/schema';
+import { convertThunderTest, describeThunderTest, ExpectBuilder } from './assertions';
 import { emptyResult, ImportEnvironment, ImportFolder, ImportResult } from './types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -25,6 +26,8 @@ const lines = (v: unknown): string => (Array.isArray(v) ? v.map(s).join('\n') : 
 interface Settings {
   auth?: Any;
   headers?: Any[];
+  tests?: Any[];
+  options?: { baseUrl?: unknown };
 }
 
 function kv(list: unknown): KeyValue[] {
@@ -59,8 +62,57 @@ function convertAuth(auth: Any, chain: Settings[], ctx: { warn: (m: string) => v
     if (a.bearerPrefix !== undefined && a.bearerPrefix !== 'Bearer') out.prefix = s(a.bearerPrefix);
     return out;
   }
+  if (a.type === 'oauth2') return convertOAuth2(a.oauth2 ?? {}, ctx);
   ctx.warn(`"${ctx.reqName}": auth type "${s(a.type)}" is not supported yet; imported with no auth.`);
   return { type: 'none' };
+}
+
+/**
+ * Thunder oauth2 settings: { grantType, tokenUrl, clientId, clientSecret, clientAuth: "in-header"|"in-body",
+ * scope, audience, resource, extraParams[{name, value, sendIn, sendTo, isDisabled}], tokenPrefix, ... }.
+ * Only client_credentials maps onto our oauth2 auth; everything else is reported.
+ */
+function convertOAuth2(o: Any, ctx: { warn: (m: string) => void; reqName: string }): RequestAuth {
+  const grant = s(o.grantType);
+  if (grant !== 'client_credentials') {
+    ctx.warn(`"${ctx.reqName}": auth type "oauth2" with grant "${grant || '(not set)'}" is not supported (only client_credentials); imported with no auth.`);
+    return { type: 'none' };
+  }
+  if (!s(o.tokenUrl).trim()) {
+    ctx.warn(`"${ctx.reqName}": auth type "oauth2" is not supported without a token URL; imported with no auth.`);
+    return { type: 'none' };
+  }
+  const out: OAuth2Auth = {
+    type: 'oauth2',
+    grant: 'client_credentials',
+    tokenUrl: s(o.tokenUrl).trim(),
+    clientId: s(o.clientId),
+    clientSecret: s(o.clientSecret),
+    clientAuth: s(o.clientAuth) === 'in-body' ? 'body' : 'basic',
+  };
+  if (s(o.scope)) out.scope = s(o.scope);
+  if (s(o.audience)) out.audience = s(o.audience);
+  const extra: KeyValue[] = [];
+  if (s(o.resource)) extra.push({ name: 'resource', value: s(o.resource) });
+  const dropped: string[] = [];
+  for (const p of Array.isArray(o.extraParams) ? o.extraParams : []) {
+    if (!p || !s(p.name)) continue;
+    const to = s(p.sendTo);
+    if (to && to !== 'token' && to !== 'all') continue; // only sent to the authorize/refresh endpoints; irrelevant here
+    const sendIn = s(p.sendIn) || 'body';
+    if (sendIn !== 'body') {
+      dropped.push(`${s(p.name)} (in ${sendIn})`);
+      continue;
+    }
+    const kvp: KeyValue = { name: s(p.name), value: s(p.value) };
+    if (p.isDisabled === true) kvp.enabled = false;
+    extra.push(kvp);
+  }
+  if (extra.length) out.extraParams = extra;
+  if (dropped.length) ctx.warn(`"${ctx.reqName}": oauth2 extra token parameter(s) sent outside the request body are not supported; skipped: ${dropped.join(', ')}.`);
+  const prefix = s(o.tokenPrefix).trim();
+  if (prefix && prefix !== 'Bearer') ctx.warn(`"${ctx.reqName}": oauth2 token prefix "${prefix}" is not supported; "Bearer" will be used.`);
+  return out;
 }
 
 const BODY_MAP: Record<string, BodyType> = {
@@ -68,6 +120,7 @@ const BODY_MAP: Record<string, BodyType> = {
   text: 'text',
   xml: 'xml',
   formencode: 'form-urlencoded',
+  formencoded: 'form-urlencoded',
   formdata: 'form-data',
   graphql: 'graphql',
   none: 'none',
@@ -81,10 +134,36 @@ export function splitUrlAndParams(url: string, params: KeyValue[]): { url: strin
   return { url: url.slice(0, q), params };
 }
 
+/** Thunder prefixes a relative request URL with the nearest folder/collection `settings.options.baseUrl`. */
+function applyBaseUrl(url: string, chain: Settings[]): string {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url) || url.startsWith('{{')) return url;
+  for (const st of chain) {
+    const b = s(st?.options?.baseUrl);
+    if (b) return b + url;
+  }
+  return url;
+}
+
+/** Request tests plus inherited folder/collection tests (Thunder merges them unless the request has the same check). */
+function effectiveTests(r: Any, chain: Settings[]): Any[] {
+  const own: Any[] = Array.isArray(r.tests) ? r.tests.filter((t: Any) => t && typeof t === 'object') : [];
+  const all = [...own];
+  const key = (t: Any) => `${s(t.type)}\u0000${s(t.custom)}\u0000${s(t.action)}`;
+  const seen = new Set(own.map(key));
+  for (const st of chain) {
+    for (const t of Array.isArray(st?.tests) ? st.tests : []) {
+      if (!t || typeof t !== 'object' || seen.has(key(t))) continue;
+      seen.add(key(t));
+      all.push(t);
+    }
+  }
+  return all;
+}
+
 export function convertThunderRequest(r: Any, chain: Settings[], warn: (m: string) => void): ApiRequest {
   const name = s(r.name) || s(r.url) || 'Untitled';
   const method = s(r.method || 'GET').toUpperCase();
-  const req = newRequest(name, ((HTTP_METHODS as readonly string[]).includes(method) ? method : 'GET') as HttpMethod, s(r.url));
+  const req = newRequest(name, ((HTTP_METHODS as readonly string[]).includes(method) ? method : 'GET') as HttpMethod, applyBaseUrl(s(r.url), chain));
   if (!(HTTP_METHODS as readonly string[]).includes(method)) warn(`"${name}": method ${method} not supported; imported as GET.`);
 
   // Path params (isPath) are substituted into the URL as {{name}}-free literal placeholders.
@@ -134,20 +213,33 @@ export function convertThunderRequest(r: Any, chain: Settings[], warn: (m: strin
 
   req.auth = convertAuth(r.auth, chain, { warn, reqName: name });
 
-  if (Array.isArray(r.tests)) {
-    let other = 0;
-    for (const t of r.tests) {
-      if (t?.type === 'res-code' && (t.action === 'equal' || !t.action) && /^\d{3}$/.test(s(t.value).trim())) {
-        req.expect = { status: Number(s(t.value).trim()) };
-      } else other++;
-    }
-    if (other) warn(`"${name}": ${other} test assertion(s) other than "status equals" not supported yet; skipped.`);
+  const tests = effectiveTests(r, chain);
+  if (tests.length) {
+    const eb = new ExpectBuilder();
+    const skipped: string[] = [];
+    for (const t of tests) if (!convertThunderTest(t, eb)) skipped.push(describeThunderTest(t));
+    req.expect = eb.apply(req.expect);
+    if (skipped.length) warn(`"${name}": ${skipped.length} test assertion(s) could not be converted; skipped: ${skipped.join('; ')}.`);
   }
-  if (r.preReq || r.postReq || r.preRequestScript || r.script) warn(`"${name}": scripts are not supported; skipped.`);
+  if (hasScript(r.preReq) || hasScript(r.postReq) || hasScript(r.preRequestScript) || hasScript(r.script)) warn(`"${name}": scripts are not supported; skipped.`);
   const docs = lines(r.docs).trim();
   if (docs) req.docs = docs;
   if (typeof r.sortNum === 'number') req.seq = r.sortNum;
   return req;
+}
+
+/** Thunder stores scripts as { runFilters, inlineScripts[{script}] } or strings; empty containers are not scripts. */
+function hasScript(v: Any): boolean {
+  if (!v) return false;
+  if (typeof v === 'string') return !!v.trim();
+  if (Array.isArray(v)) return v.some(hasScript);
+  if (typeof v === 'object') {
+    if (Array.isArray(v.inlineScripts) || Array.isArray(v.runFilters)) {
+      return (v.inlineScripts ?? []).some((x: Any) => hasScript(x?.script ?? x)) || (v.runFilters ?? []).length > 0;
+    }
+    return true;
+  }
+  return false;
 }
 
 function escapeRe(x: string): string {
@@ -229,7 +321,8 @@ export function convertThunderEnvironment(env: Any): ImportEnvironment {
 }
 
 export function isThunderExport(json: Any): boolean {
-  return !!json && typeof json === 'object' && /thunder/i.test(s(json.client)) && ('collectionName' in json || 'environmentName' in json);
+  // Older exports use "client", newer ones "clientName".
+  return !!json && typeof json === 'object' && /thunder/i.test(s(json.client ?? json.clientName)) && ('collectionName' in json || 'environmentName' in json);
 }
 
 /** Import from parsed JSON (an export file, or a legacy array file). */
@@ -402,6 +495,17 @@ export function importThunderDir(dir: string): ImportResult {
   } else {
     res.skipped.push(`No Thunder Client data found in ${dir}`);
     return res;
+  }
+  // Activity = request history (not saved requests); report it rather than dropping it silently.
+  const act = path.join(dir, 'thunderActivity.json');
+  if (fs.existsSync(act)) {
+    try {
+      const hist = readJson(act);
+      const n = Array.isArray(hist) ? hist.length : 0;
+      if (n) warn(`thunderActivity.json: ${n} request(s) from Thunder Client's activity history were not imported (only saved collections are).`);
+    } catch {
+      /* unreadable history is not user data we promised to import */
+    }
   }
   readEnvDir(dir, res);
   return res;

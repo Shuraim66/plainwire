@@ -102,19 +102,22 @@ describe('realistic Thunder Client v4 data folder', () => {
   });
 
   it('tests: status kept as expect, docs line arrays joined', () => {
-    expect(find(shop, 'Create order').expect).toEqual({ status: 201 });
+    // Content-Type contains / response time are converted to declarative checks (docs/SCHEMA_PRELAUNCH.md).
+    expect(find(shop, 'Create order').expect).toEqual({ status: 201, assertions: [{ source: 'header', name: 'content-type', op: 'contains', value: 'json' }] });
+    expect(find(shop, 'List products').expect).toEqual({ status: 200, maxTimeMs: 799 });
     expect(find(shop, 'List products').docs).toBe('# List products\n\nPaginated with `limit` and `cursor`.');
   });
 
   it('warns about every lossy conversion', () => {
     const w = res.warnings.join('\n');
     expect(w).toContain('"Login (form)": scripts are not supported');
-    expect(w).toContain('"List products": 2 test assertion(s)');
+    expect(w).toContain('"List products": 1 test assertion(s) could not be converted; skipped: json-query json.items.length >');
+    expect(w).toContain('"Login (form)": 1 test assertion(s) could not be converted; skipped: set-env-var json.access_token setto');
     expect(w).toContain('"Issue refund": auth type "oauth2" is not supported');
     expect(w).toContain('"Upload invoice": 1 file field(s)');
     expect(w).toContain('"Health": body type "binary" not supported');
     expect(w).toContain('"WebDAV propfind": method PROPFIND not supported');
-    expect(res.warnings).toHaveLength(8);
+    expect(res.warnings).toHaveLength(7); // "Create order" Content-Type test is now converted, not dropped
   });
 
   it('environments: encrypted values are never imported, only reported by name', () => {

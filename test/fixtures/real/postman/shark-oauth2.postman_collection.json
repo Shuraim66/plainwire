@@ -1,0 +1,1142 @@
+{
+	"info": {
+		"_postman_id": "bd5b3dbc-6421-4d88-97a9-bdf689434283",
+		"name": "Shark.OAuth2.0",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+		"_exporter_id": "3431366"
+	},
+	"item": [
+		{
+			"name": "Access Token",
+			"item": [
+				{
+					"name": "Authorize",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"const redirectUrl = pm.response.headers.get('Location');\r",
+									"\r",
+									"var sdk = require('postman-collection'),\r",
+									"      url = new sdk.Url(redirectUrl),\r",
+									"      urlJson = url.toJSON();\r",
+									"\r",
+									"pm.collectionVariables.set(\"AuthorizeCode\", url.query.get('code'));"
+								],
+								"type": "text/javascript",
+								"packages": {}
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "noauth"
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{HostUri}}/authorize/?response_type=code&client_id={{ClientIdPermanent}}&state={{State}}}&redirect_uri=https%3a%2f%2foauth.pstmn.io%2fv1%2fcallback&scope=offline_access read add update delete openid profile email address phone",
+							"host": [
+								"{{HostUri}}"
+							],
+							"path": [
+								"authorize",
+								""
+							],
+							"query": [
+								{
+									"key": "response_type",
+									"value": "code"
+								},
+								{
+									"key": "client_id",
+									"value": "{{ClientIdPermanent}}"
+								},
+								{
+									"key": "state",
+									"value": "{{State}}}"
+								},
+								{
+									"key": "redirect_uri",
+									"value": "https%3a%2f%2foauth.pstmn.io%2fv1%2fcallback"
+								},
+								{
+									"key": "scope",
+									"value": "offline_access read add update delete openid profile email address phone"
+								}
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Token",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"// Parse the JSON response body\r",
+									"let responseData = pm.response.json();\r",
+									"\r",
+									"// Set the 'RefreshToken' from the response as a collection variable\r",
+									"pm.collectionVariables.set(\"RefreshToken\", responseData.refresh_token);\r",
+									"\r",
+									"// Set the 'AccessToken' from the response as a collection variable\r",
+									"pm.collectionVariables.set(\"AccessToken\", responseData.access_token);\r",
+									""
+								],
+								"type": "text/javascript",
+								"packages": {}
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "basic",
+							"basic": [
+								{
+									"key": "password",
+									"value": "{{ClientSecretPermanent}}",
+									"type": "string"
+								},
+								{
+									"key": "username",
+									"value": "{{ClientIdPermanent}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "urlencoded",
+							"urlencoded": [
+								{
+									"key": "grant_type",
+									"value": "authorization_code",
+									"type": "text"
+								},
+								{
+									"key": "client_id",
+									"value": "{{ClientIdPermanent}}",
+									"type": "text"
+								},
+								{
+									"key": "code",
+									"value": "{{AuthorizeCode}}",
+									"type": "text"
+								},
+								{
+									"key": "redirect_uri",
+									"value": "https://oauth.pstmn.io/v1/callback",
+									"type": "text"
+								},
+								{
+									"key": "scope",
+									"value": "offline_access read add update delete openid profile email address phone",
+									"type": "text"
+								}
+							]
+						},
+						"url": {
+							"raw": "{{HostUri}}/token/",
+							"host": [
+								"{{HostUri}}"
+							],
+							"path": [
+								"token",
+								""
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Refresh Token Flow",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"// Parse the JSON response body\r",
+									"let responseData = pm.response.json();\r",
+									"\r",
+									"// Set the 'RefreshToken' from the response as a collection variable\r",
+									"pm.collectionVariables.set(\"RefreshToken\", responseData.refresh_token);\r",
+									"\r",
+									"// Set the 'AccessToken' from the response as a collection variable\r",
+									"pm.collectionVariables.set(\"AccessToken\", responseData.access_token);"
+								],
+								"type": "text/javascript",
+								"packages": {}
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "basic",
+							"basic": [
+								{
+									"key": "password",
+									"value": "{{ClientSecretPermanent}}",
+									"type": "string"
+								},
+								{
+									"key": "username",
+									"value": "{{ClientIdPermanent}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "urlencoded",
+							"urlencoded": [
+								{
+									"key": "grant_type",
+									"value": "refresh_token",
+									"type": "text"
+								},
+								{
+									"key": "client_id",
+									"value": "{{ClientIdPermanent}}",
+									"type": "text"
+								},
+								{
+									"key": "refresh_token",
+									"value": "{{RefreshToken}}",
+									"type": "text"
+								},
+								{
+									"key": "redirect_uri",
+									"value": "https://oauth.pstmn.io/v1/callback",
+									"type": "text"
+								},
+								{
+									"key": "scope",
+									"value": "offline_access read add update delete openid profile email address phone",
+									"type": "text"
+								}
+							]
+						},
+						"url": {
+							"raw": "{{HostUri}}/token/",
+							"host": [
+								"{{HostUri}}"
+							],
+							"path": [
+								"token",
+								""
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Password Flow",
+					"request": {
+						"auth": {
+							"type": "basic",
+							"basic": [
+								{
+									"key": "password",
+									"value": "{{ClientSecretPermanent}}",
+									"type": "string"
+								},
+								{
+									"key": "username",
+									"value": "{{ClientIdPermanent}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "urlencoded",
+							"urlencoded": [
+								{
+									"key": "client_id",
+									"value": "{{ClientIdPermanent}}",
+									"type": "text"
+								},
+								{
+									"key": "client_secret",
+									"value": "{{ClientSecretPermanent}}",
+									"type": "text"
+								},
+								{
+									"key": "username",
+									"value": "alice",
+									"type": "text"
+								},
+								{
+									"key": "password",
+									"value": "REDACTED_PASSWORD",
+									"type": "text"
+								},
+								{
+									"key": "grant_type",
+									"value": "password",
+									"type": "text"
+								},
+								{
+									"key": "scope",
+									"value": "read",
+									"type": "text"
+								}
+							]
+						},
+						"url": {
+							"raw": "{{HostUri}}/token",
+							"host": [
+								"{{HostUri}}"
+							],
+							"path": [
+								"token"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Client Credentials Flow",
+					"request": {
+						"auth": {
+							"type": "basic",
+							"basic": [
+								{
+									"key": "password",
+									"value": "{{ClientSecretPermanent}}",
+									"type": "string"
+								},
+								{
+									"key": "username",
+									"value": "{{ClientIdPermanent}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "urlencoded",
+							"urlencoded": [
+								{
+									"key": "client_id",
+									"value": "{{ClientIdPermanent}}",
+									"type": "text"
+								},
+								{
+									"key": "client_secret",
+									"value": "{{ClientSecretPermanent}}",
+									"type": "text"
+								},
+								{
+									"key": "grant_type",
+									"value": "client_credentials",
+									"type": "text"
+								},
+								{
+									"key": "scope",
+									"value": "read",
+									"type": "text"
+								}
+							]
+						},
+						"url": {
+							"raw": "{{HostUri}}/token",
+							"host": [
+								"{{HostUri}}"
+							],
+							"path": [
+								"token"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Device Flow",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"// Parse the JSON response body\r",
+									"let responseData = pm.response.json();\r",
+									"\r",
+									"// Set the 'RefDeviceCodereshToken' from the response as a collection variable\r",
+									"pm.collectionVariables.set(\"DeviceCode\", responseData.device_code);\r",
+									""
+								],
+								"type": "text/javascript",
+								"packages": {}
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "noauth"
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "urlencoded",
+							"urlencoded": [
+								{
+									"key": "client_id",
+									"value": "{{DeviceClientId}}",
+									"type": "text"
+								},
+								{
+									"key": "client_secret",
+									"value": "{{DeviceClientSecretPermanent}}",
+									"type": "text"
+								},
+								{
+									"key": "scope",
+									"value": "device_auto",
+									"type": "text"
+								}
+							]
+						},
+						"url": {
+							"raw": "{{HostUri}}/deviceauthorization",
+							"host": [
+								"{{HostUri}}"
+							],
+							"path": [
+								"deviceauthorization"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Device Flow Token",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									""
+								],
+								"type": "text/javascript",
+								"packages": {}
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "basic",
+							"basic": [
+								{
+									"key": "password",
+									"value": "{{DeviceClientSecretPermanent}}",
+									"type": "string"
+								},
+								{
+									"key": "username",
+									"value": "{{DeviceClientId}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "urlencoded",
+							"urlencoded": [
+								{
+									"key": "grant_type",
+									"value": "urn:ietf:params:oauth:grant-type:device_code",
+									"type": "text"
+								},
+								{
+									"key": "client_id",
+									"value": "{{DeviceClientId}}",
+									"type": "text"
+								},
+								{
+									"key": "scope",
+									"value": "device_auto",
+									"type": "text"
+								},
+								{
+									"key": "device_code",
+									"value": "{{DeviceCode}}",
+									"type": "text"
+								}
+							]
+						},
+						"url": {
+							"raw": "{{HostUri}}/token/",
+							"host": [
+								"{{HostUri}}"
+							],
+							"path": [
+								"token",
+								""
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Introspect",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									""
+								],
+								"type": "text/javascript",
+								"packages": {}
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "basic",
+							"basic": [
+								{
+									"key": "password",
+									"value": "{{ClientSecretPermanent}}",
+									"type": "string"
+								},
+								{
+									"key": "username",
+									"value": "{{ClientIdPermanent}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "urlencoded",
+							"urlencoded": [
+								{
+									"key": "token",
+									"value": "{{AccessToken}}",
+									"type": "text"
+								}
+							]
+						},
+						"url": {
+							"raw": "{{HostUri}}/introspect",
+							"host": [
+								"{{HostUri}}"
+							],
+							"path": [
+								"introspect"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Revoke Access Token",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									""
+								],
+								"type": "text/javascript",
+								"packages": {}
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "basic",
+							"basic": [
+								{
+									"key": "username",
+									"value": "{{ClientIdPermanent}}",
+									"type": "string"
+								},
+								{
+									"key": "password",
+									"value": "{{ClientSecretPermanent}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "urlencoded",
+							"urlencoded": [
+								{
+									"key": "token",
+									"value": "{{AccessToken}}",
+									"type": "text"
+								},
+								{
+									"key": "token_hint",
+									"value": "access_token",
+									"type": "text"
+								}
+							]
+						},
+						"url": {
+							"raw": "{{HostUri}}/revoke",
+							"host": [
+								"{{HostUri}}"
+							],
+							"path": [
+								"revoke"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Revoke Refresh Token",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									""
+								],
+								"type": "text/javascript",
+								"packages": {}
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "basic",
+							"basic": [
+								{
+									"key": "username",
+									"value": "{{ClientIdPermanent}}",
+									"type": "string"
+								},
+								{
+									"key": "password",
+									"value": "{{ClientSecretPermanent}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [],
+						"body": {
+							"mode": "urlencoded",
+							"urlencoded": [
+								{
+									"key": "token",
+									"value": "{{RefreshToken}}",
+									"type": "text"
+								},
+								{
+									"key": "token_hint",
+									"value": "refresh_token",
+									"type": "text"
+								}
+							]
+						},
+						"url": {
+							"raw": "{{HostUri}}/revoke",
+							"host": [
+								"{{HostUri}}"
+							],
+							"path": [
+								"revoke"
+							]
+						}
+					},
+					"response": []
+				}
+			],
+			"auth": {
+				"type": "oauth2",
+				"oauth2": [
+					{
+						"key": "tokenName",
+						"value": "Token",
+						"type": "string"
+					},
+					{
+						"key": "tokenRequestParams",
+						"value": [
+							{
+								"key": "scope",
+								"value": "offline_access read add update delete openid profile email address phone",
+								"enabled": true,
+								"send_as": "request_body"
+							}
+						],
+						"type": "any"
+					},
+					{
+						"key": "scope",
+						"value": "",
+						"type": "string"
+					},
+					{
+						"key": "redirect_uri",
+						"value": "https://localhost:9001/callback",
+						"type": "string"
+					},
+					{
+						"key": "useBrowser",
+						"value": false,
+						"type": "boolean"
+					},
+					{
+						"key": "accessTokenUrl",
+						"value": "https://localhost:7000/token",
+						"type": "string"
+					},
+					{
+						"key": "authUrl",
+						"value": "https://localhost:7000/login?returnurl=authorize%2f%3fresponse_type%3dcode%26client_id%3dclient-1%26redirect_uri%3dhttps%253a%252f%252flocalhost%253a9001%252fcallback%26state%3dd743f82481cb406b91b8ec540f2d53e0",
+						"type": "string"
+					},
+					{
+						"key": "clientSecret",
+						"value": "{{ClientSecretPermanent}}",
+						"type": "string"
+					},
+					{
+						"key": "clientId",
+						"value": "{{ClientIdPermanent}}",
+						"type": "string"
+					},
+					{
+						"key": "client_authentication",
+						"value": "header",
+						"type": "string"
+					},
+					{
+						"key": "state",
+						"value": "da150dde94be049ee86e8adf876f4b426",
+						"type": "string"
+					},
+					{
+						"key": "grant_type",
+						"value": "authorization_code",
+						"type": "string"
+					},
+					{
+						"key": "addTokenTo",
+						"value": "header",
+						"type": "string"
+					}
+				]
+			},
+			"event": [
+				{
+					"listen": "prerequest",
+					"script": {
+						"type": "text/javascript",
+						"packages": {},
+						"exec": [
+							""
+						]
+					}
+				},
+				{
+					"listen": "test",
+					"script": {
+						"type": "text/javascript",
+						"packages": {},
+						"exec": [
+							""
+						]
+					}
+				}
+			]
+		},
+		{
+			"name": "Client Registration",
+			"item": [
+				{
+					"name": "Client Register",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"// Parse the JSON response body\r",
+									"let responseData = pm.response.json();\r",
+									"\r",
+									"// Set the 'ClientId' from the response as a collection variable\r",
+									"pm.collectionVariables.set(\"ClientId\", responseData.client_id);\r",
+									"\r",
+									"// Set the 'ClientId' from the response as a collection variable\r",
+									"pm.collectionVariables.set(\"RegistrationAccessToken\", responseData.registration_access_token);"
+								],
+								"type": "text/javascript",
+								"packages": {}
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "noauth"
+						},
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\r\n  \"redirect_uris\": [\r\n    \"https://localhost:9001/callback\"\r\n  ],\r\n  \"token_endpoint_auth_method\": \"client_secret_basic\",\r\n  \"grant_types\": \"authorization_code\",\r\n  \"response_types\": \"code\",\r\n  \"client_name\": \"client-2\",\r\n  \"scope\": \"read\",\r\n  \"audience\": \"http://protected-resource-dev.com\"\r\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{HostUri}}/register",
+							"host": [
+								"{{HostUri}}"
+							],
+							"path": [
+								"register"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Client Update",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									""
+								],
+								"type": "text/javascript",
+								"packages": {}
+							}
+						}
+					],
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{RegistrationAccessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\r\n  \"redirect_uris\": [\r\n    \"https://localhost:9001/callback\",\r\n    \"https://localhost:9001/callback_\"\r\n  ],\r\n  \"token_endpoint_auth_method\": \"client_secret_basic\",\r\n  \"grant_types\": \"authorization_code\",\r\n  \"response_types\": \"code\",\r\n  \"client_name\": \"client-2\",\r\n  \"client_id\": \"{{ClientId}}\",\r\n  \"scope\": \"read add update delete\",\r\n  \"audience\": \"http://protected-resource-pp.com\"\r\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{HostUri}}/register/{{ClientId}}",
+							"host": [
+								"{{HostUri}}"
+							],
+							"path": [
+								"register",
+								"{{ClientId}}"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Client Read",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{RegistrationAccessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{HostUri}}/register/{{ClientId}}",
+							"host": [
+								"{{HostUri}}"
+							],
+							"path": [
+								"register",
+								"{{ClientId}}"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Client Delete",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "{{RegistrationAccessToken}}",
+									"type": "string"
+								}
+							]
+						},
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "{{HostUri}}/register/{{ClientId}}",
+							"host": [
+								"{{HostUri}}"
+							],
+							"path": [
+								"register",
+								"{{ClientId}}"
+							]
+						}
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "User Info",
+			"item": [
+				{
+					"name": "User Info",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "",
+									"type": "string"
+								}
+							]
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{HostUri}}/userinfo",
+							"host": [
+								"{{HostUri}}"
+							],
+							"path": [
+								"userinfo"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "User Info",
+					"request": {
+						"auth": {
+							"type": "bearer",
+							"bearer": [
+								{
+									"key": "token",
+									"value": "",
+									"type": "string"
+								}
+							]
+						},
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{HostUri}}/userinfo",
+							"host": [
+								"{{HostUri}}"
+							],
+							"path": [
+								"userinfo"
+							]
+						}
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Configuration",
+			"item": [
+				{
+					"name": "OpenID Configuration",
+					"request": {
+						"auth": {
+							"type": "noauth"
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{HostUri}}/.well-known/openid-configuration",
+							"host": [
+								"{{HostUri}}"
+							],
+							"path": [
+								".well-known",
+								"openid-configuration"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "OpenID Configuration JWKS",
+					"request": {
+						"auth": {
+							"type": "noauth"
+						},
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{HostUri}}/.well-known/openid-configuration/jwks",
+							"host": [
+								"{{HostUri}}"
+							],
+							"path": [
+								".well-known",
+								"openid-configuration",
+								"jwks"
+							]
+						}
+					},
+					"response": []
+				}
+			]
+		}
+	],
+	"event": [
+		{
+			"listen": "prerequest",
+			"script": {
+				"type": "text/javascript",
+				"packages": {},
+				"exec": [
+					""
+				]
+			}
+		},
+		{
+			"listen": "test",
+			"script": {
+				"type": "text/javascript",
+				"packages": {},
+				"exec": [
+					""
+				]
+			}
+		}
+	],
+	"variable": [
+		{
+			"key": "HostUri",
+			"value": "https://localhost:7000",
+			"type": "string"
+		},
+		{
+			"key": "ClientIdPermanent",
+			"value": "client-1",
+			"type": "string"
+		},
+		{
+			"key": "ClientSecretPermanent",
+			"value": "REDACTED_CLIENTSECRETPERMANENT",
+			"type": "string"
+		},
+		{
+			"key": "DeviceClientId",
+			"value": "device-client-1",
+			"type": "string"
+		},
+		{
+			"key": "DeviceClientSecretPermanent",
+			"value": "REDACTED_DEVICECLIENTSECRETPERMANENT",
+			"type": "string"
+		},
+		{
+			"key": "ClientId",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "RegistrationAccessToken",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "State",
+			"value": "448193cf742745e4a71213d54a11aea1",
+			"type": "string"
+		},
+		{
+			"key": "AuthorizeCode",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "AccessToken",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "RefreshToken",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "DeviceCode",
+			"value": "",
+			"type": "string"
+		}
+	]
+}
