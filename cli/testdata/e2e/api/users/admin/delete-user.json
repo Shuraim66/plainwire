@@ -1,0 +1,12 @@
+{
+  "kind": "request",
+  "version": 1,
+  "name": "Delete user",
+  "method": "DELETE",
+  "url": "{{baseUrl}}/missing",
+  "params": [],
+  "headers": [],
+  "body": { "type": "none" },
+  "auth": { "type": "none" },
+  "expect": { "status": 404 }
+}

@@ -1,0 +1,12 @@
+{
+  "kind": "request",
+  "version": 1,
+  "name": "Health",
+  "method": "GET",
+  "url": "{{baseUrl}}/ok",
+  "seq": 10,
+  "params": [],
+  "headers": [],
+  "body": { "type": "none" },
+  "auth": { "type": "none" }
+}

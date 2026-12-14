@@ -182,6 +182,90 @@ Click the run icon on a folder (or **Plainwire: Run Collection**). Requests run 
 
 Run **Plainwire: Import from cURL** with a command on the clipboard (or paste one). The command is parsed, never executed. Bearer tokens, basic-auth passwords and secret-looking headers are moved to `.env` like the other importers. Secrets in the URL query string or body are not detected - check them before committing. **Copy as cURL** leaves `{{variables}}` unresolved, so values from `.env` never reach the clipboard.
 
+## Command line runner (CLI)
+
+`plainwire` is a small, free Go binary that runs the same `api/` request files outside VS Code, for example in CI. No account, no telemetry, and no network traffic except the requests you run.
+
+### Install
+
+From source (Go 1.23 or newer):
+
+```sh
+cd cli && go build -o plainwire ./cmd/plainwire
+```
+
+`go install github.com/shuraim/plainwire/cli/cmd/plainwire@latest` will work once the repository is public.
+
+### Usage
+
+```sh
+plainwire run                                   # every request under ./api
+plainwire run api/users                         # one folder
+plainwire run api/users/get-user.json           # one request file
+plainwire run --env staging --allow-host https://staging.example.com
+plainwire run --env ci --var-from-env API_TOKEN --reporter junit --output reports/plainwire.xml
+plainwire version
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--env name` | Environment from `environments.json`; also loads `.env.<name>` |
+| `--environments path` | `environments.json` to use (default: nearest one from the run path up to `--root`) |
+| `--root dir` | Project dir holding `.env` files (default: current directory) |
+| `--var key=value` | Set a variable (repeatable, highest precedence) |
+| `--var-from-env NAME` | Copy process environment variable `NAME` into variables (repeatable) |
+| `--allow-host origin` | Only send to this origin, e.g. `https://api.example.com` (repeatable) |
+| `--allow-unresolved` | Send unresolved `{{variables}}` literally instead of failing the request |
+| `--reporter format` | `table` (default), `json` or `junit` |
+| `--output file` | Write the json/junit report to a file (default: stdout) |
+| `--timeout d` | Per-request timeout (default `30s`) |
+| `--verbose` | Show masked request/response summaries |
+
+### Order, variables and results
+
+- **Order** matches the extension's tree. Files and folders starting with `.`, `node_modules` and `.git` are skipped, and only `*.json` files with `"kind": "request"` count. Within a folder, requests come first, sorted by `seq` ascending (missing `seq` last), ties by name (case-insensitive). Files that fail to load sort by file name as if `seq` were missing. Sub-folders follow, alphabetically, each run depth-first.
+- **Variable precedence** (first match wins): `--var` > `--var-from-env` > `.env.<env>` > `environments.json[env]` > `.env`. The process environment is never read implicitly, so CI secrets don't leak into requests unless you name them with `--var-from-env`.
+- A request with an unresolved `{{variable}}` fails without being sent, unless `--allow-unresolved` is given.
+- A request **passes** when its status equals its expected status (the editor's **Settings** tab), or is any 2xx when none is set. Network and safety errors always fail.
+- **Exit codes**: `0` all passed, `1` any request failed, `2` usage or configuration error (bad flag, unreadable environments, no request files).
+- **Reporters**: `table` for humans, `json` and `junit` for tools. Use `--output` to write them to a file.
+- **`--verbose`** masks `Authorization`, cookies and secret-looking headers and query params entirely. Values from `.env` files and `--var-from-env` are never echoed in any output, nor are values of secret-looking names (token, key, password, auth, secret...) from `--var` or `environments.json`. Other `--var` / `environments.json` values such as `baseUrl` stay visible so reports show which host was called; keep secrets in `.env` or pass them with a secret-looking name.
+
+### Host pinning and HTTP safety
+
+- `--allow-host` is repeatable. Without it any host is allowed and a note is printed. When given, every other origin, including localhost and redirect targets, fails before anything is sent. **Pin hosts in CI.**
+- Redirects are followed manually, at most 10. Cross-origin redirects strip secret headers, https to http is refused, and only http/https URLs are allowed.
+- Responses are capped at 50 MB decoded. TLS verification is always on. Each request times out after `--timeout` (default 30s).
+
+### GitHub Actions
+
+```yaml
+jobs:
+  api-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+      - name: Build plainwire CLI
+        run: cd cli && go build -o "$RUNNER_TEMP/plainwire" ./cmd/plainwire
+      - name: Run API requests
+        env:
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+        run: |
+          mkdir -p reports
+          "$RUNNER_TEMP/plainwire" run --env ci --var-from-env API_TOKEN \
+            --allow-host https://api.example.com \
+            --reporter junit --output reports/plainwire.xml
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plainwire-junit
+          path: reports/plainwire.xml
+```
+
 ## Security notes
 
 - Only `http` and `https` URLs are sent. Redirects are followed manually (max 10): a redirect to another origin drops all headers except `Accept`, `Accept-Language`, `User-Agent`, `Content-Type` and `Cache-Control`, and an `https` to `http` downgrade is refused.

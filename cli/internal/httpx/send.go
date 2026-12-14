@@ -1,0 +1,240 @@
+// Package httpx sends built requests with the standard library, mirroring the
+// extension's hardened sender (src/http/send.ts): manual redirects (max 10),
+// cross-origin redirects keep only safe headers, https->http downgrades are
+// refused, only http/https, 50 MB decoded body cap, TLS verification always on.
+package httpx
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/shuraim/plainwire/cli/internal/build"
+)
+
+// MaxBodyBytes caps the decoded response body that is read.
+const MaxBodyBytes = 50 * 1024 * 1024
+
+// MaxRedirects is the maximum number of redirect hops followed.
+const MaxRedirects = 10
+
+// crossOriginSafe headers survive a redirect to another origin; everything
+// else (auth, API keys, cookies, custom headers) is dropped.
+var crossOriginSafe = map[string]bool{"accept": true, "accept-language": true, "user-agent": true, "content-type": true, "cache-control": true}
+
+// Response is what the runner needs from a response.
+type Response struct {
+	Status      int
+	Headers     http.Header
+	ContentType string
+	Size        int64
+	Truncated   bool
+	Duration    time.Duration
+	FinalURL    string
+	Hops        int
+}
+
+// Options controls a send.
+type Options struct {
+	Timeout time.Duration
+	// CheckHost is called for the first URL and for every redirect target;
+	// a non-nil error aborts before anything is sent to that origin.
+	CheckHost func(u *url.URL) error
+	// Transport overrides the round tripper (tests). Nil uses a clone of
+	// http.DefaultTransport. TLS verification is never disabled by this package.
+	Transport http.RoundTripper
+	UserAgent string
+}
+
+// CheckScheme allows only http and https.
+func CheckScheme(u *url.URL) error {
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("unsupported URL scheme %q - only http and https are allowed", u.Scheme+":")
+	}
+	return nil
+}
+
+// Origin returns scheme://host[:port] with default ports omitted, lowercased.
+func Origin(u *url.URL) string {
+	host := strings.ToLower(u.Hostname())
+	port := u.Port()
+	if (u.Scheme == "http" && port == "80") || (u.Scheme == "https" && port == "443") {
+		port = ""
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if port != "" {
+		host += ":" + port
+	}
+	return strings.ToLower(u.Scheme) + "://" + host
+}
+
+// Hop is the next leg of a redirect chain.
+type Hop struct {
+	URL     *url.URL
+	Method  string
+	Headers []build.Header
+	Body    []byte
+	HasBody bool
+}
+
+// RedirectHop decides the next request after a 3xx with Location. Exported for tests.
+func RedirectHop(from *url.URL, location string, status int, method string, headers []build.Header, body []byte, hasBody bool) (*Hop, error) {
+	to, err := from.Parse(location)
+	if err != nil {
+		return nil, fmt.Errorf("invalid redirect location: %v", err)
+	}
+	if err := CheckScheme(to); err != nil {
+		return nil, err
+	}
+	if from.Scheme == "https" && to.Scheme == "http" {
+		return nil, fmt.Errorf("refused redirect from https to http (%s)", Origin(to))
+	}
+	next := append([]build.Header(nil), headers...)
+	if Origin(to) != Origin(from) {
+		next = next[:0:0]
+		for _, h := range headers {
+			if crossOriginSafe[strings.ToLower(h.Name)] {
+				next = append(next, h)
+			}
+		}
+	}
+	h := &Hop{URL: to, Method: method, Headers: next, Body: body, HasBody: hasBody}
+	if status == 303 || ((status == 301 || status == 302) && method == "POST") {
+		if method != "HEAD" {
+			h.Method = "GET"
+		}
+		h.Body, h.HasBody = nil, false
+		kept := h.Headers[:0:0]
+		for _, x := range h.Headers {
+			if l := strings.ToLower(x.Name); l != "content-type" && l != "content-length" {
+				kept = append(kept, x)
+			}
+		}
+		h.Headers = kept
+	}
+	return h, nil
+}
+
+// Send executes b. Network errors and timeouts are returned as errors with a
+// short reason; the caller turns them into a failed result.
+func Send(ctx context.Context, b *build.Built, opts Options) (*Response, error) {
+	if opts.Timeout <= 0 {
+		opts.Timeout = 30 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
+	defer cancel()
+	started := time.Now()
+
+	rt := opts.Transport
+	if rt == nil {
+		t := http.DefaultTransport.(*http.Transport).Clone()
+		t.Proxy = http.ProxyFromEnvironment
+		rt = t
+	}
+	client := &http.Client{
+		Transport:     rt,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+
+	u, err := url.Parse(b.URL)
+	if err != nil {
+		return nil, fmt.Errorf("invalid URL: %v", err)
+	}
+	if err := CheckScheme(u); err != nil {
+		return nil, err
+	}
+	method, headers, body, hasBody := b.Method, b.Headers, b.Body, b.HasBody
+	for hop := 0; ; hop++ {
+		if opts.CheckHost != nil {
+			if err := opts.CheckHost(u); err != nil {
+				return nil, err
+			}
+		}
+		var rd io.Reader
+		if hasBody {
+			rd = bytes.NewReader(body)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, u.String(), rd)
+		if err != nil {
+			return nil, fmt.Errorf("invalid request: %v", err)
+		}
+		if !hasBody {
+			req.Body, req.ContentLength = nil, 0
+		}
+		for _, h := range headers {
+			if strings.EqualFold(h.Name, "host") {
+				req.Host = h.Value
+				continue
+			}
+			req.Header.Add(h.Name, h.Value)
+		}
+		if req.Header.Get("User-Agent") == "" && opts.UserAgent != "" {
+			req.Header.Set("User-Agent", opts.UserAgent)
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			return nil, netReason(ctx, err, opts.Timeout)
+		}
+		loc := res.Header.Get("Location")
+		if res.StatusCode < 300 || res.StatusCode > 399 || res.StatusCode == 304 || loc == "" {
+			return finish(ctx, res, started, u, hop, opts.Timeout)
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64*1024))
+		res.Body.Close()
+		if hop >= MaxRedirects {
+			return nil, fmt.Errorf("too many redirects (>%d)", MaxRedirects)
+		}
+		next, err := RedirectHop(u, loc, res.StatusCode, method, headers, body, hasBody)
+		if err != nil {
+			return nil, err
+		}
+		u, method, headers, body, hasBody = next.URL, next.Method, next.Headers, next.Body, next.HasBody
+	}
+}
+
+func finish(ctx context.Context, res *http.Response, started time.Time, u *url.URL, hops int, timeout time.Duration) (*Response, error) {
+	defer res.Body.Close()
+	// Go's transport transparently gunzips when it added Accept-Encoding
+	// itself, so counting here counts decoded bytes, like the extension.
+	n, err := io.Copy(io.Discard, io.LimitReader(res.Body, MaxBodyBytes+1))
+	truncated := n > MaxBodyBytes
+	if truncated {
+		n = MaxBodyBytes
+	} else if err != nil {
+		return nil, netReason(ctx, err, timeout)
+	}
+	return &Response{
+		Status:      res.StatusCode,
+		Headers:     res.Header,
+		ContentType: res.Header.Get("Content-Type"),
+		Size:        n,
+		Truncated:   truncated,
+		Duration:    time.Since(started),
+		FinalURL:    u.String(),
+		Hops:        hops,
+	}, nil
+}
+
+func netReason(ctx context.Context, err error, timeout time.Duration) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return fmt.Errorf("timed out after %s", timeout)
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
+	}
+	var oe *net.OpError
+	if errors.As(err, &oe) && oe.Err != nil {
+		return fmt.Errorf("%s: %v", oe.Op, oe.Err)
+	}
+	return err
+}

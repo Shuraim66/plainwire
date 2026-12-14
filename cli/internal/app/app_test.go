@@ -1,0 +1,133 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/shuraim/plainwire/cli/internal/discover"
+	"github.com/shuraim/plainwire/cli/internal/model"
+	"github.com/shuraim/plainwire/cli/internal/runner"
+)
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const req = `{"kind":"request","version":1,"name":"r","method":"GET","url":"http://localhost/{{a}}/{{b}}/{{c}}/{{d}}/{{e}}"}`
+
+// capture runs Main with a fake runner and returns the maps it was given.
+func capture(t *testing.T, dir string, getenv func(string) string, args ...string) ([]model.VarMap, int, string) {
+	t.Helper()
+	var got []model.VarMap
+	var stdout, stderr bytes.Buffer
+	code := Main(args, Env{
+		Stdout: &stdout, Stderr: &stderr, Getenv: getenv,
+		Getwd: func() (string, error) { return dir, nil },
+		Run: func(_ context.Context, items []discover.Item, o runner.Options) runner.Summary {
+			got = o.Maps
+			return runner.Summary{Results: []runner.Result{{Passed: true}}, Passed: 1}
+		},
+	})
+	return got, code, stdout.String() + stderr.String()
+}
+
+func resolve(maps []model.VarMap, s string) string {
+	out, _ := model.Substitute(s, maps)
+	return out
+}
+
+func TestVariablePrecedence(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "api", "r.json"), req)
+	write(t, filepath.Join(dir, "api", "environments.json"), `{"kind":"environments","version":1,"environments":{"dev":{"a":"envjson","b":"envjson","c":"envjson"}}}`)
+	write(t, filepath.Join(dir, ".env.dev"), "a=dotenvdev\nb=dotenvdev\n")
+	write(t, filepath.Join(dir, ".env"), "a=dotenv\nb=dotenv\nc=dotenv\nd=dotenv\n")
+	getenv := func(k string) string {
+		return map[string]string{"a": "os", "e": "os-e"}[k]
+	}
+	maps, code, out := capture(t, dir, getenv, "run", "--env", "dev", "--var", "a=cli")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if got := resolve(maps, "{{a}} {{b}} {{c}} {{d}} {{e}}"); got != "cli dotenvdev envjson dotenv {{e}}" {
+		t.Fatalf("precedence: %q", got)
+	}
+	// Process env is only read when named, and sits just below --var.
+	maps, _, _ = capture(t, dir, getenv, "run", "--env", "dev", "--var-from-env", "a", "--var-from-env", "e")
+	if got := resolve(maps, "{{a}} {{e}}"); got != "os os-e" {
+		t.Fatalf("var-from-env: %q", got)
+	}
+	// Without --env only .env applies.
+	maps, _, _ = capture(t, dir, getenv, "run")
+	if got := resolve(maps, "{{a}} {{c}}"); got != "dotenv dotenv" {
+		t.Fatalf("no env: %q", got)
+	}
+}
+
+func TestConfigErrorsExit2(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "api", "r.json"), req)
+	none := func(string) string { return "" }
+	for _, args := range [][]string{
+		{"run", "--var-from-env", "MISSING"},
+		{"run", "--var", "novalue"},
+		{"run", "--env", "../x"},
+		{"run", "--env", "dev"}, // no environments.json
+		{"run", "--timeout", "0s"},
+		{"run", "--reporter", "html"},
+		{"run", "empty"},
+	} {
+		if _, code, out := capture(t, dir, none, args...); code != ExitUsage {
+			t.Errorf("%v: exit %d want 2: %s", args, code, out)
+		}
+	}
+}
+
+func TestSecretNotInConfigErrors(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "api", "r.json"), req)
+	_, code, out := capture(t, dir, func(string) string { return "" }, "run", "--var", "TOKEN=topsecretvalue", "--var", "=x")
+	if code != ExitUsage || strings.Contains(out, "topsecretvalue") {
+		t.Fatalf("code %d out %q", code, out)
+	}
+}
+
+func TestFlagsAfterPath(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "sub", "r.json"), req)
+	maps, code, out := capture(t, dir, func(string) string { return "" }, "run", "sub", "--var", "a=1")
+	if code != 0 || resolve(maps, "{{a}}") != "1" {
+		t.Fatalf("code %d %s", code, out)
+	}
+}
+
+func TestRedactionPolicy(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "api", "r.json"), req)
+	write(t, filepath.Join(dir, ".env"), "plain=dotenv-plain-value\n")
+	var red *runner.Redactor
+	var stdout, stderr bytes.Buffer
+	Main([]string{"run", "--var", "baseUrl=http://visible.example", "--var", "API_TOKEN=hidden-token", "--var-from-env", "CI_X"}, Env{
+		Stdout: &stdout, Stderr: &stderr,
+		Getenv: func(k string) string { return map[string]string{"CI_X": "os-hidden"}[k] },
+		Getwd:  func() (string, error) { return dir, nil },
+		Run: func(_ context.Context, _ []discover.Item, o runner.Options) runner.Summary {
+			red = o.Redactor
+			return runner.Summary{}
+		},
+	})
+	got := red.Redact("http://visible.example hidden-token dotenv-plain-value os-hidden")
+	if got != "http://visible.example **** **** ****" {
+		t.Fatalf("redaction: %q", got)
+	}
+}

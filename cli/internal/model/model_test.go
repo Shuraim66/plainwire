@@ -1,0 +1,126 @@
+package model
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestParseRequestDefaults(t *testing.T) {
+	r, err := ParseRequest([]byte(`{"kind":"request"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Name != "Untitled" || r.Method != "GET" || r.URL != "" || r.Body.Type != "none" || r.Auth.Type != "none" || r.Seq != nil || r.ExpectSet {
+		t.Fatalf("bad defaults: %+v", r)
+	}
+}
+
+func TestParseRequestFields(t *testing.T) {
+	r, err := ParseRequest([]byte(`{"kind":"request","version":1,"name":"N","method":"post","url":"http://a","seq":2.5,
+	"params":[{"name":"a","value":1},{"name":"b","value":"x","enabled":false},{"name":"c","enabled":true}],
+	"headers":[{"name":"H","value":true}],
+	"body":{"type":"graphql","content":"q","variables":"{}"},
+	"auth":{"type":"bearer","token":"t","prefix":""},
+	"expect":{"status":404}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Method != "POST" || r.Name != "N" || r.Seq == nil || *r.Seq != 2.5 || !r.ExpectSet || r.Expect != 404 {
+		t.Fatalf("%+v", r)
+	}
+	want := []KeyValue{{"a", "1", true}, {"b", "x", false}, {"c", "", true}}
+	if !reflect.DeepEqual(r.Params, want) {
+		t.Fatalf("params %+v", r.Params)
+	}
+	if r.Headers[0].Value != "true" || r.Body.Type != "graphql" || r.Body.Variables != "{}" {
+		t.Fatalf("%+v", r)
+	}
+	if r.Auth.Type != "bearer" || !r.Auth.HasPrefix || r.Auth.Prefix != "" || r.Auth.Token != "t" {
+		t.Fatalf("auth %+v", r.Auth)
+	}
+	r2, _ := ParseRequest([]byte(`{"kind":"request","auth":{"type":"bearer","token":"t"}}`))
+	if r2.Auth.HasPrefix {
+		t.Fatal("prefix should be unset")
+	}
+	r3, _ := ParseRequest([]byte(`{"kind":"request","auth":{"type":"basic","username":"u","password":"p"}}`))
+	if r3.Auth.Username != "u" || r3.Auth.Password != "p" {
+		t.Fatal(r3.Auth)
+	}
+}
+
+func TestParseRequestRefused(t *testing.T) {
+	cases := map[string]string{
+		"newer":     `{"kind":"request","version":2}`,
+		"method":    `{"kind":"request","method":"TRACE"}`,
+		"body":      `{"kind":"request","body":{"type":"binary"}}`,
+		"auth":      `{"kind":"request","auth":{"type":"oauth2"}}`,
+		"notreq":    `{"kind":"other"}`,
+		"badjson":   `{"kind":`,
+		"params":    `{"kind":"request","params":{}}`,
+		"paramItem": `{"kind":"request","headers":[1]}`,
+		"trailing":  `{"kind":"request"} {}`,
+	}
+	for name, src := range cases {
+		if _, err := ParseRequest([]byte(src)); err == nil {
+			t.Errorf("%s: expected error", name)
+		}
+	}
+	_, err := ParseRequest([]byte(`{"kind":"request","version":2}`))
+	if !strings.Contains(err.Error(), "newer") {
+		t.Errorf("version message: %v", err)
+	}
+}
+
+func TestSubstitute(t *testing.T) {
+	out, miss := Substitute("{{a}}/{{ b }}/{{c}}/{{c}}/{{d}}", []VarMap{{"a": "1"}, {"b": "2", "a": "x"}})
+	if out != "1/2/{{c}}/{{c}}/{{d}}" || !reflect.DeepEqual(miss, []string{"c", "d"}) {
+		t.Fatalf("%q %v", out, miss)
+	}
+	out, miss = Substitute("{{a}}", []VarMap{{"a": "{{a}}"}})
+	if out != "{{a}}" || miss != nil {
+		t.Fatalf("single pass: %q %v", out, miss)
+	}
+	out, _ = Substitute("{{y.z}}{{$k-1}}", []VarMap{{"y.z": "Y", "$k-1": "K"}})
+	if out != "YK" {
+		t.Fatal(out)
+	}
+}
+
+func TestParseDotenv(t *testing.T) {
+	v := ParseDotenv(strings.Join([]string{"# comment", "A=1", "export B=two", `C="quoted # not comment\nnext"`, "D='single'", "E=val # inline", "bad line", "F=", "", `G="a\tb\\c\"d"`, "H=x#y", "__proto__=bad", "constructor=bad", "1X=bad", "I='lit\\n'"}, "\r\n"))
+	want := VarMap{"A": "1", "B": "two", "C": "quoted # not comment\nnext", "D": "single", "E": "val", "F": "", "G": "a\tb\\c\"d", "H": "x#y", "I": `lit\n`}
+	if !reflect.DeepEqual(v, want) {
+		t.Fatalf("got %#v", v)
+	}
+}
+
+func TestParseEnvironments(t *testing.T) {
+	e, err := ParseEnvironments([]byte(`{"kind":"environments","version":1,"environments":{"dev":{"s":"x","n":1,"b":true,"o":{"a":1},"z":null,"__proto__":"no","prototype":"no"},"constructor":{"a":"b"},"bad":"str"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Environments{"dev": {"s": "x", "n": "1", "b": "true", "o": `{"a":1}`, "z": "null"}}
+	if !reflect.DeepEqual(e, want) {
+		t.Fatalf("%#v", e)
+	}
+	if _, err := ParseEnvironments([]byte(`{"kind":"x"}`)); err == nil {
+		t.Fatal("wrong kind accepted")
+	}
+	if _, err := ParseEnvironments([]byte(`nope`)); err == nil {
+		t.Fatal("bad json accepted")
+	}
+}
+
+func TestLooksSecret(t *testing.T) {
+	for _, s := range []string{"apiToken", "CLIENT_SECRET", "password", "api_key", "X-Api-Key", "sessionId", "authHeader"} {
+		if !LooksSecret(s) {
+			t.Errorf("%s should be secret", s)
+		}
+	}
+	for _, s := range []string{"baseUrl", "id", "name"} {
+		if LooksSecret(s) {
+			t.Errorf("%s should not be secret", s)
+		}
+	}
+}

@@ -1,0 +1,12 @@
+{
+  "kind": "request",
+  "version": 1,
+  "name": "Who am I",
+  "method": "GET",
+  "url": "{{baseUrl}}/auth",
+  "seq": 20,
+  "params": [{ "name": "who", "value": "{{who}}" }],
+  "headers": [{ "name": "Accept", "value": "application/json" }],
+  "body": { "type": "none" },
+  "auth": { "type": "bearer", "token": "{{API_TOKEN}}" }
+}

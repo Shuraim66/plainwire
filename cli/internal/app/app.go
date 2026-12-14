@@ -1,0 +1,363 @@
+// Package app implements the plainwire command line.
+package app
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/shuraim/plainwire/cli/internal/discover"
+	"github.com/shuraim/plainwire/cli/internal/model"
+	"github.com/shuraim/plainwire/cli/internal/report"
+	"github.com/shuraim/plainwire/cli/internal/runner"
+)
+
+// Exit codes.
+const (
+	ExitOK     = 0 // every request passed
+	ExitFailed = 1 // at least one request failed
+	ExitUsage  = 2 // usage or configuration error
+)
+
+// Version is set at build time with -ldflags "-X .../app.Version=x.y.z".
+var Version = "0.1.0-dev"
+
+// Env abstracts the process environment for tests.
+type Env struct {
+	Stdout, Stderr io.Writer
+	Getenv         func(string) string
+	Getwd          func() (string, error)
+	Run            func(ctx context.Context, items []discover.Item, o runner.Options) runner.Summary
+}
+
+// Main runs the CLI and returns the exit code.
+func Main(args []string, env Env) int {
+	if env.Getenv == nil {
+		env.Getenv = os.Getenv
+	}
+	if env.Getwd == nil {
+		env.Getwd = os.Getwd
+	}
+	if env.Run == nil {
+		env.Run = runner.Run
+	}
+	if len(args) == 0 {
+		usage(env.Stderr)
+		return ExitUsage
+	}
+	switch args[0] {
+	case "-v", "--version", "version":
+		fmt.Fprintf(env.Stdout, "plainwire %s\n", Version)
+		return ExitOK
+	case "-h", "--help", "help":
+		usage(env.Stdout)
+		return ExitOK
+	case "run":
+		return runCmd(args[1:], env)
+	default:
+		fmt.Fprintf(env.Stderr, "plainwire: unknown command %q\n\n", args[0])
+		usage(env.Stderr)
+		return ExitUsage
+	}
+}
+
+func usage(w io.Writer) {
+	fmt.Fprint(w, `plainwire - run Plainwire request files from the command line
+
+Usage:
+  plainwire run [path] [flags]   run a request file or a folder of them (default: api/)
+  plainwire --version            print the version
+  plainwire help                 show this help
+
+Run "plainwire run --help" for flags.
+`)
+}
+
+type multi []string
+
+func (m *multi) String() string     { return strings.Join(*m, ",") }
+func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
+
+type config struct {
+	path, root, envName, envFile string
+	vars, osVars, allowHosts     multi
+	allowUnresolved, verbose     bool
+	reporter, output             string
+	timeout                      time.Duration
+}
+
+func runCmd(args []string, env Env) int {
+	fs := flag.NewFlagSet("plainwire run", flag.ContinueOnError)
+	fs.SetOutput(env.Stderr)
+	var c config
+	fs.StringVar(&c.envName, "env", "", "environment `name` from environments.json (also loads .env.<name>)")
+	fs.Var(&c.vars, "var", "set a variable, `key=value` (repeatable; highest precedence)")
+	fs.Var(&c.osVars, "var-from-env", "copy the process environment variable `NAME` into variables (repeatable)")
+	fs.StringVar(&c.root, "root", "", "project `dir` holding .env files (default: current directory)")
+	fs.StringVar(&c.envFile, "environments", "", "path to environments.json (default: nearest one from the run path up to --root)")
+	fs.Var(&c.allowHosts, "allow-host", "only send to this `origin`, e.g. https://api.example.com (repeatable)")
+	fs.BoolVar(&c.allowUnresolved, "allow-unresolved", false, "send requests with unresolved {{variables}} literally instead of failing them")
+	fs.StringVar(&c.reporter, "reporter", "table", "output `format`: table, json or junit")
+	fs.StringVar(&c.output, "output", "", "write the json/junit report to `file` (default: stdout)")
+	fs.DurationVar(&c.timeout, "timeout", 30*time.Second, "per-request `timeout`")
+	fs.BoolVar(&c.verbose, "verbose", false, "show masked request/response summaries")
+	fs.Usage = func() {
+		w := fs.Output()
+		fmt.Fprint(w, `Usage: plainwire run [path] [flags]
+
+Runs every request file under path (default: api/) in tree order, or a
+single request file. Exit code 0 when all pass, 1 when any fail, 2 on a
+usage or configuration error.
+
+Variable precedence (first match wins):
+  --var  >  --var-from-env  >  .env.<env>  >  environments.json[env]  >  .env
+The process environment is never read unless named with --var-from-env.
+
+Flags:
+`)
+		fs.PrintDefaults()
+	}
+	// Allow flags after the path: split positional args out ourselves.
+	var positional []string
+	rest := args
+	for {
+		if err := fs.Parse(rest); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return ExitOK
+			}
+			return ExitUsage
+		}
+		if fs.NArg() == 0 {
+			break
+		}
+		positional = append(positional, fs.Arg(0))
+		rest = fs.Args()[1:]
+	}
+	if len(positional) > 1 {
+		fmt.Fprintf(env.Stderr, "plainwire run: expected at most one path, got %d\n", len(positional))
+		return ExitUsage
+	}
+	if c.reporter != "table" && c.reporter != "json" && c.reporter != "junit" {
+		fmt.Fprintf(env.Stderr, "plainwire run: unknown --reporter %q (want table, json or junit)\n", c.reporter)
+		return ExitUsage
+	}
+	if c.timeout <= 0 {
+		fmt.Fprintln(env.Stderr, "plainwire run: --timeout must be positive")
+		return ExitUsage
+	}
+	cwd, err := env.Getwd()
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "plainwire run: %v\n", err)
+		return ExitUsage
+	}
+	if c.root == "" {
+		c.root = cwd
+	}
+	c.path = filepath.Join(cwd, "api")
+	if len(positional) == 1 {
+		c.path = positional[0]
+		if !filepath.IsAbs(c.path) {
+			c.path = filepath.Join(cwd, c.path)
+		}
+	}
+
+	maps, red, err := loadVars(c, env)
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "plainwire run: %s\n", red.Redact(err.Error()))
+		return ExitUsage
+	}
+	hosts, err := runner.NewHostPolicy(c.allowHosts)
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "plainwire run: %v\n", err)
+		return ExitUsage
+	}
+	items, err := discover.Discover(c.path)
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "plainwire run: %v\n", err)
+		return ExitUsage
+	}
+	if len(items) == 0 {
+		fmt.Fprintf(env.Stderr, "plainwire run: no request files found in %s\n", c.path)
+		return ExitUsage
+	}
+	if !hosts.Pinned() {
+		fmt.Fprintln(env.Stderr, "plainwire: note: no --allow-host given, requests may go to any host. Pin hosts in CI.")
+	}
+	// Label request files relative to the run folder's parent for readability.
+	opts := runner.Options{
+		Maps: maps, Redactor: red, Timeout: c.timeout, AllowUnresolved: c.allowUnresolved,
+		Hosts: hosts, UserAgent: "plainwire-cli/" + Version,
+	}
+	s := env.Run(context.Background(), items, opts)
+
+	meta := report.Meta{Version: Version, Path: c.path, Environment: c.envName}
+	var rerr error
+	switch c.reporter {
+	case "table":
+		rerr = report.Table(env.Stdout, s, c.verbose)
+	default:
+		w, closeFn, err := outWriter(c.output, env.Stdout)
+		if err != nil {
+			fmt.Fprintf(env.Stderr, "plainwire run: %v\n", err)
+			return ExitUsage
+		}
+		if c.reporter == "json" {
+			rerr = report.JSON(w, s, meta)
+		} else {
+			rerr = report.JUnit(w, s, meta)
+		}
+		if cerr := closeFn(); rerr == nil {
+			rerr = cerr
+		}
+		if c.output != "" {
+			// Keep a short human summary on stderr when the report goes to a file.
+			fmt.Fprintf(env.Stderr, "plainwire: %d passed, %d failed, report written to %s\n", s.Passed, s.Failed, c.output)
+		}
+	}
+	if rerr != nil {
+		fmt.Fprintf(env.Stderr, "plainwire run: writing report: %v\n", rerr)
+		return ExitUsage
+	}
+	if s.Failed > 0 {
+		return ExitFailed
+	}
+	return ExitOK
+}
+
+func outWriter(path string, stdout io.Writer) (io.Writer, func() error, error) {
+	if path == "" {
+		return stdout, func() error { return nil }, nil
+	}
+	if dir := filepath.Dir(path); dir != "" {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return nil, nil, err
+		}
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	return f, f.Close, nil
+}
+
+// loadVars builds the variable maps in precedence order and a redactor.
+// Masked in all output: every value from .env files and --var-from-env (that
+// is where secrets live), plus values of secret-looking names (token, key,
+// password, auth...) from --var and environments.json. Other --var and
+// environments.json values, such as baseUrl, stay visible so reports show
+// which host was called.
+func loadVars(c config, env Env) ([]model.VarMap, *runner.Redactor, error) {
+	red := runner.NewRedactor()
+	var maps []model.VarMap
+
+	cli := model.VarMap{}
+	for _, kv := range c.vars {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok || strings.TrimSpace(k) == "" {
+			return nil, red, fmt.Errorf("invalid --var %q: want key=value", k)
+		}
+		cli[strings.TrimSpace(k)] = v
+	}
+	red.AddMap(cli, true)
+	maps = append(maps, cli)
+
+	osm := model.VarMap{}
+	for _, name := range c.osVars {
+		v, ok := lookupEnv(env, name)
+		if !ok {
+			return nil, red, fmt.Errorf("--var-from-env %s: not set in the environment", name)
+		}
+		osm[name] = v
+	}
+	red.AddMap(osm, false)
+	maps = append(maps, osm)
+
+	if c.envName != "" {
+		if strings.ContainsAny(c.envName, `/\`) || c.envName == "." || c.envName == ".." || model.UnsafeKeys[c.envName] {
+			return nil, red, fmt.Errorf("invalid environment name %q", c.envName)
+		}
+		m, err := readDotenv(filepath.Join(c.root, ".env."+c.envName))
+		if err != nil {
+			return nil, red, err
+		}
+		red.AddMap(m, false)
+		maps = append(maps, m)
+
+		envPath := c.envFile
+		if envPath == "" {
+			envPath = findEnvironments(c.path, c.root)
+		}
+		if envPath == "" {
+			return nil, red, fmt.Errorf("--env %s: no environments.json found (use --environments)", c.envName)
+		}
+		data, err := os.ReadFile(envPath)
+		if err != nil {
+			return nil, red, err
+		}
+		envs, err := model.ParseEnvironments(data)
+		if err != nil {
+			return nil, red, fmt.Errorf("%s: %v", envPath, err)
+		}
+		em, ok := envs[c.envName]
+		if !ok {
+			return nil, red, fmt.Errorf("environment %q not found in %s", c.envName, envPath)
+		}
+		red.AddMap(em, true)
+		maps = append(maps, em)
+	}
+
+	base, err := readDotenv(filepath.Join(c.root, ".env"))
+	if err != nil {
+		return nil, red, err
+	}
+	red.AddMap(base, false)
+	maps = append(maps, base)
+	return maps, red, nil
+}
+
+func lookupEnv(env Env, name string) (string, bool) {
+	if v := env.Getenv(name); v != "" {
+		return v, true
+	}
+	return "", false
+}
+
+// readDotenv returns an empty map when the file does not exist.
+func readDotenv(path string) (model.VarMap, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return model.VarMap{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return model.ParseDotenv(string(data)), nil
+}
+
+// findEnvironments looks for environments.json in the run folder (or the
+// file's folder) and its ancestors, stopping at root.
+func findEnvironments(path, root string) string {
+	dir := path
+	if st, err := os.Stat(path); err == nil && !st.IsDir() {
+		dir = filepath.Dir(path)
+	}
+	rootAbs, _ := filepath.Abs(root)
+	for {
+		cand := filepath.Join(dir, "environments.json")
+		if st, err := os.Stat(cand); err == nil && st.Mode().IsRegular() {
+			return cand
+		}
+		abs, _ := filepath.Abs(dir)
+		parent := filepath.Dir(dir)
+		if abs == rootAbs || parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}

@@ -1,0 +1,230 @@
+// Package build turns a request plus variables into a concrete HTTP request.
+// It is a line-by-line port of src/http/build.ts; behaviour differences are bugs.
+package build
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"mime/multipart"
+	"regexp"
+	"strings"
+
+	"github.com/shuraim/plainwire/cli/internal/model"
+)
+
+// Header is an ordered header pair (order and case preserved).
+type Header struct{ Name, Value string }
+
+// Built is the request ready to send.
+type Built struct {
+	Method      string
+	URL         string
+	Headers     []Header
+	Body        []byte
+	HasBody     bool
+	MissingVars []string
+}
+
+var schemeRE = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*://`)
+
+func enabled(kv model.KeyValue) bool { return kv.Enabled && strings.TrimSpace(kv.Name) != "" }
+
+// Build constructs the request. maps are searched in order for each {{var}}.
+func Build(req *model.Request, maps []model.VarMap) *Built {
+	var missing []string
+	sub := func(s string) string {
+		out, m := model.Substitute(s, maps)
+		for _, x := range m {
+			if !has(missing, x) {
+				missing = append(missing, x)
+			}
+		}
+		return out
+	}
+
+	url := sub(strings.TrimSpace(req.URL))
+	if url != "" && !schemeRE.MatchString(url) {
+		url = "http://" + url
+	}
+
+	var qs []string
+	for _, p := range req.Params {
+		if enabled(p) {
+			qs = append(qs, EncodeURIComponent(sub(p.Name))+"="+EncodeURIComponent(sub(p.Value)))
+		}
+	}
+	if len(qs) > 0 {
+		base, hash := url, ""
+		if i := strings.Index(url, "#"); i >= 0 {
+			base, hash = url[:i], url[i:]
+		}
+		sep := "?"
+		if strings.Contains(base, "?") {
+			sep = "&"
+			if strings.HasSuffix(base, "?") || strings.HasSuffix(base, "&") {
+				sep = ""
+			}
+		}
+		url = base + sep + strings.Join(qs, "&") + hash
+	}
+
+	var headers []Header
+	for _, h := range req.Headers {
+		if enabled(h) {
+			headers = append(headers, Header{sub(h.Name), sub(h.Value)})
+		}
+	}
+	hasHeader := func(n string) bool {
+		for _, h := range headers {
+			if strings.EqualFold(h.Name, n) {
+				return true
+			}
+		}
+		return false
+	}
+
+	switch req.Auth.Type {
+	case "basic":
+		token := base64.StdEncoding.EncodeToString([]byte(sub(req.Auth.Username) + ":" + sub(req.Auth.Password)))
+		if !hasHeader("authorization") {
+			headers = append(headers, Header{"Authorization", "Basic " + token})
+		}
+	case "bearer":
+		prefix := "Bearer"
+		if req.Auth.HasPrefix {
+			prefix = sub(req.Auth.Prefix)
+		}
+		token := sub(req.Auth.Token)
+		if !hasHeader("authorization") {
+			v := token
+			if prefix != "" {
+				v = prefix + " " + token
+			}
+			headers = append(headers, Header{"Authorization", v})
+		}
+	}
+
+	var body []byte
+	hasBody := false
+	b := req.Body
+	noBody := req.Method == "GET" || req.Method == "HEAD"
+	setCT := func(ct string) {
+		if !hasHeader("content-type") {
+			headers = append(headers, Header{"Content-Type", ct})
+		}
+	}
+	// Same quirk as the extension: for GET/HEAD the Content-Type default is
+	// still added, but the body itself is dropped below.
+	switch b.Type {
+	case "json":
+		body, hasBody = []byte(sub(b.Content)), true
+		setCT("application/json")
+	case "text":
+		body, hasBody = []byte(sub(b.Content)), true
+		setCT("text/plain")
+	case "xml":
+		body, hasBody = []byte(sub(b.Content)), true
+		setCT("application/xml")
+	case "graphql":
+		var variables any
+		haveVars := false
+		if v := strings.TrimSpace(sub(b.Variables)); v != "" {
+			if parsed, err := model.DecodeJSON([]byte(v)); err == nil {
+				variables, haveVars = parsed, true
+			}
+		}
+		query := sub(b.Content)
+		body, hasBody = graphqlBody(query, variables, haveVars), true
+		setCT("application/json")
+	case "form-urlencoded":
+		var parts []string
+		for _, f := range b.Form {
+			if enabled(f) {
+				parts = append(parts, FormEncode(sub(f.Name))+"="+FormEncode(sub(f.Value)))
+			}
+		}
+		body, hasBody = []byte(strings.Join(parts, "&")), true
+		// fetch() sets this for URLSearchParams bodies when none is given.
+		if !noBody {
+			setCT("application/x-www-form-urlencoded;charset=UTF-8")
+		}
+	case "form-data":
+		var buf bytes.Buffer
+		w := multipart.NewWriter(&buf)
+		for _, f := range b.Form {
+			if enabled(f) {
+				_ = w.WriteField(sub(f.Name), sub(f.Value))
+			}
+		}
+		_ = w.Close()
+		body, hasBody = buf.Bytes(), true
+		// fetch() sets the multipart boundary header for FormData bodies.
+		if !noBody {
+			setCT(w.FormDataContentType())
+		}
+	}
+	if noBody {
+		body, hasBody = nil, false
+	}
+	return &Built{Method: req.Method, URL: url, Headers: headers, Body: body, HasBody: hasBody, MissingVars: missing}
+}
+
+func has(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// graphqlBody mirrors JSON.stringify({query, variables}) key order.
+func graphqlBody(query string, variables any, haveVars bool) []byte {
+	var buf bytes.Buffer
+	enc := func(v any) {
+		e := json.NewEncoder(&buf)
+		e.SetEscapeHTML(false)
+		_ = e.Encode(v)
+		buf.Truncate(buf.Len() - 1) // drop Encoder's newline
+	}
+	buf.WriteString(`{"query":`)
+	enc(query)
+	if haveVars {
+		buf.WriteString(`,"variables":`)
+		enc(variables)
+	}
+	buf.WriteString("}")
+	return buf.Bytes()
+}
+
+// EncodeURIComponent matches JavaScript's encodeURIComponent.
+func EncodeURIComponent(s string) string {
+	return percentEncode(s, "-_.!~*'()", false)
+}
+
+// FormEncode matches URLSearchParams serialization (application/x-www-form-urlencoded).
+func FormEncode(s string) string {
+	return percentEncode(s, "*-._", true)
+}
+
+func percentEncode(s, safe string, spacePlus bool) string {
+	const hex = "0123456789ABCDEF"
+	var b strings.Builder
+	// JS strings are UTF-16; lone surrogates cannot occur in Go strings from
+	// JSON decoding (they become U+FFFD), so UTF-8 bytes are the right unit.
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', strings.IndexByte(safe, c) >= 0:
+			b.WriteByte(c)
+		case c == ' ' && spacePlus:
+			b.WriteByte('+')
+		default:
+			b.WriteByte('%')
+			b.WriteByte(hex[c>>4])
+			b.WriteByte(hex[c&15])
+		}
+	}
+	return b.String()
+}

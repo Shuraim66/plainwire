@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### plainwire CLI (Go)
+
+- New free `plainwire run` command line runner in `cli/` for the same `api/` request files, in the extension's tree order. Build with `cd cli && go build -o plainwire ./cmd/plainwire`.
+- Variable precedence `--var` > `--var-from-env` > `.env.<env>` > `environments.json[env]` > `.env`. The process environment is never read unless named. Unresolved variables fail the request unless `--allow-unresolved`.
+- Pass on expected status or any 2xx. Exit codes 0 (all passed), 1 (any failed), 2 (usage or configuration error). Reporters `table`, `json`, `junit` with `--output`.
+- Security: `--allow-host` pins origins (including redirect targets) before sending; a note is printed when none is given. Same hardened sender as the extension (manual redirects max 10, secret headers stripped cross-origin, no https to http, http/https only, 50 MB cap, TLS always verified, 30s default timeout). `--verbose` masks secrets.
+- `cli/scripts/build-dist.sh` cross-compiles linux, macOS and Windows binaries with SHA256SUMS.
+
 ## 0.1.0 - unreleased
 
 First build.

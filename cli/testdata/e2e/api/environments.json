@@ -1,0 +1,7 @@
+{
+  "kind": "environments",
+  "version": 1,
+  "environments": {
+    "ci": { "who": "env-file" }
+  }
+}

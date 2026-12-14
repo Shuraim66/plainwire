@@ -1,0 +1,12 @@
+{
+  "kind": "request",
+  "version": 1,
+  "name": "Create user",
+  "method": "POST",
+  "url": "{{baseUrl}}/created",
+  "params": [],
+  "headers": [],
+  "body": { "type": "json", "content": "{\"name\": \"Ada\"}" },
+  "auth": { "type": "none" },
+  "expect": { "status": 201 }
+}
