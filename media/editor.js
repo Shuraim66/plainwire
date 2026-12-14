@@ -331,8 +331,10 @@
   /** -> { assertion } or { error } */
   function draftToAssertion(d) {
     const a = { source: d.source, op: d.op };
+    const missingValue = needsValue(d.op) && d.op !== 'type' && d.value === '';
+    if (d.source !== 'body' && !d.key && missingValue) return { error: (d.source === 'json' ? 'JSON path' : 'header name') + ' and Expected are required' };
     if (d.source === 'json') {
-      if (!d.key) return { error: 'path is required' };
+      if (!d.key) return { error: 'JSON path is required (e.g. $.data[0].id)' };
       if (!PATH_RE.test(d.key)) return { error: 'path must look like $.data[0].id' };
       a.path = d.key;
     } else if (d.source === 'header') {
@@ -344,10 +346,10 @@
         if (!JSON_TYPES.includes(d.value)) return { error: 'pick a type' };
         a.value = d.value;
       } else if (d.source === 'json') {
-        if (d.value === '') return { error: 'value is required' };
+        if (d.value === '') return { error: 'Expected is required' };
         try { a.value = JSON.parse(d.value); } catch (e) { a.value = d.value; }
       } else {
-        if (d.value === '') return { error: 'value is required' };
+        if (d.value === '') return { error: 'Expected is required' };
         a.value = d.value;
       }
     }
@@ -421,7 +423,8 @@
       paintStatus();
     });
     table.append(h('thead', null, h('tr', null, h('th', null, 'Source'), h('th', null, 'Path / header'), h('th', null, 'Check'), h('th', null, 'Expected'), h('th', null, ''), h('th', { class: 'del' }))), body);
-    out.append(table,
+    if (!drafts.length) out.append(h('p', { class: 'muted' }, 'No assertions yet. Add one to check a JSON field, a header, or the body text after each send.'));
+    out.append(...(drafts.length ? [table] : []),
       h('div', { class: 'row' }, h('button', { class: 'btn2', onclick: () => { drafts.push({ source: 'json', key: '', op: 'equals', value: '' }); renderRequest(); } }, 'Add assertion')),
       h('p', { class: 'muted' }, 'JSON values are parsed as JSON when possible (42, true, "42"), otherwise used as text. Text values may use {{VARS}}. Values of secret-looking headers and fields are masked in results.'));
     return out;
