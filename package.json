@@ -144,6 +144,11 @@
         "command": "plainwire.manageTrustedHosts",
         "title": "Manage Trusted Hosts",
         "category": "Plainwire"
+      },
+      {
+        "command": "plainwire.clearOAuth2Tokens",
+        "title": "Clear OAuth2 Tokens",
+        "category": "Plainwire"
       }
     ],
     "menus": {

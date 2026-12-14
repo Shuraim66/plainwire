@@ -81,3 +81,9 @@ table.grid td { word-break: break-word; }
 .chip { background: none; border: 1px solid var(--border); border-radius: 2px; padding: 1px 6px; font: 11px var(--mono); color: var(--muted); cursor: pointer; flex: none; }
 .chip:hover { background: var(--hover); color: var(--fg); }
 .chip.on { border-color: var(--focus); color: var(--fg); }
+
+/* tests: assertion editor and results */
+table.asserts select.t { width: 100%; }
+table.asserts td.note { font-size: 11px; white-space: nowrap; }
+table.grid.tests td.mk, table.grid.tests th.mk { width: 22px; text-align: center; }
+table.grid.tests td { vertical-align: top; }

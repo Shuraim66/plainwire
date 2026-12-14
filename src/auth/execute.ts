@@ -1,0 +1,104 @@
+/**
+ * Shared send pipeline used by the editor (single send) and the collection
+ * runner: build the request, obtain an OAuth2 client_credentials token when
+ * the request uses one (memory cache, refresh on expiry, one retry on 401),
+ * send, evaluate expect, and redact everything that leaves this module.
+ *
+ * No vscode import: unit-testable with an injected Sender.
+ */
+import { ApiRequest } from '../model/schema';
+import { VarMap } from '../model/variables';
+import { buildRequest, BuiltRequest } from '../http/build';
+import { ResponseData, Sender } from '../http/send';
+import { buildTokenRequest, fetchToken, TokenCache, tokenCacheKey } from './oauth2';
+import { Redactor } from '../security/redact';
+import { evaluateExpect, ExpectResult } from '../assert/evaluate';
+
+export interface ExecuteOptions {
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  cache: TokenCache;
+  redactor: Redactor;
+}
+
+export interface ExecuteResult {
+  method: string;
+  /** Final URL, redacted. */
+  url: string;
+  /** Unresolved {{vars}} (request and OAuth2 settings). */
+  missingVars: string[];
+  /** Redacted response (body, headers, error). */
+  response: ResponseData;
+  /** expect evaluation (status, assertions, maxTimeMs); strings redacted. */
+  expect: ExpectResult;
+  /** True when nothing was sent (unresolved OAuth2 settings or token failure). */
+  notSent: boolean;
+}
+
+export function errorResponse(error: string, timeMs = 0): ResponseData {
+  return { ok: false, status: 0, statusText: 'Error', timeMs, sizeBytes: 0, headers: [], contentType: '', body: '', binary: false, truncated: false, error };
+}
+
+function withBearer(built: BuiltRequest, token: string): BuiltRequest {
+  const headers = built.headers.filter(([k]) => k.toLowerCase() !== 'authorization');
+  headers.push(['Authorization', `Bearer ${token}`]);
+  return { ...built, headers };
+}
+
+function redactResponse(r: ResponseData, redact: (s: string) => string): ResponseData {
+  return {
+    ...r,
+    statusText: redact(r.statusText),
+    headers: r.headers.map(([k, v]) => [k, redact(v)]),
+    body: redact(r.body),
+    error: r.error === undefined ? undefined : redact(r.error),
+  };
+}
+
+export async function executeRequest(req: ApiRequest, maps: VarMap[], send: Sender, opts: ExecuteOptions): Promise<ExecuteResult> {
+  const { redactor, cache } = opts;
+  const built = buildRequest(req, maps);
+  const missing = [...built.missingVars];
+  const finish = (raw: ResponseData, notSent: boolean): ExecuteResult => {
+    // Evaluate on the raw response, then redact the outputs (contract section 2).
+    const expect = evaluateExpect(req.expect, { status: raw.status, headers: raw.headers, bodyText: raw.body, timeMs: raw.timeMs, error: raw.error }, maps, redactor.redact);
+    return { method: built.method, url: redactor.redact(built.url), missingVars: missing, response: redactResponse(raw, redactor.redact), expect, notSent };
+  };
+
+  if (req.auth.type !== 'oauth2') return finish(await send(built, { timeoutMs: opts.timeoutMs, signal: opts.signal }), false);
+
+  const tok = buildTokenRequest(req.auth, maps);
+  for (const m of tok.missingVars) if (!missing.includes(m)) missing.push(m);
+  if (tok.missingVars.length) {
+    // Not registered as a secret: the value still holds a literal {{placeholder}} and nothing is sent.
+    return finish(errorResponse(`oauth2 settings use unresolved variables: ${tok.missingVars.map((v) => `{{${v}}}`).join(', ')}; nothing was sent`), true);
+  }
+  // Register the resolved client secret before anything can echo it.
+  redactor.add(tok.resolved.clientSecret);
+  if (!tok.url) return finish(errorResponse('oauth2 token URL is empty; nothing was sent'), true);
+  const key = tokenCacheKey(tok);
+
+  const obtain = async (): Promise<{ token: string } | { error: string }> => {
+    const cached = cache.get(key);
+    if (cached) {
+      redactor.add(cached);
+      return { token: cached };
+    }
+    const r = await fetchToken(tok, send, { timeoutMs: opts.timeoutMs, signal: opts.signal, redactor });
+    if (!r.ok) return { error: r.error };
+    cache.set(key, r.token, r.expiresIn);
+    return { token: r.token };
+  };
+
+  let t = await obtain();
+  if ('error' in t) return finish(errorResponse(t.error), true);
+  let res = await send(withBearer(built, t.token), { timeoutMs: opts.timeoutMs, signal: opts.signal });
+  if (res.status === 401 && !res.error) {
+    // Token rejected (revoked or expired early): drop it, fetch a fresh one, retry once.
+    cache.delete(key);
+    t = await obtain();
+    if ('error' in t) return finish(errorResponse(t.error, res.timeMs), false);
+    res = await send(withBearer(built, t.token), { timeoutMs: opts.timeoutMs, signal: opts.signal });
+  }
+  return finish(res, false);
+}

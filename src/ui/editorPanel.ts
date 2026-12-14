@@ -5,6 +5,10 @@ import { ApiRequest, normalizeRequest, serializeRequest } from '../model/schema'
 import { readRequest, writeRequest } from '../model/store';
 import { buildRequest } from '../http/build';
 import { ResponseData, sendRequest } from '../http/send';
+import { executeRequest } from '../auth/execute';
+import { sessionTokenCache } from '../auth/oauth2';
+import { sessionRedactor } from '../security/redact';
+import { AssertionCheck } from '../assert/evaluate';
 import { EnvManager } from './env';
 import { nonce } from './util';
 import { confirmHosts } from './hostGate';
@@ -18,7 +22,10 @@ interface HistoryEntry {
   method: string;
   url: string;
   env: string | null;
+  /** Redacted (registered secrets and OAuth2 tokens are masked). */
   response: ResponseData;
+  /** null when the request has no expectations. */
+  tests: { passed: boolean; statusPassed: boolean; expectedStatus: string; checks: AssertionCheck[] } | null;
 }
 
 /** One webview editor per request file. History lives in memory only. */
@@ -181,10 +188,21 @@ export class RequestPanel {
     this.inflight = ctrl;
     void this.panel.webview.postMessage({ type: 'sending', missing: built.missingVars });
     const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
-    const response = await sendRequest(built, { timeoutMs, signal: ctrl.signal });
+    // OAuth2 token (if any) comes from the in-memory session cache; everything returned is redacted.
+    const x = await executeRequest(req, maps, sendRequest, { timeoutMs, signal: ctrl.signal, cache: sessionTokenCache, redactor: sessionRedactor });
     if (this.inflight !== ctrl) return; // superseded
     this.inflight = undefined;
-    const entry: HistoryEntry = { at: new Date().toLocaleTimeString(), method: built.method, url: built.url, env: this.env.active ?? null, response };
+    const hasExpect = !!req.expect && (req.expect.status !== undefined || req.expect.maxTimeMs !== undefined || !!req.expect.assertions?.length);
+    const entry: HistoryEntry = {
+      at: new Date().toLocaleTimeString(),
+      method: x.method,
+      url: x.url,
+      env: this.env.active ?? null,
+      response: x.response,
+      tests: hasExpect
+        ? { passed: x.expect.passed, statusPassed: x.expect.statusPassed, expectedStatus: req.expect?.status !== undefined ? String(req.expect.status) : '2xx', checks: x.expect.checks }
+        : null,
+    };
     const max = Math.max(1, vscode.workspace.getConfiguration('plainwire').get<number>('historySize', 20));
     this.history.unshift(entry);
     this.history.length = Math.min(this.history.length, max);
@@ -192,7 +210,7 @@ export class RequestPanel {
       type: 'response',
       entry,
       history: this.historyItems(),
-      missing: built.missingVars,
+      missing: x.missingVars,
     });
   }
 

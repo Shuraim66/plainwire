@@ -2,12 +2,16 @@
  * Sequential collection runner. Pure logic with an injected sender so it is
  * unit-testable and reusable by a future CLI (phase 2: Go CLI runner reads the
  * same request files and environments.json; this module documents the contract:
- * order = folder display order, pass = expect.status or any 2xx).
+ * order = folder display order, pass = (expect.status or any 2xx) AND every
+ * expect assertion AND maxTimeMs; see docs/SCHEMA_PRELAUNCH.md).
  */
 import { ApiRequest } from '../model/schema';
 import { VarMap } from '../model/variables';
-import { buildRequest } from '../http/build';
 import { ResponseData, Sender } from '../http/send';
+import { executeRequest } from '../auth/execute';
+import { TokenCache } from '../auth/oauth2';
+import { Redactor } from '../security/redact';
+import { AssertionCheck, failingChecksMessage } from '../assert/evaluate';
 
 export interface RunItem {
   file: string;
@@ -27,6 +31,8 @@ export interface RunResult {
   passed: boolean;
   timeMs: number;
   message?: string;
+  /** Declarative assertion + maxTimeMs checks (omitted when the request has none). */
+  assertions?: AssertionCheck[];
 }
 
 export interface RunSummary {
@@ -47,8 +53,18 @@ export async function runCollection(
   items: RunItem[],
   maps: VarMap[],
   send: Sender,
-  opts: { timeoutMs?: number; isCancelled?: () => boolean; onResult?: (r: RunResult, index: number) => void } = {},
+  opts: {
+    timeoutMs?: number;
+    isCancelled?: () => boolean;
+    onResult?: (r: RunResult, index: number) => void;
+    /** OAuth2 token cache; defaults to a fresh per-run cache. */
+    tokenCache?: TokenCache;
+    /** Secret redactor; defaults to a fresh per-run redactor. */
+    redactor?: Redactor;
+  } = {},
 ): Promise<RunSummary> {
+  const tokenCache = opts.tokenCache ?? new TokenCache();
+  const redactor = opts.redactor ?? new Redactor();
   const results: RunResult[] = [];
   let cancelled = false;
   const started = Date.now();
@@ -62,23 +78,26 @@ export async function runCollection(
     if (!it.request) {
       r = { label: it.label, file: it.file, method: '?', url: '', status: 0, expected: '-', passed: false, timeMs: 0, message: it.loadError ?? 'Could not load request' };
     } else {
-      const built = buildRequest(it.request, maps);
-      const res = await send(built, { timeoutMs: opts.timeoutMs });
+      const x = await executeRequest(it.request, maps, send, { timeoutMs: opts.timeoutMs, cache: tokenCache, redactor });
+      const res = x.response;
       const check = checkStatus(it.request, res);
       const msgs: string[] = [];
       if (res.error) msgs.push(res.error);
-      if (built.missingVars.length) msgs.push(`unresolved: ${built.missingVars.map((v) => `{{${v}}}`).join(', ')}`);
+      if (x.missingVars.length) msgs.push(`unresolved: ${x.missingVars.map((v) => `{{${v}}}`).join(', ')}`);
+      const failing = failingChecksMessage(x.expect.checks);
+      if (failing) msgs.push(failing);
       r = {
         label: it.label,
         file: it.file,
-        method: built.method,
-        url: built.url,
+        method: x.method,
+        url: x.url,
         status: res.status,
         expected: check.expected,
-        passed: check.passed,
+        passed: x.expect.passed,
         timeMs: res.timeMs,
-        message: msgs.join('; ') || undefined,
+        message: redactor.redact(msgs.join('; ')) || undefined,
       };
+      if (x.expect.checks.length) r.assertions = x.expect.checks;
     }
     results.push(r);
     opts.onResult?.(r, i);

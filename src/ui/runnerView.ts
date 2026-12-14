@@ -15,6 +15,9 @@ export function methodBadge(method: string): string {
 /** Text shown for a failure: "expected X, received Y" plus any error message. */
 export function failureDetail(r: RunResult): string {
   const parts: string[] = [];
+  const statusOk = r.status > 0 && (r.expected === '2xx' ? r.status >= 200 && r.status < 300 : String(r.status) === r.expected);
+  // Status matched but an assertion failed: the message lists the failing checks.
+  if (statusOk && r.message) return r.message;
   if (r.status) parts.push(`expected ${r.expected}, received ${r.status}`);
   else if (r.expected) parts.push(`expected ${r.expected}, received no response`);
   if (r.message) parts.push(r.message);
@@ -24,7 +27,9 @@ export function failureDetail(r: RunResult): string {
 export function resultRow(r: RunResult, index: number): string {
   const mark = r.passed ? '<span class="ok" title="passed">&#10003;</span>' : '<span class="err" title="failed">&#10007;</span>';
   const statusCls = !r.status ? 'muted' : r.status < 400 && r.passed ? 'ok' : 'err';
-  const note = r.passed ? (r.message ? `<span class="muted">${escapeHtml(r.message)}</span>` : '') : `<span class="err">${escapeHtml(failureDetail(r))}</span>`;
+  const checks = r.assertions?.length ? `${r.assertions.filter((c) => c.passed).length}/${r.assertions.length} checks passed` : '';
+  const passNote = [r.message, checks].filter(Boolean).join(' - ');
+  const note = r.passed ? (passNote ? `<span class="muted">${escapeHtml(passNote)}</span>` : '') : `<span class="err">${escapeHtml(failureDetail(r))}</span>`;
   return `<tr class="${r.passed ? 'pass' : 'fail'}"><td class="mk">${mark}</td><td class="muted num">${index + 1}</td>` +
     `<td class="req">${methodBadge(r.method)} ${escapeHtml(r.label)}</td>` +
     `<td class="mono ${statusCls}">${r.status ? r.status : '-'}</td>` +
@@ -68,7 +73,7 @@ export function runnerBody(s: RunnerViewState): string {
   return `<div class="head"><h1>${escapeHtml(s.title)}</h1><span class="muted">${s.total} request${s.total === 1 ? '' : 's'} - env</span> ` +
     `<span class="pill">${escapeHtml(s.env ?? 'none')}</span></div>` +
     progressHtml(s) + summaryHtml(s) +
-    `<p class="hint muted">Pass = expected status (Settings tab) or any 2xx.</p>` +
+    `<p class="hint muted">Pass = expected status (Settings tab) or any 2xx, plus every assertion and the time limit (Tests tab).</p>` +
     `<table class="grid r"><thead><tr><th></th><th>#</th><th>Request</th><th>Status</th><th class="num">Time</th><th>Note</th></tr></thead>` +
     `<tbody>${rows}${empty}</tbody></table>`;
 }

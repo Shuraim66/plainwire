@@ -7,6 +7,7 @@
 import { ApiRequest } from '../model/schema';
 import { listVariables, VarMap } from '../model/variables';
 import { buildRequest } from '../http/build';
+import { buildTokenRequest } from '../auth/oauth2';
 
 export const TRUSTED_HOSTS_KEY = 'plainwire.trustedHosts';
 
@@ -61,13 +62,18 @@ export function collectUntrusted(
 ): UntrustedOrigin[] {
   const byOrigin = new Map<string, UntrustedOrigin>();
   for (const { name, request } of reqs) {
-    const built = buildRequest(request, maps);
-    const o = extractOrigin(built.url);
-    if (!o.ok || isTrusted(o, trusted)) continue;
-    let e = byOrigin.get(o.origin);
-    if (!e) byOrigin.set(o.origin, (e = { origin: o.origin, requestNames: [], varNames: [] }));
-    if (!e.requestNames.includes(name)) e.requestNames.push(name);
-    for (const v of referencedEnvVarNames(request, maps)) if (!e.varNames.includes(v)) e.varNames.push(v);
+    const urls: { url: string; label: string }[] = [];
+    // OAuth2: the token endpoint receives the client credentials, so it is gated too (checked first: it is contacted first).
+    if (request.auth.type === 'oauth2') urls.push({ url: buildTokenRequest(request.auth, maps).url, label: `${name} (OAuth2 token)` });
+    urls.push({ url: buildRequest(request, maps).url, label: name });
+    for (const { url, label } of urls) {
+      const o = extractOrigin(url);
+      if (!o.ok || isTrusted(o, trusted)) continue;
+      let e = byOrigin.get(o.origin);
+      if (!e) byOrigin.set(o.origin, (e = { origin: o.origin, requestNames: [], varNames: [] }));
+      if (!e.requestNames.includes(label)) e.requestNames.push(label);
+      for (const v of referencedEnvVarNames(request, maps)) if (!e.varNames.includes(v)) e.varNames.push(v);
+    }
   }
   return [...byOrigin.values()];
 }

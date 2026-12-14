@@ -7,7 +7,15 @@
     ['none', 'None'], ['json', 'JSON'], ['text', 'Text'], ['xml', 'XML'],
     ['form-urlencoded', 'Form'], ['form-data', 'Multipart'], ['graphql', 'GraphQL'],
   ];
-  const AUTH_TYPES = [['none', 'None'], ['basic', 'Basic'], ['bearer', 'Bearer']];
+  const AUTH_TYPES = [['none', 'None'], ['basic', 'Basic'], ['bearer', 'Bearer'], ['oauth2', 'OAuth2']];
+  // Mirrors of src/model/schema.ts (ASSERTION_OPS, JSON_TYPES, PATH_RE); keep in sync.
+  const ASSERT_OPS = {
+    json: ['equals', 'notEquals', 'contains', 'exists', 'notExists', 'type'],
+    header: ['equals', 'contains', 'exists', 'notExists'],
+    body: ['contains', 'notContains'],
+  };
+  const JSON_TYPES = ['string', 'number', 'boolean', 'null', 'object', 'array'];
+  const PATH_RE = /^\$(?:\.[A-Za-z_$][A-Za-z0-9_$-]*|\[\d+\]|\["(?:[^"\\]|\\.)*"\])*$/;
   const WIDE_PX = 1100;
   // Mirror of src/model/varTokens.ts tokenize(); keep the regex in sync.
   const VAR_RE = /\{\{\s*([A-Za-z0-9_.$-]+)\s*\}\}/g;
@@ -96,6 +104,11 @@
     const a = req.auth;
     if (a.type === 'basic') t.push(a.username, a.password);
     if (a.type === 'bearer') t.push(a.token, a.prefix || '');
+    if (a.type === 'oauth2') {
+      t.push(a.tokenUrl, a.clientId, a.clientSecret, a.scope || '', a.audience || '');
+      for (const kv of enabled(a.extraParams)) t.push(kv.name, kv.value);
+    }
+    for (const as of (req.expect && req.expect.assertions) || []) if (typeof as.value === 'string') t.push(as.value);
     return t;
   }
   function varNames() {
@@ -168,6 +181,7 @@
       ['headers', 'Headers', countEnabled(req.headers) || ''],
       ['body', 'Body', b.type === 'none' ? '' : formN || (BODY_TYPES.find((x) => x[0] === b.type) || [, ''])[1]],
       ['auth', 'Auth', req.auth.type === 'none' ? '' : req.auth.type],
+      ['tests', 'Tests', (drafts ? drafts.length : ((req.expect && req.expect.assertions) || []).length) || ''],
       ['settings', 'Settings', ''],
     ];
   }
@@ -254,16 +268,32 @@
     const out = h('div', { class: 'pane-body' }, seg(AUTH_TYPES, a.type, (t) => {
       if (t === 'basic') req.auth = { type: 'basic', username: '', password: '' };
       else if (t === 'bearer') req.auth = { type: 'bearer', token: '' };
+      else if (t === 'oauth2') req.auth = { type: 'oauth2', grant: 'client_credentials', tokenUrl: '', clientId: '', clientSecret: '', clientAuth: 'basic' };
       else req.auth = { type: 'none' };
       scheduleSave(); renderRequest();
     }, 'Auth type'));
     const field = (label, key, type) => h('label', { class: 'row' }, h('span', { class: 'w' }, label),
-      h('input', { type: type || 'text', class: 't grow mono', spellcheck: 'false', value: a[key] || '', placeholder: key === 'token' || key === 'password' ? 'use {{VAR}} from .env for secrets' : '', oninput: (e) => { a[key] = e.target.value; scheduleSave(); } }));
+      h('input', { type: type || 'text', class: 't grow mono', spellcheck: 'false', 'aria-label': label, value: a[key] || '', placeholder: key === 'token' || key === 'password' || key === 'clientSecret' ? 'use {{VAR}} from .env for secrets' : '', oninput: (e) => {
+        const v = e.target.value;
+        if (!v && (key === 'scope' || key === 'audience')) delete a[key]; else a[key] = v;
+        scheduleSave();
+      } }));
     if (a.type === 'basic') out.append(field('Username', 'username'), field('Password', 'password', 'password'));
     if (a.type === 'bearer') {
       out.append(field('Token', 'token', 'password'));
       out.append(h('label', { class: 'row' }, h('span', { class: 'w' }, 'Prefix'),
         h('input', { class: 't grow mono', value: a.prefix === undefined ? 'Bearer' : a.prefix, oninput: (e) => { if (e.target.value === 'Bearer') delete a.prefix; else a.prefix = e.target.value; scheduleSave(); } })));
+    }
+    if (a.type === 'oauth2') {
+      out.append(h('div', { class: 'label' }, 'Client credentials grant'),
+        field('Token URL', 'tokenUrl'), field('Client ID', 'clientId'), field('Client secret', 'clientSecret', 'password'),
+        field('Scope', 'scope'), field('Audience', 'audience'),
+        h('div', { class: 'row' }, h('span', { class: 'w' }, 'Send credentials'),
+          seg([['basic', 'Basic auth header'], ['body', 'In request body']], a.clientAuth || 'basic', (v) => { a.clientAuth = v; scheduleSave(); renderRequest(); }, 'Client authentication')),
+        h('div', { class: 'label' }, 'Extra token parameters'));
+      a.extraParams = a.extraParams || [];
+      out.append(kvTable(a.extraParams, ['parameter', 'value']));
+      out.append(h('p', { class: 'muted' }, 'The token is fetched on send, kept in memory for this VS Code session only (never saved or shown), refreshed when it expires and once after a 401. The token host is confirmed like any new host. Clear it with "Plainwire: Clear OAuth2 Tokens".'));
     }
     if (a.type !== 'none') out.append(h('p', { class: 'muted' }, 'Tip: keep secrets out of git. Put them in .env (e.g. API_TOKEN=...) and reference them as {{API_TOKEN}}.'));
     return out;
@@ -275,11 +305,126 @@
       h('label', { class: 'row' }, h('span', { class: 'w' }, 'Expected status'),
         h('input', { type: 'number', class: 't num', min: '100', max: '599', placeholder: 'any 2xx', value: req.expect && req.expect.status ? String(req.expect.status) : '', oninput: (e) => {
           const v = parseInt(e.target.value, 10);
-          if (v >= 100 && v <= 599) req.expect = { status: v }; else delete req.expect;
-          scheduleSave();
-        } }), h('span', { class: 'muted' }, 'used by the collection runner')),
+          req.expect = req.expect || {};
+          if (v >= 100 && v <= 599) req.expect.status = v; else delete req.expect.status;
+          pruneExpect(); scheduleSave();
+        } }), h('span', { class: 'muted' }, 'checked on send and by the collection runner')),
       h('div', { class: 'label' }, 'Notes'),
       h('textarea', { class: 't notes', value: req.docs || '', oninput: (e) => { if (e.target.value) req.docs = e.target.value; else delete req.docs; scheduleSave(); } }));
+  }
+
+  // ---------- tests (declarative assertions) ----------
+  // drafts: what the user is editing, including incomplete rows. Only valid rows
+  // are written to req.expect.assertions (the file format rejects invalid ones).
+  let drafts = null;
+  function draftFromAssertion(a) {
+    const d = { source: a.source, key: a.source === 'json' ? a.path || '' : a.source === 'header' ? a.name || '' : '', op: a.op, value: '' };
+    if ('value' in a && a.value !== undefined) d.value = valueText(a);
+    return d;
+  }
+  function valueText(a) {
+    if (a.op === 'type' || a.source !== 'json') return String(a.value);
+    if (typeof a.value === 'string') { try { JSON.parse(a.value); return JSON.stringify(a.value); } catch (e) { return a.value; } }
+    return JSON.stringify(a.value);
+  }
+  const needsValue = (op) => op !== 'exists' && op !== 'notExists';
+  /** -> { assertion } or { error } */
+  function draftToAssertion(d) {
+    const a = { source: d.source, op: d.op };
+    if (d.source === 'json') {
+      if (!d.key) return { error: 'path is required' };
+      if (!PATH_RE.test(d.key)) return { error: 'path must look like $.data[0].id' };
+      a.path = d.key;
+    } else if (d.source === 'header') {
+      if (!d.key) return { error: 'header name is required' };
+      a.name = d.key;
+    }
+    if (needsValue(d.op)) {
+      if (d.op === 'type') {
+        if (!JSON_TYPES.includes(d.value)) return { error: 'pick a type' };
+        a.value = d.value;
+      } else if (d.source === 'json') {
+        if (d.value === '') return { error: 'value is required' };
+        try { a.value = JSON.parse(d.value); } catch (e) { a.value = d.value; }
+      } else {
+        if (d.value === '') return { error: 'value is required' };
+        a.value = d.value;
+      }
+    }
+    return { assertion: a };
+  }
+  function pruneExpect() {
+    const e = req.expect;
+    if (!e) return;
+    if (e.assertions && !e.assertions.length) delete e.assertions;
+    if (e.status === undefined && e.maxTimeMs === undefined && !e.assertions) delete req.expect;
+  }
+  function commitDrafts() {
+    const valid = [];
+    for (const d of drafts) { const r = draftToAssertion(d); if (r.assertion) valid.push(r.assertion); }
+    req.expect = req.expect || {};
+    req.expect.assertions = valid;
+    pruneExpect();
+    changed();
+  }
+  function testsEditor() {
+    if (!drafts) drafts = ((req.expect && req.expect.assertions) || []).map(draftFromAssertion);
+    const e = req.expect || {};
+    const out = h('div', { class: 'pane-body' },
+      h('label', { class: 'row' }, h('span', { class: 'w' }, 'Max time (ms)'),
+        h('input', { type: 'number', class: 't num', min: '1', step: '1', placeholder: 'no limit', value: e.maxTimeMs ? String(e.maxTimeMs) : '', oninput: (ev) => {
+          const v = Number(ev.target.value);
+          req.expect = req.expect || {};
+          if (Number.isInteger(v) && v > 0) req.expect.maxTimeMs = v; else delete req.expect.maxTimeMs;
+          pruneExpect(); scheduleSave();
+        } })),
+      h('div', { class: 'label' }, 'Assertions (all must pass, together with the expected status in Settings)'));
+    const table = h('table', { class: 'kv asserts' });
+    const body = h('tbody');
+    drafts.forEach((d, i) => {
+      const status = h('td', { class: 'note' });
+      const paintStatus = () => {
+        const r = draftToAssertion(d);
+        status.textContent = r.error ? 'not saved: ' + r.error : '';
+        status.className = 'note err';
+      };
+      const rerender = () => { commitDrafts(); renderRequest(); };
+      const srcSel = h('select', { class: 't', 'aria-label': 'Source', onchange: (ev) => {
+        d.source = ev.target.value;
+        if (!ASSERT_OPS[d.source].includes(d.op)) d.op = ASSERT_OPS[d.source][0];
+        if (d.source === 'body') d.key = '';
+        rerender();
+      } }, Object.keys(ASSERT_OPS).map((x) => h('option', { value: x }, x)));
+      srcSel.value = d.source;
+      const keyCell = d.source === 'body'
+        ? h('span', { class: 'muted' }, 'response body')
+        : h('input', { class: 'cell mono', spellcheck: 'false', 'aria-label': d.source === 'json' ? 'JSON path' : 'Header name', placeholder: d.source === 'json' ? '$.data[0].id' : 'content-type', value: d.key, oninput: (ev) => { d.key = ev.target.value; paintStatus(); commitDrafts(); } });
+      const opSel = h('select', { class: 't', 'aria-label': 'Operator', onchange: (ev) => {
+        d.op = ev.target.value;
+        if (d.op === 'type' && !JSON_TYPES.includes(d.value)) d.value = 'string';
+        rerender();
+      } }, ASSERT_OPS[d.source].map((x) => h('option', { value: x }, x)));
+      opSel.value = d.op;
+      let valCell;
+      if (!needsValue(d.op)) valCell = h('span', { class: 'muted' }, '-');
+      else if (d.op === 'type') {
+        valCell = h('select', { class: 't', 'aria-label': 'Type', onchange: (ev) => { d.value = ev.target.value; paintStatus(); commitDrafts(); } }, JSON_TYPES.map((x) => h('option', { value: x }, x)));
+        valCell.value = d.value;
+      } else {
+        valCell = h('input', { class: 'cell mono', spellcheck: 'false', 'aria-label': 'Expected value',
+          placeholder: d.source === 'json' ? 'JSON value, e.g. 42 or "text"' : 'text or {{VAR}}', value: d.value,
+          oninput: (ev) => { d.value = ev.target.value; paintStatus(); commitDrafts(); } });
+      }
+      body.append(h('tr', null,
+        h('td', null, srcSel), h('td', null, keyCell), h('td', null, opSel), h('td', null, valCell), status,
+        h('td', { class: 'del' }, h('button', { class: 'ib', title: 'Remove assertion', 'aria-label': 'Remove assertion', onclick: () => { drafts.splice(i, 1); rerender(); } }, '\u00d7'))));
+      paintStatus();
+    });
+    table.append(h('thead', null, h('tr', null, h('th', null, 'Source'), h('th', null, 'Path / header'), h('th', null, 'Check'), h('th', null, 'Expected'), h('th', null, ''), h('th', { class: 'del' }))), body);
+    out.append(table,
+      h('div', { class: 'row' }, h('button', { class: 'btn2', onclick: () => { drafts.push({ source: 'json', key: '', op: 'equals', value: '' }); renderRequest(); } }, 'Add assertion')),
+      h('p', { class: 'muted' }, 'JSON values are parsed as JSON when possible (42, true, "42"), otherwise used as text. Text values may use {{VARS}}. Values of secret-looking headers and fields are masked in results.'));
+    return out;
   }
 
   // ---------- request section ----------
@@ -318,6 +463,7 @@
     else if (ui.activeTab === 'headers') pane = kvTable(req.headers, ['header', 'value']);
     else if (ui.activeTab === 'body') pane = bodyEditor();
     else if (ui.activeTab === 'auth') pane = authEditor();
+    else if (ui.activeTab === 'tests') pane = testsEditor();
     else pane = settingsEditor();
 
     sec.replaceChildren(top, sub,
@@ -368,6 +514,17 @@
     return box;
   }
 
+  function testsPassedCount(t) { return (t.statusPassed ? 1 : 0) + t.checks.filter((c) => c.passed).length; }
+  function testsView(r, t) {
+    const row = (passed, label, expected, received) => h('tr', { class: passed ? 'pass' : 'fail' },
+      h('td', { class: 'mk' }, h('span', { class: passed ? 'ok' : 'err', title: passed ? 'passed' : 'failed' }, passed ? '\u2713' : '\u2717')),
+      h('td', { class: 'mono' }, label), h('td', { class: 'mono' }, expected), h('td', { class: 'mono ' + (passed ? '' : 'err') }, received));
+    const statusReceived = r.error ? 'no response' : String(r.status);
+    return h('table', { class: 'grid tests' },
+      h('thead', null, h('tr', null, h('th', { class: 'mk' }), h('th', null, 'Check'), h('th', null, 'Expected'), h('th', null, 'Received'))),
+      h('tbody', null, row(t.statusPassed, 'status', t.expectedStatus, statusReceived), t.checks.map((c) => row(c.passed, c.label, c.expected, c.received))));
+  }
+
   function historyStrip() {
     if (!historyItems.length) return null;
     return h('div', { class: 'hist', role: 'list', 'aria-label': 'History (memory only)' },
@@ -392,15 +549,22 @@
       h('span', { class: 'muted' }, `${r.timeMs} ms`),
       h('span', { class: 'muted' }, fmtSize(r.sizeBytes || 0)),
       h('span', { class: 'muted' }, 'env ', lastEntry.env || 'none'),
+      lastEntry.tests ? h('span', { class: lastEntry.tests.passed ? 'ok' : 'err', title: 'Expected status and assertions' },
+        lastEntry.tests.passed ? 'Tests passed' : 'Tests failed', ` ${testsPassedCount(lastEntry.tests)}/${lastEntry.tests.checks.length + 1}`) : null,
       missingVars.length ? h('span', { class: 'warn' }, 'sent with unresolved: ' + missingVars.join(', ')) : null,
       h('span', { class: 'grow' }),
       h('button', { class: 'ib', title: 'Copy response body', onclick: () => vscode.postMessage({ type: 'copy', text: r.body }) }, 'Copy'));
-    const tabsEl = subtabs([['body', 'Body', ''], ['headers', 'Headers', r.headers.length || '']], ui.respTab, (t) => { ui.respTab = t; persist(); renderResponse(); });
-    if (ui.respTab === 'body' && !r.error && !r.binary) {
+    const tests = lastEntry.tests;
+    const respTabs = [['body', 'Body', ''], ['headers', 'Headers', r.headers.length || '']];
+    if (tests) respTabs.push(['tests', 'Tests', `${testsPassedCount(tests)}/${tests.checks.length + 1}`]);
+    const tab = ui.respTab === 'tests' && !tests ? 'body' : ui.respTab;
+    const tabsEl = subtabs(respTabs, tab, (t) => { ui.respTab = t; persist(); renderResponse(); });
+    if (tab === 'body' && !r.error && !r.binary) {
       tabsEl.append(h('span', { class: 'grow' }), seg([['pretty', 'Pretty'], ['raw', 'Raw']], ui.respMode, (m) => { ui.respMode = m; persist(); renderResponse(); }, 'Body view'));
     }
     let content;
-    if (ui.respTab === 'headers') {
+    if (tab === 'tests') content = testsView(r, tests);
+    else if (tab === 'headers') {
       content = h('table', { class: 'grid' }, h('tbody', null, r.headers.map(([k, v]) => h('tr', null, h('td', { class: 'hk mono' }, k), h('td', { class: 'mono' }, v)))));
     } else content = responseBody(r);
     sec.replaceChildren(historyStrip() || '', bar, tabsEl, h('div', { class: 'resp-pane' }, content));
@@ -458,7 +622,7 @@
     switch (m.type) {
       case 'load': {
         const focusedId = document.activeElement && document.activeElement.id;
-        req = m.request; file = m.file; renderRequest();
+        req = m.request; file = m.file; drafts = null; renderRequest();
         if (focusedId) { const el = document.getElementById(focusedId); if (el) el.focus(); }
         scheduleVars(true);
         break;

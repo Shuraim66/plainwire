@@ -10,6 +10,8 @@ import { countRequests, ImportResult } from './importers/types';
 import { appendDotenv, formatReport, writeImport } from './importers/writer';
 import { RunItem, runCollection } from './runner/runner';
 import { sendRequest } from './http/send';
+import { sessionTokenCache } from './auth/oauth2';
+import { sessionRedactor } from './security/redact';
 import { confirmHosts, getTrustedHosts, setTrustedHosts } from './ui/hostGate';
 import { BUILTIN_TRUSTED_HOSTNAMES } from './security/hostTrust';
 import { EnvManager } from './ui/env';
@@ -407,6 +409,12 @@ export function activate(ctx: vscode.ExtensionContext): void {
     void vscode.window.showInformationMessage(`Plainwire: removed ${remove.length} trusted host(s).`);
   });
 
+  // OAuth2 tokens live in memory only (per VS Code session). Secret values are never shown here.
+  reg('plainwire.clearOAuth2Tokens', () => {
+    const n = sessionTokenCache.clear();
+    void vscode.window.showInformationMessage(`Plainwire: cleared ${n} cached OAuth2 token(s).`);
+  });
+
   // ---------- Runner ----------
   reg('plainwire.runFolder', async (node?: Node) => {
     const p = requirePaths();
@@ -452,6 +460,8 @@ export function activate(ctx: vscode.ExtensionContext): void {
       timeoutMs,
       isCancelled: () => cancelled,
       onResult: (r) => panel.add(r),
+      tokenCache: sessionTokenCache,
+      redactor: sessionRedactor,
     });
     panel.finish(summary);
   });
@@ -459,4 +469,6 @@ export function activate(ctx: vscode.ExtensionContext): void {
 
 export function deactivate(): void {
   RequestPanel.disposeAll();
+  sessionTokenCache.clear();
+  sessionRedactor.clear();
 }
