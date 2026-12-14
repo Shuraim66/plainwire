@@ -93,8 +93,12 @@ export class EnvManager implements vscode.Disposable {
     if (pick.action === 'none') return this.setActive(undefined);
     if (pick.action === 'edit') return this.openFile();
     if (pick.action === 'create') {
-      const name = await vscode.window.showInputBox({ prompt: 'Environment name', placeHolder: 'dev' });
+      const name = (await vscode.window.showInputBox({ title: 'New environment (1/2)', prompt: 'Environment name', placeHolder: 'dev, staging, prod',
+        validateInput: (v) => (!v.trim() ? 'Name is required' : file.environments[v.trim()] ? `"${v.trim()}" already exists` : undefined) }))?.trim();
       if (!name) return;
+      const baseUrl = await vscode.window.showInputBox({ title: `New environment "${name}" (2/2)`, prompt: 'Base URL, used in requests as {{baseUrl}}. Leave empty to skip.',
+        placeHolder: 'https://api.example.com', value: 'http://localhost:3000' });
+      if (baseUrl === undefined) return;
       const f = this.envFilePath();
       if (!f) return;
       if (envBroken) {
@@ -103,13 +107,41 @@ export class EnvManager implements vscode.Disposable {
       }
       const p = this.paths();
       if (p) assertSafeTarget(p.root, f);
-      if (!file.environments[name]) file.environments[name] = {};
+      if (!file.environments[name]) file.environments[name] = baseUrl.trim() ? { baseUrl: baseUrl.trim() } : {};
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, serializeEnvironments(file), 'utf8');
       await this.setActive(name);
-      return this.openFile();
+      const secrets = `.env.${slugify(name)}`;
+      const next = await vscode.window.showInformationMessage(
+        `Environment "${name}" created and active.${baseUrl.trim() ? ' Use {{baseUrl}} in request URLs.' : ''} Non-secret values go in environments.json; tokens and passwords go in ${secrets} (git-ignore it).`,
+        'Add variables', `Add secrets (${secrets})`);
+      if (next === 'Add variables') return this.revealEnv(f, name);
+      if (next?.startsWith('Add secrets') && p) return this.openSecrets(p.root, secrets, name);
+      return;
     }
     return this.setActive(pick.value);
+  }
+
+  /** Open environments.json with the cursor on the given environment's entry. */
+  private async revealEnv(f: string, name: string): Promise<void> {
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(f));
+    const idx = doc.getText().indexOf(JSON.stringify(name) + ': ');
+    const ed = await vscode.window.showTextDocument(doc);
+    if (idx >= 0) {
+      const pos = doc.positionAt(idx);
+      ed.selection = new vscode.Selection(pos, pos);
+      ed.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
+    }
+  }
+
+  /** Open (creating with a commented example if missing) the per-environment secrets file. */
+  private async openSecrets(root: string, file: string, envName: string): Promise<void> {
+    const f = path.join(root, file);
+    assertSafeTarget(root, f);
+    if (!fs.existsSync(f)) {
+      fs.writeFileSync(f, `# Secrets for environment "${envName}". Keep this file out of git.\n# Reference them in requests as {{API_TOKEN}}.\n# API_TOKEN=\n`, { encoding: 'utf8', flag: 'wx' });
+    }
+    await vscode.window.showTextDocument(vscode.Uri.file(f));
   }
 
   async openFile(): Promise<void> {
