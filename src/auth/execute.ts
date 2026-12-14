@@ -9,7 +9,8 @@
 import { ApiRequest } from '../model/schema';
 import { unresolvedMessage, VarMap } from '../model/variables';
 import { buildRequest, BuiltRequest } from '../http/build';
-import { ResponseData, Sender } from '../http/send';
+import { ResponseData, Sender, SendOptions } from '../http/send';
+import { CookieJar, maskSetCookie } from '../http/cookies';
 import { buildTokenRequest, fetchToken, TokenCache, tokenCacheKey } from './oauth2';
 import { Redactor } from '../security/redact';
 import { evaluateExpect, ExpectResult } from '../assert/evaluate';
@@ -21,6 +22,9 @@ export interface ExecuteOptions {
   redactor: Redactor;
   /** Send even with unresolved {{vars}} (explicit user choice). Default: block, like the CLI. */
   allowUnresolved?: boolean;
+  /** Cookie jar for the active environment (not used for OAuth2 token requests). */
+  cookieJar?: CookieJar;
+  onCookiesChanged?: () => void;
 }
 
 export interface ExecuteResult {
@@ -51,7 +55,8 @@ function redactResponse(r: ResponseData, redact: (s: string) => string): Respons
   return {
     ...r,
     statusText: redact(r.statusText),
-    headers: r.headers.map(([k, v]) => [k, redact(v)]),
+    // Set-Cookie values are secrets: masked here (the cookie jar UI can reveal them).
+    headers: r.headers.map(([k, v]) => [k, k.toLowerCase() === 'set-cookie' ? maskSetCookie(redact(v)) : redact(v)]),
     body: redact(r.body),
     error: r.error === undefined ? undefined : redact(r.error),
   };
@@ -59,6 +64,7 @@ function redactResponse(r: ResponseData, redact: (s: string) => string): Respons
 
 export async function executeRequest(req: ApiRequest, maps: VarMap[], send: Sender, opts: ExecuteOptions): Promise<ExecuteResult> {
   const { redactor, cache } = opts;
+  const sendOpts: SendOptions = { timeoutMs: opts.timeoutMs, signal: opts.signal, cookieJar: opts.cookieJar, onCookiesChanged: opts.onCookiesChanged };
   const built = buildRequest(req, maps);
   const missing = [...built.missingVars];
   const finish = (raw: ResponseData, notSent: boolean): ExecuteResult => {
@@ -68,7 +74,7 @@ export async function executeRequest(req: ApiRequest, maps: VarMap[], send: Send
   };
 
   if (missing.length && !opts.allowUnresolved) return finish(errorResponse(unresolvedMessage(missing, ...maps)), true);
-  if (req.auth.type !== 'oauth2') return finish(await send(built, { timeoutMs: opts.timeoutMs, signal: opts.signal }), false);
+  if (req.auth.type !== 'oauth2') return finish(await send(built, sendOpts), false);
 
   const tok = buildTokenRequest(req.auth, maps);
   for (const m of tok.missingVars) if (!missing.includes(m)) missing.push(m);
@@ -95,13 +101,13 @@ export async function executeRequest(req: ApiRequest, maps: VarMap[], send: Send
 
   let t = await obtain();
   if ('error' in t) return finish(errorResponse(t.error), true);
-  let res = await send(withBearer(built, t.token), { timeoutMs: opts.timeoutMs, signal: opts.signal });
+  let res = await send(withBearer(built, t.token), sendOpts);
   if (res.status === 401 && !res.error) {
     // Token rejected (revoked or expired early): drop it, fetch a fresh one, retry once.
     cache.delete(key);
     t = await obtain();
     if ('error' in t) return finish(errorResponse(t.error, res.timeMs), false);
-    res = await send(withBearer(built, t.token), { timeoutMs: opts.timeoutMs, signal: opts.signal });
+    res = await send(withBearer(built, t.token), sendOpts);
   }
   return finish(res, false);
 }

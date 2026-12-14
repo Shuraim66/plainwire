@@ -12,6 +12,7 @@ import { sessionRedactor } from '../security/redact';
 import { AssertionCheck } from '../assert/evaluate';
 import { EnvManager } from './env';
 import { nonce } from './util';
+import { jarFor } from './cookieStore';
 import { confirmHosts } from './hostGate';
 import { describeVars, unresolvedLine } from '../model/varTokens';
 
@@ -200,7 +201,8 @@ export class RequestPanel {
     void this.panel.webview.postMessage({ type: 'sending', missing: built.missingVars });
     const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
     // OAuth2 token (if any) comes from the in-memory session cache; everything returned is redacted.
-    const x = await executeRequest(req, maps, sendRequest, { timeoutMs, signal: ctrl.signal, cache: sessionTokenCache, redactor: sessionRedactor, allowUnresolved });
+    const cj = await jarFor(this.env.active);
+    const x = await executeRequest(req, maps, sendRequest, { timeoutMs, signal: ctrl.signal, cache: sessionTokenCache, redactor: sessionRedactor, allowUnresolved, cookieJar: cj?.jar, onCookiesChanged: cj?.changed });
     if (this.inflight !== ctrl) return; // superseded
     this.inflight = undefined;
     const hasExpect = !!req.expect && (req.expect.status !== undefined || req.expect.maxTimeMs !== undefined || !!req.expect.assertions?.length);
@@ -250,6 +252,9 @@ export class RequestPanel {
         if (h) void this.panel.webview.postMessage({ type: 'response', entry: h, history: this.historyItems(), selected: idx, missing: [] });
         break;
       }
+      case 'cookies':
+        await vscode.commands.executeCommand('plainwire.manageCookies');
+        break;
       case 'switchEnv':
         await vscode.commands.executeCommand('plainwire.switchEnvironment');
         break;

@@ -150,6 +150,12 @@
         "command": "plainwire.clearOAuth2Tokens",
         "title": "Clear OAuth2 Tokens",
         "category": "Plainwire"
+      },
+      {
+        "command": "plainwire.manageCookies",
+        "title": "Manage Cookies",
+        "category": "Plainwire",
+        "icon": "$(key)"
       }
     ],
     "menus": {
@@ -310,6 +316,11 @@
           "default": true,
           "scope": "application",
           "description": "Ask before the first send to a host (origin) not yet trusted in this workspace. Disabling removes the protection against shared request files sending your .env values to an unknown host."
+        },
+        "plainwire.cookies.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Store cookies from Set-Cookie responses (per environment, in VS Code SecretStorage, never in workspace files) and send matching cookies on later requests. A manual Cookie header wins per cookie name."
         }
       }
     }

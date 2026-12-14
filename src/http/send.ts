@@ -1,5 +1,6 @@
 /** Execute a BuiltRequest with Node's built-in fetch. User-initiated only. */
 import { BuiltRequest } from './build';
+import { CookieJar, mergeCookieHeader } from './cookies';
 
 export interface ResponseData {
   ok: boolean;
@@ -21,6 +22,14 @@ export interface SendOptions {
   signal?: AbortSignal;
   /** false: return a 3xx as-is instead of following it (OAuth2 token endpoint). Default true. */
   followRedirects?: boolean;
+  /**
+   * Cookie jar: matching cookies are added on every hop (computed per hop URL,
+   * so a cross-domain redirect never receives the first host's cookies), and
+   * Set-Cookie from every hop is stored. Omitted: no cookie handling.
+   */
+  cookieJar?: CookieJar;
+  /** Called after Set-Cookie changed the jar (persist it). */
+  onCookiesChanged?: () => void;
 }
 
 export type Sender = (req: BuiltRequest, opts?: SendOptions) => Promise<ResponseData>;
@@ -91,7 +100,10 @@ export const sendRequest: Sender = async (req, opts = {}) => {
     let body = req.body;
     let res: Response;
     for (let hop = 0; ; hop++) {
-      res = await fetch(url, { method, headers: hdrs, body, redirect: 'manual', signal: ctrl.signal });
+      const jar = opts.cookieJar;
+      const sendHeaders = jar ? mergeCookieHeader(hdrs, jar.header(url)) : hdrs;
+      res = await fetch(url, { method, headers: sendHeaders, body, redirect: 'manual', signal: ctrl.signal });
+      if (jar && jar.store(url, res.headers.getSetCookie())) opts.onCookiesChanged?.();
       const loc = res.headers.get('location');
       if (res.status < 300 || res.status > 399 || res.status === 304 || !loc || opts.followRedirects === false) break;
       if (hop >= MAX_REDIRECTS) throw new Error(`Too many redirects (>${MAX_REDIRECTS})`);

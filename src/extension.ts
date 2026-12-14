@@ -21,6 +21,7 @@ import { CurlParseError, parseCurl, scrubCurlSecrets, toCurl } from './curl';
 import { parseDotenv } from './model/variables';
 import { DEFAULT_REQUESTS_FOLDER, LEGACY_REQUESTS_FOLDER, migrateLegacyFolder, pickFolderSetting, shouldOfferMigration } from './model/folder';
 import { RunnerPanel } from './ui/runnerPanel';
+import { initCookieStore, jarFor, manageCookies } from './ui/cookieStore';
 import { Node, RequestTree } from './ui/tree';
 
 let warnedFolder = false;
@@ -95,6 +96,9 @@ export function activate(ctx: vscode.ExtensionContext): void {
   const tree = new RequestTree(() => paths()?.apiDir, ctx.extensionUri);
   const view = vscode.window.createTreeView('plainwire.requests', { treeDataProvider: tree, showCollapseAll: true });
   ctx.subscriptions.push(out, env, view);
+  const cookies = initCookieStore(ctx.secrets);
+  ctx.subscriptions.push({ dispose: () => void cookies.flushAll() });
+  ctx.subscriptions.push(vscode.commands.registerCommand('plainwire.manageCookies', () => manageCookies(cookies, env.active)));
 
   // Refresh tree + open editors when files change on disk (git checkout, edits, etc).
   const setupWatcher = () => {
@@ -503,8 +507,11 @@ export function activate(ctx: vscode.ExtensionContext): void {
     let cancelled = false;
     panel.onDispose(() => (cancelled = true));
     const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
+    const cj = await jarFor(env.active);
     const summary = await runCollection(items, maps, sendRequest, {
       timeoutMs,
+      cookieJar: cj?.jar,
+      onCookiesChanged: cj?.changed,
       isCancelled: () => cancelled,
       onResult: (r) => panel.add(r),
       tokenCache: sessionTokenCache,
