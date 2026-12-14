@@ -1,5 +1,5 @@
 /**
- * Environments file: `api/environments.json`.
+ * Environments file: `<requests folder>/environments.json`.
  *
  * {
  *   "kind": "environments",

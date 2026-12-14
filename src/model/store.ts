@@ -1,5 +1,5 @@
 /**
- * File-backed store for the `api/` folder. Uses node:fs only (no vscode
+ * File-backed store for the requests folder (default `plainwire/`). Uses node:fs only (no vscode
  * import) so it is unit-testable. Every write is a plain JSON file.
  */
 import * as fs from 'node:fs';

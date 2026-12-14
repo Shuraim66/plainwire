@@ -5,7 +5,7 @@
 Plainwire keeps your requests as **plain JSON files in your repo**.
 No account. No sign-in. No telemetry. Works fully offline. Free core, forever - file storage will never be paywalled.
 
-- Requests live in `api/` in your workspace: one readable JSON file per request, folders are collections.
+- Requests live in `plainwire/` in your workspace (configurable): one readable JSON file per request, folders are collections.
 - Diff them, review them in pull requests, commit them next to the code they test.
 - A real GUI editor (method, URL, params, headers, body, auth) with a pretty-printed response view.
 - Environments with `{{variables}}`, with secrets kept in `.env` files that stay out of git.
@@ -21,7 +21,7 @@ _Placeholder - add `media/screenshot-editor.png` and `media/screenshot-runner.pn
 
 1. Open a folder in VS Code.
 2. Click the **Plainwire** icon in the activity bar.
-3. Click **New Request** (or `Ctrl+Alt+N` / `Cmd+Alt+N`). A file like `api/get-users.json` is created and opened.
+3. Click **New Request** (or `Ctrl+Alt+N` / `Cmd+Alt+N`). A file like `plainwire/get-users.json` is created and opened.
 4. Enter a URL and press **Send** (`Ctrl+Enter` inside the editor, or `Ctrl+Alt+Enter` / `Cmd+Alt+Enter`).
 
 Tip: type `POST Create user` as the request name to pre-select the method.
@@ -45,10 +45,10 @@ Right-click items in the tree to rename, delete, add folders, or run a folder.
 
 ## File format (version 1)
 
-Everything lives under the folder set by `plainwire.folder` (default `api/`).
+Everything lives under the folder set by `plainwire.requestsFolder` (default `plainwire/`, user or workspace setting). Workspaces with existing Plainwire requests in a legacy `api/` folder get a one-time offer to move them to `plainwire/` or keep using `api/`; nothing moves without your choice.
 
 ```
-api/
+plainwire/
   environments.json          <- environments (no secrets)
   users/                     <- a collection (any folder)
     get-user.json            <- one request per file
@@ -88,7 +88,7 @@ api/
 
 | Field | Required | Notes |
 | --- | --- | --- |
-| `kind` | yes | Always `"request"`. JSON files without it are ignored, so other JSON in `api/` is safe. |
+| `kind` | yes | Always `"request"`. JSON files without it are ignored, so other JSON in the requests folder is safe. |
 | `version` | yes | Format version, currently `1`. Newer versions are refused rather than misread. |
 | `name` | yes | Display name. The file name is a slug of it. |
 | `method` | yes | `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`. |
@@ -167,7 +167,7 @@ password, api key, cookie, authorization, session) are shown as `<masked>`. Edit
 
 ### Environments
 
-`api/environments.json`:
+`plainwire/environments.json`:
 
 ```json
 {
@@ -190,7 +190,7 @@ The active environment is chosen with **Switch Environment** (status bar or `Ctr
 
 Unresolved variables are left as-is and shown as a warning above the editor.
 
-**Secrets belong in `.env` files, never in `api/`.** Add `.env*` to your `.gitignore`.
+**Secrets belong in `.env` files, never in the requests folder.** Add `.env*` to your `.gitignore`.
 
 ## Importing existing collections
 
@@ -248,7 +248,7 @@ Run **Plainwire: Import from cURL** with a command on the clipboard (or paste on
 
 ## Command line runner (CLI)
 
-`plainwire` is a small, free Go binary that runs the same `api/` request files outside VS Code, for example in CI. No account, no telemetry, and no network traffic except the requests you run.
+`plainwire` is a small, free Go binary that runs the same request files outside VS Code, for example in CI. No account, no telemetry, and no network traffic except the requests you run.
 
 ### Install
 
@@ -263,9 +263,9 @@ cd cli && go build -o plainwire ./cmd/plainwire
 ### Usage
 
 ```sh
-plainwire run                                   # every request under ./api
-plainwire run api/users                         # one folder
-plainwire run api/users/get-user.json           # one request file
+plainwire run                                   # every request under ./plainwire (or legacy ./api if only that exists)
+plainwire run plainwire/users                         # one folder
+plainwire run plainwire/users/get-user.json           # one request file
 plainwire run --env staging --allow-host https://staging.example.com
 plainwire run --env ci --var-from-env API_TOKEN --reporter junit --output reports/plainwire.xml
 plainwire version
@@ -348,7 +348,7 @@ jobs:
 - No telemetry or analytics of any kind.
 - No network traffic except the requests you send.
 - Response history is kept **in memory only** (last 20 per editor, configurable) and is gone when you close the editor.
-- Secrets go to `.env` / `.env.<environment>` files, never into `api/`; the importers move secrets they find there automatically.
+- Secrets go to `.env` / `.env.<environment>` files, never into the requests folder; the importers move secrets they find there automatically.
 - Works offline. Your data is the files in your repo.
 
 ## Compared with account-based API clients

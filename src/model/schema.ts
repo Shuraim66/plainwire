@@ -1,7 +1,7 @@
 /**
  * Request file format, version 1.
  *
- * One request per JSON file anywhere under the `api/` folder. Folders are
+ * One request per JSON file anywhere under the requests folder (default `plainwire/`). Folders are
  * collections. Files are pretty-printed with 2-space indent and a trailing
  * newline, keys in a stable order, so diffs stay small and readable.
  */

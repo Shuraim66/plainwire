@@ -31,6 +31,7 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
+    "workspaceContains:plainwire/**/*.json",
     "workspaceContains:api/**/*.json"
   ],
   "contributes": {
@@ -54,7 +55,7 @@
     "viewsWelcome": [
       {
         "view": "plainwire.requests",
-        "contents": "No requests yet. Requests are stored as JSON files in the api/ folder of your workspace.\n[New Request](command:plainwire.newRequest)\n[Import from Thunder Client](command:plainwire.importThunder)\n[Import Postman Collection](command:plainwire.importPostman)\n[Import from cURL](command:plainwire.importCurl)"
+        "contents": "No requests yet. Requests are stored as JSON files in the plainwire/ folder of your workspace (setting: plainwire.requestsFolder).\n[New Request](command:plainwire.newRequest)\n[Import from Thunder Client](command:plainwire.importThunder)\n[Import Postman Collection](command:plainwire.importPostman)\n[Import from cURL](command:plainwire.importCurl)"
       }
     ],
     "commands": [
@@ -266,10 +267,18 @@
     "configuration": {
       "title": "Plainwire",
       "properties": {
+        "plainwire.requestsFolder": {
+          "type": "string",
+          "default": "plainwire",
+          "scope": "resource",
+          "description": "Workspace-relative folder that holds request files and environments.json. Set in user or workspace settings. Must stay inside the workspace."
+        },
         "plainwire.folder": {
           "type": "string",
-          "default": "api",
-          "description": "Workspace-relative folder that holds request files."
+          "default": "",
+          "deprecationMessage": "Use plainwire.requestsFolder instead.",
+          "markdownDeprecationMessage": "Use `#plainwire.requestsFolder#` instead.",
+          "description": "Deprecated: use plainwire.requestsFolder."
         },
         "plainwire.timeoutMs": {
           "type": "number",

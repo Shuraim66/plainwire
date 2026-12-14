@@ -71,7 +71,7 @@ func usage(w io.Writer) {
 	fmt.Fprint(w, `plainwire - run Plainwire request files from the command line
 
 Usage:
-  plainwire run [path] [flags]   run a request file or a folder of them (default: api/)
+  plainwire run [path] [flags]   run a request file or a folder of them (default: plainwire/, or legacy api/)
   plainwire --version            print the version
   plainwire help                 show this help
 
@@ -111,7 +111,7 @@ func runCmd(args []string, env Env) int {
 		w := fs.Output()
 		fmt.Fprint(w, `Usage: plainwire run [path] [flags]
 
-Runs every request file under path (default: api/) in tree order, or a
+Runs every request file under path (default: plainwire/, or legacy api/) in tree order, or a
 single request file. Exit code 0 when all pass, 1 when any fail, 2 on a
 usage or configuration error.
 
@@ -159,7 +159,7 @@ Flags:
 	if c.root == "" {
 		c.root = cwd
 	}
-	c.path = filepath.Join(cwd, "api")
+	c.path = DefaultRequestsDir(cwd)
 	if len(positional) == 1 {
 		c.path = positional[0]
 		if !filepath.IsAbs(c.path) {
@@ -360,4 +360,19 @@ func findEnvironments(path, root string) string {
 		}
 		dir = parent
 	}
+}
+
+// DefaultRequestsDir returns the folder `plainwire run` uses when no path is
+// given: plainwire/ (the extension default), falling back to a legacy api/
+// folder when only that one exists.
+func DefaultRequestsDir(cwd string) string {
+	primary := filepath.Join(cwd, "plainwire")
+	if st, err := os.Stat(primary); err == nil && st.IsDir() {
+		return primary
+	}
+	legacy := filepath.Join(cwd, "api")
+	if st, err := os.Stat(legacy); err == nil && st.IsDir() {
+		return legacy
+	}
+	return primary
 }

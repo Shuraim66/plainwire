@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Launch polish 1
+
+- Requests folder now defaults to `plainwire/` (was `api/`), configurable with `plainwire.requestsFolder` (user or workspace). `plainwire.folder` still works but is deprecated. Workspaces with Plainwire requests in `api/` get a one-time offer to move them or keep `api/`. The CLI `plainwire run` default follows: `plainwire/`, or legacy `api/` when only that exists.
+
 ### Prelaunch: OAuth2, assertions, real-world importer validation
 
 - OAuth2 client credentials auth (format version 1, additive). Token fetched before the request, cached in memory only (per VS Code session / per CLI run), refreshed 30 s before expiry, one retry on 401. The token endpoint goes through the same host confirmation (extension) and `--allow-host` pinning (CLI) as the API host; redirects from the token endpoint are not followed. Client secrets and tokens are masked in responses, history, runner results, reports and errors, and never written to disk or logs.

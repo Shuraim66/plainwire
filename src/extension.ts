@@ -19,15 +19,56 @@ import { RequestPanel } from './ui/editorPanel';
 import { assertSafeTarget, isInside } from './model/safefs';
 import { CurlParseError, parseCurl, scrubCurlSecrets, toCurl } from './curl';
 import { parseDotenv } from './model/variables';
+import { DEFAULT_REQUESTS_FOLDER, LEGACY_REQUESTS_FOLDER, migrateLegacyFolder, pickFolderSetting, shouldOfferMigration } from './model/folder';
 import { RunnerPanel } from './ui/runnerPanel';
 import { Node, RequestTree } from './ui/tree';
 
 let warnedFolder = false;
 
+function explicit(cfg: vscode.WorkspaceConfiguration, key: string): string | undefined {
+  const i = cfg.inspect<string>(key);
+  return i?.workspaceFolderValue ?? i?.workspaceValue ?? i?.globalValue;
+}
+
+function configuredFolder(cfg: vscode.WorkspaceConfiguration): string {
+  return pickFolderSetting(explicit(cfg, 'requestsFolder'), explicit(cfg, 'folder'));
+}
+
+const MIGRATION_KEY = 'plainwire.legacyApiMigrationOffered';
+
+async function offerLegacyMigration(ctx: vscode.ExtensionContext, refresh: () => void): Promise<void> {
+  const ws = vscode.workspace.workspaceFolders?.[0];
+  if (!ws || ctx.workspaceState.get<boolean>(MIGRATION_KEY)) return;
+  const cfg = vscode.workspace.getConfiguration('plainwire');
+  if (explicit(cfg, 'requestsFolder') || explicit(cfg, 'folder')) return;
+  const root = ws.uri.fsPath;
+  if (!shouldOfferMigration(root, DEFAULT_REQUESTS_FOLDER)) return;
+  await ctx.workspaceState.update(MIGRATION_KEY, true);
+  const move = `Move api/ to ${DEFAULT_REQUESTS_FOLDER}/`;
+  const keep = 'Keep using api/';
+  const pick = await vscode.window.showInformationMessage(
+    `Plainwire now stores requests in ${DEFAULT_REQUESTS_FOLDER}/ by default. Found existing Plainwire requests in api/. Move them, or keep using api/?`,
+    move,
+    keep,
+  );
+  try {
+    if (pick === move) {
+      migrateLegacyFolder(root, DEFAULT_REQUESTS_FOLDER);
+      void vscode.window.showInformationMessage(`Plainwire: moved api/ to ${DEFAULT_REQUESTS_FOLDER}/. Update any scripts that run "plainwire run api".`);
+    } else if (pick === keep) {
+      await cfg.update('requestsFolder', LEGACY_REQUESTS_FOLDER, vscode.ConfigurationTarget.Workspace);
+    }
+  } catch (e) {
+    void vscode.window.showErrorMessage(`Plainwire: could not move api/: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  refresh();
+}
+
 function paths(): { root: string; apiDir: string } | undefined {
   const ws = vscode.workspace.workspaceFolders?.[0];
   if (!ws) return undefined;
-  const folder = vscode.workspace.getConfiguration('plainwire').get<string>('folder', 'api') || 'api';
+  const cfg = vscode.workspace.getConfiguration('plainwire');
+  const folder = configuredFolder(cfg);
   const root = ws.uri.fsPath;
   let apiDir = path.resolve(root, folder);
   // The setting can come from a committed .vscode/settings.json: never let it
@@ -35,9 +76,9 @@ function paths(): { root: string; apiDir: string } | undefined {
   if (path.isAbsolute(folder) || !isInside(root, apiDir) || apiDir === path.resolve(root)) {
     if (!warnedFolder) {
       warnedFolder = true;
-      void vscode.window.showWarningMessage(`Plainwire: setting plainwire.folder="${folder}" points outside the workspace; using "api" instead.`);
+      void vscode.window.showWarningMessage(`Plainwire: setting plainwire.requestsFolder="${folder}" points outside the workspace; using "${DEFAULT_REQUESTS_FOLDER}" instead.`);
     }
-    apiDir = path.resolve(root, 'api');
+    apiDir = path.resolve(root, DEFAULT_REQUESTS_FOLDER);
   }
   return { root, apiDir };
 }
@@ -82,7 +123,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
   ctx.subscriptions.push({ dispose: () => watcher?.dispose() });
   ctx.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('plainwire.folder')) {
+      if (e.affectsConfiguration('plainwire.folder') || e.affectsConfiguration('plainwire.requestsFolder')) {
         watcher?.dispose();
         watcher = setupWatcher();
         tree.refresh();
@@ -94,6 +135,12 @@ export function activate(ctx: vscode.ExtensionContext): void {
       tree.refresh();
     }),
   );
+
+  void offerLegacyMigration(ctx, () => {
+    watcher?.dispose();
+    watcher = setupWatcher();
+    tree.refresh();
+  });
 
   const targetDir = (node?: Node): string | undefined => {
     if (node?.type === 'folder') return node.dir;
