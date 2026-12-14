@@ -6,3 +6,8 @@ dist/
 build-prompt.txt
 opus55-build.log
 run_build.sh
+
+# Local agent run artifacts
+*-prompt.txt
+opus55-*.log
+run_*.sh
