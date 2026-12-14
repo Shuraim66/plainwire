@@ -1,0 +1,35 @@
+{
+  "vars": { "CID": "my client", "CSECRET": "s3cr3t!&=", "AUD": "https://api.example.com" },
+  "cases": [
+    {
+      "name": "basic client auth with scope and audience",
+      "auth": { "type": "oauth2", "grant": "client_credentials", "tokenUrl": "https://auth.example.com/token", "clientId": "{{CID}}", "clientSecret": "{{CSECRET}}", "scope": "read write", "audience": "{{AUD}}", "clientAuth": "basic", "extraParams": [{ "name": "resource", "value": "r 1" }, { "name": "off", "value": "x", "enabled": false }] },
+      "token": {
+        "method": "POST", "url": "https://auth.example.com/token",
+        "headers": [["Content-Type", "application/x-www-form-urlencoded"], ["Accept", "application/json"], ["Authorization", "Basic bXkgY2xpZW50OnMzY3IzdCEmPQ=="]],
+        "body": "grant_type=client_credentials&scope=read+write&audience=https%3A%2F%2Fapi.example.com&resource=r+1",
+        "missingVars": []
+      }
+    },
+    {
+      "name": "body client auth",
+      "auth": { "type": "oauth2", "grant": "client_credentials", "tokenUrl": "https://auth.example.com/token", "clientId": "{{CID}}", "clientSecret": "{{CSECRET}}", "clientAuth": "body" },
+      "token": {
+        "method": "POST", "url": "https://auth.example.com/token",
+        "headers": [["Content-Type", "application/x-www-form-urlencoded"], ["Accept", "application/json"]],
+        "body": "grant_type=client_credentials&client_id=my+client&client_secret=s3cr3t%21%26%3D",
+        "missingVars": []
+      }
+    },
+    {
+      "name": "unresolved secret",
+      "auth": { "type": "oauth2", "grant": "client_credentials", "tokenUrl": "https://auth.example.com/token", "clientId": "{{CID}}", "clientSecret": "{{NOPE}}", "clientAuth": "basic" },
+      "token": { "missingVars": ["NOPE"] }
+    }
+  ],
+  "serialized": "{\n  \"type\": \"oauth2\",\n  \"grant\": \"client_credentials\",\n  \"tokenUrl\": \"https://auth.example.com/token\",\n  \"clientId\": \"{{CID}}\",\n  \"clientSecret\": \"{{CSECRET}}\",\n  \"scope\": \"read\",\n  \"clientAuth\": \"basic\"\n}",
+  "invalid": [
+    { "auth": { "type": "oauth2", "grant": "password", "tokenUrl": "https://a/t" }, "error": "unsupported oauth2 grant \"password\"" },
+    { "auth": { "type": "oauth2", "grant": "client_credentials", "tokenUrl": "https://a/t", "clientAuth": "jwt" }, "error": "unsupported oauth2 clientAuth \"jwt\"" }
+  ]
+}

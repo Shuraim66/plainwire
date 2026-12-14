@@ -33,11 +33,136 @@ export interface RequestBody {
 export type RequestAuth =
   | { type: 'none' }
   | { type: 'basic'; username: string; password: string }
-  | { type: 'bearer'; token: string; prefix?: string };
+  | { type: 'bearer'; token: string; prefix?: string }
+  | OAuth2Auth;
+
+/** OAuth2 client credentials. See docs/SCHEMA_PRELAUNCH.md. */
+export interface OAuth2Auth {
+  type: 'oauth2';
+  grant: 'client_credentials';
+  tokenUrl: string;
+  clientId: string;
+  clientSecret: string;
+  scope?: string;
+  audience?: string;
+  /** How client credentials are sent to the token endpoint. Default basic. */
+  clientAuth: 'basic' | 'body';
+  extraParams?: KeyValue[];
+}
+
+export type AssertionSource = 'json' | 'header' | 'body';
+export const ASSERTION_OPS: Record<AssertionSource, readonly string[]> = {
+  json: ['equals', 'notEquals', 'contains', 'exists', 'notExists', 'type'],
+  header: ['equals', 'contains', 'exists', 'notExists'],
+  body: ['contains', 'notContains'],
+};
+export const JSON_TYPES = ['string', 'number', 'boolean', 'null', 'object', 'array'] as const;
+
+export interface Assertion {
+  source: AssertionSource;
+  /** json source: restricted JSONPath, e.g. $.data[0].id */
+  path?: string;
+  /** header source: header name (case-insensitive). */
+  name?: string;
+  op: string;
+  /** Any JSON value; strings may contain {{vars}}. Absent for exists/notExists. */
+  value?: unknown;
+}
 
 export interface RequestExpect {
   /** Expected HTTP status. When omitted, the runner treats any 2xx as pass. */
   status?: number;
+  /** Maximum response time in ms. */
+  maxTimeMs?: number;
+  assertions?: Assertion[];
+}
+
+const PATH_RE = /^\$(?:\.[A-Za-z_$][A-Za-z0-9_$-]*|\[\d+\]|\["(?:[^"\\]|\\.)*"\])*$/;
+
+/** Parse a restricted JSONPath into segments, or null when invalid. */
+export function parseJsonPath(path: string): (string | number)[] | null {
+  if (!PATH_RE.test(path)) return null;
+  const segs: (string | number)[] = [];
+  const re = /\.([A-Za-z_$][A-Za-z0-9_$-]*)|\[(\d+)\]|\[("(?:[^"\\]|\\.)*")\]/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(path.slice(1)))) {
+    if (m[1] !== undefined) segs.push(m[1]);
+    else if (m[2] !== undefined) segs.push(Number(m[2]));
+    else {
+      try {
+        segs.push(JSON.parse(m[3]) as string);
+      } catch {
+        return null;
+      }
+    }
+  }
+  return segs;
+}
+
+function parseAssertion(v: unknown, i: number): Assertion {
+  const n = `assertion ${i + 1}`;
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new FormatError(`${n}: must be an object`);
+  const o = v as Record<string, unknown>;
+  const source = o.source as AssertionSource;
+  if (typeof source !== 'string' || !(source in ASSERTION_OPS)) throw new FormatError(`${n}: unknown assertion source "${String(o.source)}"`);
+  const op = o.op;
+  if (typeof op !== 'string' || !ASSERTION_OPS[source].includes(op)) {
+    throw new FormatError(`${n}: unknown assertion op "${String(op)}" for source "${source}"`);
+  }
+  const a: Assertion = { source, op };
+  if (source === 'json') {
+    if (typeof o.path !== 'string' || !o.path) throw new FormatError(`${n}: "path" is required`);
+    if (!parseJsonPath(o.path)) throw new FormatError(`${n}: invalid json path "${o.path}"`);
+    a.path = o.path;
+  } else if (source === 'header') {
+    if (typeof o.name !== 'string' || !o.name) throw new FormatError(`${n}: "name" is required`);
+    a.name = o.name;
+  }
+  if (op !== 'exists' && op !== 'notExists') {
+    if (!('value' in o) || o.value === undefined) throw new FormatError(`${n}: "value" is required for op "${op}"`);
+    if (source !== 'json' && typeof o.value !== 'string') throw new FormatError(`${n}: "value" must be a string`);
+    if (op === 'type' && !(JSON_TYPES as readonly unknown[]).includes(o.value)) throw new FormatError(`${n}: invalid type "${String(o.value)}"`);
+    a.value = o.value;
+  }
+  return a;
+}
+
+/** Parse the "expect" object. Throws FormatError. */
+export function parseExpect(v: unknown): RequestExpect | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'object' || Array.isArray(v)) throw new FormatError('"expect" must be an object');
+  const o = v as Record<string, unknown>;
+  const e: RequestExpect = {};
+  if (typeof o.status === 'number') e.status = o.status;
+  if (o.maxTimeMs !== undefined) {
+    if (typeof o.maxTimeMs !== 'number' || !Number.isInteger(o.maxTimeMs) || o.maxTimeMs <= 0) {
+      throw new FormatError('"expect.maxTimeMs" must be a positive integer');
+    }
+    e.maxTimeMs = o.maxTimeMs;
+  }
+  if (o.assertions !== undefined) {
+    if (!Array.isArray(o.assertions)) throw new FormatError('"expect.assertions" must be an array');
+    if (o.assertions.length) e.assertions = o.assertions.map(parseAssertion);
+  }
+  return e.status === undefined && e.maxTimeMs === undefined && !e.assertions ? undefined : e;
+}
+
+function serializeExpect(e: RequestExpect | undefined): Record<string, unknown> | undefined {
+  if (!e) return undefined;
+  const out: Record<string, unknown> = {};
+  if (e.status !== undefined) out.status = e.status;
+  if (e.maxTimeMs !== undefined) out.maxTimeMs = e.maxTimeMs;
+  if (e.assertions?.length) {
+    out.assertions = e.assertions.map((a) => {
+      const x: Record<string, unknown> = { source: a.source };
+      if (a.source === 'json') x.path = a.path;
+      if (a.source === 'header') x.name = a.name;
+      x.op = a.op;
+      if (a.op !== 'exists' && a.op !== 'notExists') x.value = a.value;
+      return x;
+    });
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 export interface ApiRequest {
@@ -120,6 +245,27 @@ function parseAuth(v: unknown): RequestAuth {
       if (o.prefix !== undefined) a.prefix = str(o.prefix);
       return a;
     }
+    case 'oauth2': {
+      const grant = str(o.grant, 'client_credentials');
+      if (grant !== 'client_credentials') throw new FormatError(`unsupported oauth2 grant "${grant}"`);
+      const clientAuth = str(o.clientAuth, 'basic');
+      if (clientAuth !== 'basic' && clientAuth !== 'body') throw new FormatError(`unsupported oauth2 clientAuth "${clientAuth}"`);
+      const a: OAuth2Auth = {
+        type: 'oauth2',
+        grant: 'client_credentials',
+        tokenUrl: str(o.tokenUrl),
+        clientId: str(o.clientId),
+        clientSecret: str(o.clientSecret),
+        clientAuth,
+      };
+      if (o.scope) a.scope = str(o.scope);
+      if (o.audience) a.audience = str(o.audience);
+      if (o.extraParams !== undefined) {
+        const ep = kvList(o.extraParams, 'auth.extraParams');
+        if (ep.length) a.extraParams = ep;
+      }
+      return a;
+    }
     default:
       throw new FormatError(`unknown auth type "${String(o.type)}"`);
   }
@@ -161,10 +307,8 @@ export function normalizeRequest(raw: unknown): ApiRequest {
     auth: parseAuth(o.auth),
   };
   if (typeof o.seq === 'number') req.seq = o.seq;
-  if (o.expect && typeof o.expect === 'object') {
-    const s = (o.expect as Record<string, unknown>).status;
-    if (typeof s === 'number') req.expect = { status: s };
-  }
+  const expect = parseExpect(o.expect);
+  if (expect) req.expect = expect;
   if (typeof o.docs === 'string' && o.docs) req.docs = o.docs;
   return req;
 }
@@ -181,7 +325,7 @@ export function serializeRequest(req: ApiRequest): string {
   if (req.body.form !== undefined && (req.body.type === 'form-urlencoded' || req.body.type === 'form-data')) {
     body.form = kvOut(req.body.form);
   }
-  let auth: RequestAuth;
+  let auth: Record<string, unknown>;
   switch (req.auth.type) {
     case 'basic':
       auth = { type: 'basic', username: req.auth.username, password: req.auth.password };
@@ -190,6 +334,9 @@ export function serializeRequest(req: ApiRequest): string {
       auth = req.auth.prefix !== undefined
         ? { type: 'bearer', token: req.auth.token, prefix: req.auth.prefix }
         : { type: 'bearer', token: req.auth.token };
+      break;
+    case 'oauth2':
+      auth = serializeOAuth2(req.auth);
       break;
     default:
       auth = { type: 'none' };
@@ -206,9 +353,26 @@ export function serializeRequest(req: ApiRequest): string {
   out.headers = kvOut(req.headers);
   out.body = body;
   out.auth = auth;
-  if (req.expect?.status !== undefined) out.expect = { status: req.expect.status };
+  const expect = serializeExpect(req.expect);
+  if (expect) out.expect = expect;
   if (req.docs) out.docs = req.docs;
   return JSON.stringify(out, null, 2) + '\n';
+}
+
+/** OAuth2 auth object in stable key order. */
+export function serializeOAuth2(a: OAuth2Auth): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    type: 'oauth2',
+    grant: 'client_credentials',
+    tokenUrl: a.tokenUrl,
+    clientId: a.clientId,
+    clientSecret: a.clientSecret,
+  };
+  if (a.scope) out.scope = a.scope;
+  if (a.audience) out.audience = a.audience;
+  out.clientAuth = a.clientAuth ?? 'basic';
+  if (a.extraParams?.length) out.extraParams = kvOut(a.extraParams);
+  return out;
 }
 
 /** File-name-safe slug. Keeps it readable; never empty. */

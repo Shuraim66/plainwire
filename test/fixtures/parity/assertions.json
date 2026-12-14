@@ -1,0 +1,109 @@
+{
+  "vars": { "WANT_NAME": "Ann Lee" },
+  "cases": [
+    {
+      "name": "all pass",
+      "response": { "status": 200, "timeMs": 120, "headers": [["Content-Type", "application/json; charset=utf-8"], ["X-Req", "a"]], "body": "{\"data\":[{\"id\":42,\"name\":\"Ann Lee\",\"tags\":[\"x\",{\"k\":1}]}],\"meta\":{\"next\":null},\"ok\":true}" },
+      "expect": {
+        "status": 200,
+        "maxTimeMs": 500,
+        "assertions": [
+          { "source": "json", "path": "$.data[0].id", "op": "equals", "value": 42 },
+          { "source": "json", "path": "$.data[0].name", "op": "equals", "value": "{{WANT_NAME}}" },
+          { "source": "json", "path": "$.data[0].tags", "op": "contains", "value": { "k": 1 } },
+          { "source": "json", "path": "$.data[0].name", "op": "contains", "value": "Lee" },
+          { "source": "json", "path": "$.meta.next", "op": "exists" },
+          { "source": "json", "path": "$.meta.prev", "op": "notExists" },
+          { "source": "json", "path": "$.meta.next", "op": "type", "value": "null" },
+          { "source": "json", "path": "$[\"ok\"]", "op": "type", "value": "boolean" },
+          { "source": "json", "path": "$.data", "op": "notEquals", "value": [] },
+          { "source": "header", "name": "content-type", "op": "contains", "value": "json" },
+          { "source": "header", "name": "X-REQ", "op": "equals", "value": "a" },
+          { "source": "header", "name": "x-missing", "op": "notExists" },
+          { "source": "body", "op": "contains", "value": "Ann" },
+          { "source": "body", "op": "notContains", "value": "error" }
+        ]
+      },
+      "passed": true,
+      "checks": [
+        { "label": "json $.data[0].id equals", "passed": true, "expected": "42", "received": "42" },
+        { "label": "json $.data[0].name equals", "passed": true, "expected": "\"Ann Lee\"", "received": "\"Ann Lee\"" },
+        { "label": "json $.data[0].tags contains", "passed": true, "expected": "{\"k\":1}", "received": "[\"x\",{\"k\":1}]" },
+        { "label": "json $.data[0].name contains", "passed": true, "expected": "\"Lee\"", "received": "\"Ann Lee\"" },
+        { "label": "json $.meta.next exists", "passed": true, "expected": "exists", "received": "present" },
+        { "label": "json $.meta.prev notExists", "passed": true, "expected": "absent", "received": "missing" },
+        { "label": "json $.meta.next type", "passed": true, "expected": "null", "received": "null" },
+        { "label": "json $[\"ok\"] type", "passed": true, "expected": "boolean", "received": "boolean" },
+        { "label": "json $.data notEquals", "passed": true, "expected": "[]", "received": "[{\"id\":42,\"name\":\"Ann Lee\",\"tags\":[\"x\",{\"k\":1}]}]" },
+        { "label": "header content-type contains", "passed": true, "expected": "\"json\"", "received": "\"application/json; charset=utf-8\"" },
+        { "label": "header x-req equals", "passed": true, "expected": "\"a\"", "received": "\"a\"" },
+        { "label": "header x-missing notExists", "passed": true, "expected": "absent", "received": "missing" },
+        { "label": "body contains", "passed": true, "expected": "\"Ann\"", "received": "body (89 bytes)" },
+        { "label": "body notContains", "passed": true, "expected": "\"error\"", "received": "body (89 bytes)" },
+        { "label": "time maxTimeMs", "passed": true, "expected": "<= 500 ms", "received": "120 ms" }
+      ]
+    },
+    {
+      "name": "failures, numeric equality, missing, masking",
+      "response": { "status": 200, "timeMs": 900, "headers": [["Set-Cookie", "sid=abc"], ["Set-Cookie", "t=2"]], "body": "{\"id\":41.0,\"access_token\":\"tok-SECRET-1\",\"n\":1.0}" },
+      "expect": {
+        "maxTimeMs": 800,
+        "assertions": [
+          { "source": "json", "path": "$.id", "op": "equals", "value": 42 },
+          { "source": "json", "path": "$.n", "op": "equals", "value": 1 },
+          { "source": "json", "path": "$.missing.deep", "op": "equals", "value": 1 },
+          { "source": "json", "path": "$.access_token", "op": "equals", "value": "nope" },
+          { "source": "json", "path": "$.id", "op": "contains", "value": 4 },
+          { "source": "header", "name": "set-cookie", "op": "equals", "value": "x" },
+          { "source": "json", "path": "$.id", "op": "equals", "value": "{{NOT_SET}}" }
+        ]
+      },
+      "passed": false,
+      "checks": [
+        { "label": "json $.id equals", "passed": false, "expected": "42", "received": "41" },
+        { "label": "json $.n equals", "passed": true, "expected": "1", "received": "1" },
+        { "label": "json $.missing.deep equals", "passed": false, "expected": "1", "received": "missing" },
+        { "label": "json $.access_token equals", "passed": false, "expected": "<masked>", "received": "<masked>" },
+        { "label": "json $.id contains", "passed": false, "expected": "4", "received": "41" },
+        { "label": "header set-cookie equals", "passed": false, "expected": "<masked>", "received": "<masked>" },
+        { "label": "json $.id equals", "passed": false, "expected": "\"{{NOT_SET}}\"", "received": "unresolved variable" },
+        { "label": "time maxTimeMs", "passed": false, "expected": "<= 800 ms", "received": "900 ms" }
+      ]
+    },
+    {
+      "name": "invalid json body and status mismatch",
+      "response": { "status": 404, "timeMs": 5, "headers": [], "body": "not json" },
+      "expect": { "status": 200, "assertions": [ { "source": "json", "path": "$", "op": "exists" }, { "source": "body", "op": "contains", "value": "json" } ] },
+      "passed": false,
+      "checks": [
+        { "label": "json $ exists", "passed": false, "expected": "exists", "received": "invalid JSON body" },
+        { "label": "body contains", "passed": true, "expected": "\"json\"", "received": "body (8 bytes)" }
+      ]
+    },
+    {
+      "name": "transport error",
+      "response": { "error": "connect ECONNREFUSED", "status": 0, "timeMs": 3, "headers": [], "body": "" },
+      "expect": { "assertions": [ { "source": "body", "op": "contains", "value": "x" } ] },
+      "passed": false,
+      "checks": [ { "label": "body contains", "passed": false, "expected": "\"x\"", "received": "no response" } ]
+    },
+    {
+      "name": "long value truncated",
+      "response": { "status": 200, "timeMs": 1, "headers": [], "body": "{\"s\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}" },
+      "expect": { "assertions": [ { "source": "json", "path": "$.s", "op": "equals", "value": "b" } ] },
+      "passed": false,
+      "checks": [ { "label": "json $.s equals", "passed": false, "expected": "\"b\"", "received": "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..." } ]
+    }
+  ],
+  "invalid": [
+    { "expect": { "assertions": [ { "source": "xml", "op": "exists" } ] }, "error": "assertion 1: unknown assertion source \"xml\"" },
+    { "expect": { "assertions": [ { "source": "json", "path": "$.a", "op": "matches", "value": "x" } ] }, "error": "assertion 1: unknown assertion op \"matches\" for source \"json\"" },
+    { "expect": { "assertions": [ { "source": "json", "path": "a.b", "op": "exists" } ] }, "error": "assertion 1: invalid json path \"a.b\"" },
+    { "expect": { "assertions": [ { "source": "json", "path": "$.a[*]", "op": "exists" } ] }, "error": "assertion 1: invalid json path \"$.a[*]\"" },
+    { "expect": { "assertions": [ { "source": "json", "path": "$.a", "op": "equals" } ] }, "error": "assertion 1: \"value\" is required for op \"equals\"" },
+    { "expect": { "assertions": [ { "source": "json", "path": "$.a", "op": "type", "value": "date" } ] }, "error": "assertion 1: invalid type \"date\"" },
+    { "expect": { "assertions": [ { "source": "header", "op": "exists" } ] }, "error": "assertion 1: \"name\" is required" },
+    { "expect": { "assertions": [ { "source": "body", "op": "contains", "value": 5 } ] }, "error": "assertion 1: \"value\" must be a string" },
+    { "expect": { "maxTimeMs": 0 }, "error": "\"expect.maxTimeMs\" must be a positive integer" }
+  ]
+}
