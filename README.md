@@ -187,7 +187,12 @@ Run **Plainwire: Import from cURL** with a command on the clipboard (or paste on
 - Only `http` and `https` URLs are sent. Redirects are followed manually (max 10): a redirect to another origin drops all headers except `Accept`, `Accept-Language`, `User-Agent`, `Content-Type` and `Cache-Control`, and an `https` to `http` downgrade is refused.
 - Response bodies are capped at 50 MB after decompression.
 - TLS certificate checks are always on.
-- Opening a repository never sends a request. But a request file from someone else can reference any `{{variable}}` in your `.env` - check the URL of unfamiliar requests before pressing Send or running a folder.
+- Opening a repository never sends a request.
+- **First send to a new host asks first.** A request file from someone else can reference any `{{variable}}` in your `.env` or environments. Before Send, Run Collection or running all requests, Plainwire resolves the final URL (after variable substitution) and checks its origin (scheme + host + port). If the origin is not trusted in this workspace, a modal dialog names the host, the request(s) and the environment variable *names* the request uses (never their values). Choose **Allow once**, **Always allow this host** or **Cancel** (nothing is sent). A run asks once for all new hosts before any request goes out.
+  - Trusted hosts are stored in VS Code's per-workspace storage, not in a file in the repo, so a shared repository cannot pre-trust a host. Review or remove them with **Plainwire: Manage Trusted Hosts**.
+  - `localhost`, `127.0.0.1` and `[::1]` (any port) are trusted by default: they are your own machine, local dev servers are the most common target, and prompting for them would train people to click through the dialog. They are shown as built-in in Manage Trusted Hosts.
+  - Redirects are not prompted mid-flight. A redirect to another origin already drops `Authorization`, cookies and custom headers (see above), so secrets in headers do not follow it. Values placed in the URL or body of the original request go only to the confirmed host.
+  - `plainwire.confirmNewHosts` (default `true`) turns this off. Disabling it removes the protection. It is a user-level setting, so a repository's `.vscode/settings.json` cannot disable it.
 
 ## Privacy
 
@@ -221,6 +226,7 @@ Plainwire is deliberately small: no scripting, no OAuth2 flows and no cloud sync
 | `plainwire.folder` | `api` | Workspace-relative folder holding request files. |
 | `plainwire.timeoutMs` | `30000` | Request timeout in milliseconds. |
 | `plainwire.historySize` | `20` | Responses kept in memory per editor. |
+| `plainwire.confirmNewHosts` | `true` | Ask before the first send to a host not yet trusted in this workspace. User-level only. Disabling removes the protection. |
 
 ## Development
 

@@ -10,6 +10,8 @@ import { countRequests, ImportResult } from './importers/types';
 import { appendDotenv, formatReport, writeImport } from './importers/writer';
 import { RunItem, runCollection } from './runner/runner';
 import { sendRequest } from './http/send';
+import { confirmHosts, getTrustedHosts, setTrustedHosts } from './ui/hostGate';
+import { BUILTIN_TRUSTED_HOSTNAMES } from './security/hostTrust';
 import { EnvManager } from './ui/env';
 import { RequestPanel } from './ui/editorPanel';
 import { assertSafeTarget, isInside } from './model/safefs';
@@ -379,6 +381,26 @@ export function activate(ctx: vscode.ExtensionContext): void {
     }
   });
 
+  reg('plainwire.manageTrustedHosts', async () => {
+    const hosts = getTrustedHosts(ctx);
+    type Item = vscode.QuickPickItem & { origin?: string; clearAll?: boolean };
+    const items: Item[] = [
+      ...hosts.map((h) => ({ label: h, origin: h, description: 'trusted in this workspace' })),
+      { label: 'Built-in (always trusted, any port)', kind: vscode.QuickPickItemKind.Separator },
+      ...BUILTIN_TRUSTED_HOSTNAMES.map((h) => ({ label: h, description: 'built-in, cannot be removed' })),
+    ];
+    if (hosts.length) items.push({ label: '', kind: vscode.QuickPickItemKind.Separator }, { label: '$(trash) Clear all trusted hosts', clearAll: true });
+    const picked = await vscode.window.showQuickPick(items, {
+      canPickMany: true,
+      title: hosts.length ? 'Select trusted hosts to remove' : 'No hosts trusted in this workspace yet',
+    });
+    if (!picked?.length) return;
+    const remove = picked.some((p) => p.clearAll) ? hosts : picked.flatMap((p) => (p.origin ? [p.origin] : []));
+    if (!remove.length) return;
+    await setTrustedHosts(ctx, hosts.filter((h) => !remove.includes(h)));
+    void vscode.window.showInformationMessage(`Plainwire: removed ${remove.length} trusted host(s).`);
+  });
+
   // ---------- Runner ----------
   reg('plainwire.runFolder', async (node?: Node) => {
     const p = requirePaths();
@@ -410,11 +432,17 @@ export function activate(ctx: vscode.ExtensionContext): void {
         return { file: n.file, label, loadError: (e as Error).message };
       }
     });
+    const maps = env.varMaps();
+    const sendable = items.flatMap((it) => (it.request ? [{ name: it.label, request: it.request }] : []));
+    if (!(await confirmHosts(ctx, sendable, maps))) {
+      void vscode.window.showInformationMessage('Plainwire: run cancelled, nothing was sent.');
+      return;
+    }
     const panel = new RunnerPanel(ctx, folder.name, items.length, env.active);
     let cancelled = false;
     panel.onDispose(() => (cancelled = true));
     const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
-    const summary = await runCollection(items, env.varMaps(), sendRequest, {
+    const summary = await runCollection(items, maps, sendRequest, {
       timeoutMs,
       isCancelled: () => cancelled,
       onResult: (r) => panel.add(r),

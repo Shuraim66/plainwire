@@ -30,7 +30,7 @@ I reviewed the audit, made the security fixes myself (src/http/send.ts, src/mode
 | 2 | High (prev run) | Unparseable environments.json could be overwritten on import; dotenv values not quoted; `plainwire.folder` / `.env.<env>` lookup not confined | Fixed in f76e938 |
 | 3 | Medium | Response read fully into memory, decompression bomb (203 KB gzip expands to 200 MB) | **Fixed**: streamed read, 50 MB decoded cap, truncated flag. Test with a live gzip server |
 | 4 | Medium | Redirect to another origin kept custom secret headers (X-Api-Key); https to http downgrade followed | **Fixed**: manual redirects (max 10). Cross-origin hops keep only safe headers; downgrade refused; 301/302 POST and 303 become GET. Tests with live servers |
-| 5 | Medium (design) | A hostile request file in a shared repo can reference any `{{VAR}}` from `.env` and send it to an attacker host when the user clicks Send or Run Folder | **Open**: documented in README Security notes. Recommend a "first send to a new host" confirmation before Run Folder |
+| 5 | Medium (design) | A hostile request file in a shared repo can reference any `{{VAR}}` from `.env` and send it to an attacker host when the user clicks Send or Run Folder | **Fixed**: first-send host confirmation (see Finding 5 follow-up below) |
 | 6 | Low | `__proto__` / `constructor` environment or variable names changed object semantics (no global pollution) | **Fixed** in environments.ts (skipped, `Object.hasOwn`); writer.ts uses `Object.hasOwn`. Test added |
 | 7 | Low | Non-http schemes passed to fetch (file: failed anyway) | **Fixed**: only http/https. Test added |
 | 8 | Low | Importer variables named `__proto__` silently dropped; `.env` key `__proto__` ignored | Open (data loss only, not exploitable) |
@@ -76,3 +76,16 @@ Evidence: `which xvfb-run Xvfb` finds nothing, `$DISPLAY` is empty, and the sess
 4. **GitHub repo + push approval**: create `plainwire` repo, update `repository` URL, approve the first push (nothing pushed in this run).
 5. **Paddle**: apply for a seller account for the future Pro tier. The free core and file storage stay free.
 6. Decide on finding 5 (confirmation before sending to a new host).
+
+## Finding 5 follow-up (2026-12-14): first-send host confirmation - Fixed
+
+Approved by Shuraim. Done in one session, with no swarm (a small change, and PC load was high).
+
+- **How:** before any send (editor Send, Run Collection, all requests) the final URL is built with the same variable maps used for the send, and its origin (scheme + host + port) is checked against the trusted hosts in VS Code `workspaceState` (`plainwire.trustedHosts`, never in a repo file). For untrusted origins there is one modal per action: origin(s), request names, env variable NAMES only. Buttons: Allow once / Always allow this host (these hosts) / Cancel (the VS Code modal built-in, which is also the default on Esc). A run collects all distinct untrusted origins upfront (shows 5, then "and N more") and sends nothing until confirmed.
+- Logic: `src/security/hostTrust.ts` (pure). Glue: `src/ui/hostGate.ts`. Wired in `src/ui/editorPanel.ts` and `plainwire.runFolder` in `src/extension.ts`.
+- `localhost`, `127.0.0.1`, `[::1]` trusted by default on any port (kept as specified, justified in README; `localhost.evil.com` and `127.0.0.2` are NOT trusted). I agree with this default.
+- New command `Plainwire: Manage Trusted Hosts` (multi-select remove, Clear all, built-ins listed and not removable). New setting `plainwire.confirmNewHosts` (default true). **Deviation to flag:** I set it to `scope: application` (user-level only), because otherwise a hostile repo's `.vscode/settings.json` could disable the protection.
+- Redirects: no mid-flight prompt. Cross-origin redirects already strip secret headers (finding 4). Noted in README.
+- Invalid URL after substitution: no prompt (the send rejects it, so nothing leaves the machine).
+- **Evidence:** `test/host-trust.test.ts`, 12 tests: trusted/untrusted, port and scheme mismatch, suffix-spoof hosts, localhost variants, invalid URL, substitution-resolved origin, Run Folder dedupe, var names from URL/headers/auth, and a check that the prompt text never contains the secret value (single and multi-host). `npm test`: 12 files, 163 passed, 0 failed. Typecheck and lint clean. Smoke: 16/16 commands registered. `npm run package`: plainwire-0.1.0.vsix, 48.99 KB (50,170 bytes), installed into an isolated extensions dir as `shuraim.plainwire@0.1.0`.
+- Not verified: the modal in a real VS Code GUI (needs the manual GUI pass).

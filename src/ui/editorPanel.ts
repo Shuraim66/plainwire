@@ -7,6 +7,7 @@ import { buildRequest } from '../http/build';
 import { ResponseData, sendRequest } from '../http/send';
 import { EnvManager } from './env';
 import { nonce } from './util';
+import { confirmHosts } from './hostGate';
 
 interface HistoryEntry {
   at: string;
@@ -147,14 +148,19 @@ export class RequestPanel {
   private async send(raw: unknown): Promise<void> {
     const req = this.save(raw);
     if (!req) return;
-    this.inflight?.abort();
-    const ctrl = new AbortController();
-    this.inflight = ctrl;
-    const built = buildRequest(req, this.env.varMaps());
+    const maps = this.env.varMaps();
+    const built = buildRequest(req, maps);
     if (!built.url) {
       void this.panel.webview.postMessage({ type: 'error', message: 'URL is empty.' });
       return;
     }
+    if (!(await confirmHosts(this.ctx, [{ name: req.name, request: req }], maps))) {
+      void this.panel.webview.postMessage({ type: 'error', message: 'Send cancelled: host not confirmed.' });
+      return;
+    }
+    this.inflight?.abort();
+    const ctrl = new AbortController();
+    this.inflight = ctrl;
     void this.panel.webview.postMessage({ type: 'sending', missing: built.missingVars });
     const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
     const response = await sendRequest(built, { timeoutMs, signal: ctrl.signal });

@@ -4,6 +4,8 @@
 
 First build.
 
+- Security: first send to a new host asks first (QA finding 5). Send, Run Collection and running all requests resolve the final URL, and a modal dialog asks before sending to an origin not yet trusted in this workspace (Allow once, Always allow, Cancel). Only variable names are shown, never values. Trusted hosts live in workspace storage, not in the repo. Localhost, 127.0.0.1 and [::1] are trusted by default. New command **Plainwire: Manage Trusted Hosts** and setting `plainwire.confirmNewHosts` (default on, user-level only).
+
 - Renamed from "Local API Client" to Plainwire before first release (extension ID, command IDs, settings and views now use `plainwire`).
 
 - Requests stored as plain JSON files under `api/` (format version 1), folders as collections.

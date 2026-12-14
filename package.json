@@ -139,6 +139,11 @@
         "command": "plainwire.copyAsCurl",
         "title": "Copy as cURL",
         "category": "Plainwire"
+      },
+      {
+        "command": "plainwire.manageTrustedHosts",
+        "title": "Manage Trusted Hosts",
+        "category": "Plainwire"
       }
     ],
     "menus": {
@@ -270,6 +275,12 @@
           "type": "number",
           "default": 20,
           "description": "Number of recent responses kept in memory (never written to disk)."
+        },
+        "plainwire.confirmNewHosts": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "Ask before the first send to a host (origin) not yet trusted in this workspace. Disabling removes the protection against shared request files sending your .env values to an unknown host."
         }
       }
     }
