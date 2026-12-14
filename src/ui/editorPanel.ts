@@ -245,6 +245,10 @@ export class RequestPanel {
       case 'openFile':
         await vscode.window.showTextDocument(vscode.Uri.file(this.file), { viewColumn: vscode.ViewColumn.Beside });
         break;
+      case 'copyCurl':
+        if (m.request) this.save(m.request);
+        await vscode.commands.executeCommand('plainwire.copyAsCurl', { type: 'request', file: this.file });
+        break;
       case 'copy':
         if (typeof m.text === 'string') await vscode.env.clipboard.writeText(m.text);
         break;

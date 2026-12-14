@@ -456,6 +456,7 @@
       h('span', { class: 'muted' }, 'env '), envName || 'none');
 
     const top = h('div', { class: 'urlbar' }, methodSel, h('div', { class: 'urlwrap' }, urlHl, urlInput), envBtn, sendBtn,
+      h('button', { class: 'btn2', title: 'Copy this request as a cURL command ({{VARS}} stay unresolved, so secrets never reach the clipboard)', onclick: () => vscode.postMessage({ type: 'copyCurl', request: req }) }, 'Copy as cURL'),
       h('button', { class: 'btn2', title: 'Save now (saves automatically)', onclick: saveNow }, 'Save'));
     const sub = h('div', { class: 'subline' },
       h('a', { href: '#', class: 'filelink mono', title: 'Open the request file', onclick: (e) => { e.preventDefault(); vscode.postMessage({ type: 'openFile' }); } }, file),
