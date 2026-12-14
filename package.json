@@ -183,6 +183,21 @@
           "command": "plainwire.runFolder",
           "when": "view == plainwire.requests",
           "group": "1_run"
+        },
+        {
+          "command": "plainwire.importThunder",
+          "when": "view == plainwire.requests",
+          "group": "2_import@1"
+        },
+        {
+          "command": "plainwire.importPostman",
+          "when": "view == plainwire.requests",
+          "group": "2_import@2"
+        },
+        {
+          "command": "plainwire.importCurl",
+          "when": "view == plainwire.requests",
+          "group": "2_import@3"
         }
       ],
       "view/item/context": [

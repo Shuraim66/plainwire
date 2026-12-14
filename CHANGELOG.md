@@ -5,6 +5,7 @@
 ### Launch polish 1
 
 - Requests folder now defaults to `plainwire/` (was `api/`), configurable with `plainwire.requestsFolder` (user or workspace). `plainwire.folder` still works but is deprecated. Workspaces with Plainwire requests in `api/` get a one-time offer to move them or keep `api/`. The CLI `plainwire run` default follows: `plainwire/`, or legacy `api/` when only that exists.
+- Sidebar "..." menu now always lists labeled import actions (Thunder Client, Postman, cURL), not only in the empty state.
 
 ### Prelaunch: OAuth2, assertions, real-world importer validation
 
