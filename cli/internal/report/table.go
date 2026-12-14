@@ -26,7 +26,9 @@ func writeTable(w io.Writer, s runner.Summary, verbose bool) error {
 			tm = fmt.Sprintf("%dms", r.Duration.Milliseconds())
 		}
 		res := "FAIL"
-		if r.Passed {
+		if r.Skipped {
+			res = "SKIP"
+		} else if r.Passed {
 			res = "PASS"
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", cell(r.Label), cell(r.Method), status, tm, res, cell(tableReason(r)))
@@ -51,7 +53,11 @@ func writeTable(w io.Writer, s runner.Summary, verbose bool) error {
 			}
 		}
 	}
-	_, err := fmt.Fprintf(w, "%d passed, %d failed, %d total in %dms\n", s.Passed, s.Failed, len(s.Results), s.Duration.Milliseconds())
+	skipped := ""
+	if s.Skipped > 0 {
+		skipped = fmt.Sprintf(", %d skipped", s.Skipped)
+	}
+	_, err := fmt.Fprintf(w, "%d passed, %d failed%s, %d total in %dms\n", s.Passed, s.Failed, skipped, len(s.Results), s.Duration.Milliseconds())
 	return err
 }
 

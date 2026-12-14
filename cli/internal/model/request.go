@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -66,6 +67,9 @@ type OAuth2 struct {
 
 // Request is a normalized request file.
 type Request struct {
+	// Protocol is "" for HTTP, "websocket" or "sse" (additive "protocol" field).
+	// The CLI does not run websocket/sse requests yet: the runner reports them SKIPPED.
+	Protocol  string
 	Name      string
 	Method    string
 	URL       string
@@ -409,10 +413,77 @@ func NormalizeRequest(raw any) (*Request, error) {
 	if r.Settings, err = parseSettings(o["settings"]); err != nil {
 		return nil, err
 	}
+	if err = parseProtocol(o, r); err != nil {
+		return nil, err
+	}
 	e, err := ParseExpect(o["expect"])
 	if err != nil {
 		return nil, err
 	}
 	r.applyExpect(e)
 	return r, nil
+}
+
+var subprotocolRe = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+
+// parseProtocol mirrors parseProtocol in src/model/schema.ts.
+func parseProtocol(o map[string]any, r *Request) error {
+	p := "http"
+	if v, present := o["protocol"]; present && v != nil {
+		s, ok := v.(string)
+		if !ok || (s != "http" && s != "websocket" && s != "sse") {
+			return ferr("unknown protocol %q (expected http, websocket or sse)", jsString(v, ""))
+		}
+		p = s
+	}
+	_, hasWS := o["websocket"]
+	switch p {
+	case "http":
+		if hasWS {
+			return ferr("\"websocket\" is only allowed with \"protocol\": \"websocket\"")
+		}
+		return nil
+	case "sse":
+		if r.Method != "GET" {
+			return ferr("sse requests must use method GET")
+		}
+		if r.Body.Type != "none" {
+			return ferr("sse requests cannot have a body")
+		}
+		if hasWS {
+			return ferr("\"websocket\" is only allowed with \"protocol\": \"websocket\"")
+		}
+	case "websocket":
+		r.Method = "GET"
+		if t := r.Body.Type; t != "none" && t != "text" && t != "json" {
+			return ferr("websocket message draft must be body type none, text or json (got %q)", t)
+		}
+		if w, ok := o["websocket"]; ok && w != nil {
+			wm, ok := w.(map[string]any)
+			if !ok {
+				return ferr("\"websocket\" must be an object")
+			}
+			if sp, present := wm["subprotocols"]; present {
+				arr, ok := sp.([]any)
+				bad := !ok
+				seen := map[string]bool{}
+				for _, x := range arr {
+					s, ok := x.(string)
+					if !ok || !subprotocolRe.MatchString(s) {
+						bad = true
+						break
+					}
+					if seen[s] {
+						return ferr("\"websocket.subprotocols\" has duplicates")
+					}
+					seen[s] = true
+				}
+				if bad {
+					return ferr("\"websocket.subprotocols\" must be an array of protocol names (letters, digits and !#$%%&'*+.^_`|~-)")
+				}
+			}
+		}
+	}
+	r.Protocol = p
+	return nil
 }

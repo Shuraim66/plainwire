@@ -1,0 +1,18 @@
+{
+  "valid": [
+    { "file": { "kind": "request", "version": 1, "name": "h" }, "protocol": "http" },
+    { "file": { "kind": "request", "version": 1, "protocol": "http", "name": "h" }, "protocol": "http" },
+    { "file": { "kind": "request", "version": 1, "protocol": "websocket", "name": "w", "method": "POST", "url": "wss://x/s", "websocket": { "subprotocols": ["chat.v1", "graphql-transport-ws"] }, "body": { "type": "text", "content": "hi" } }, "protocol": "websocket" },
+    { "file": { "kind": "request", "version": 1, "protocol": "sse", "name": "s", "url": "http://x/e" }, "protocol": "sse" }
+  ],
+  "invalid": [
+    { "file": { "kind": "request", "protocol": "grpc" }, "error": "unknown protocol" },
+    { "file": { "kind": "request", "protocol": 5 }, "error": "unknown protocol" },
+    { "file": { "kind": "request", "protocol": "sse", "method": "POST" }, "error": "sse requests must use method GET" },
+    { "file": { "kind": "request", "protocol": "sse", "body": { "type": "text", "content": "x" } }, "error": "sse requests cannot have a body" },
+    { "file": { "kind": "request", "protocol": "websocket", "body": { "type": "xml", "content": "<a/>" } }, "error": "websocket message draft must be body type none, text or json" },
+    { "file": { "kind": "request", "protocol": "websocket", "websocket": { "subprotocols": "chat" } }, "error": "\"websocket.subprotocols\" must be an array" },
+    { "file": { "kind": "request", "protocol": "websocket", "websocket": { "subprotocols": ["x", "x"] } }, "error": "\"websocket.subprotocols\" has duplicates" },
+    { "file": { "kind": "request", "websocket": { "subprotocols": ["x"] } }, "error": "\"websocket\" is only allowed with \"protocol\": \"websocket\"" }
+  ]
+}

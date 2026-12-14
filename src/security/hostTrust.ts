@@ -24,7 +24,8 @@ export function extractOrigin(url: string): OriginResult {
   } catch {
     return { ok: false, reason: 'invalid URL' };
   }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') return { ok: false, reason: `unsupported scheme ${u.protocol}` };
+  // ws/wss (WebSocket requests) are gated as their own origins: trusting https://h does not trust wss://h.
+  if (!['http:', 'https:', 'ws:', 'wss:'].includes(u.protocol)) return { ok: false, reason: `unsupported scheme ${u.protocol}` };
   if (!u.hostname) return { ok: false, reason: 'missing host' };
   return { ok: true, origin: u.origin, hostname: u.hostname.toLowerCase() };
 }

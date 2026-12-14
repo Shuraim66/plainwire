@@ -3,7 +3,7 @@ import { escapeHtml } from './util';
 
 /** Pure HTML builders for the collection runner panel (no vscode import, unit-testable). */
 
-const KNOWN = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
+const KNOWN = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'WS', 'SSE']);
 
 export function methodBadge(method: string): string {
   const m = (method || '').toUpperCase();
@@ -25,6 +25,11 @@ export function failureDetail(r: RunResult): string {
 }
 
 export function resultRow(r: RunResult, index: number): string {
+  if (r.skipped) {
+    return `<tr class="skip"><td class="mk"><span class="muted" title="skipped">&#8211;</span></td><td class="muted num">${index + 1}</td>` +
+      `<td class="req">${methodBadge(r.method)} ${escapeHtml(r.label)}</td><td class="mono muted">-</td><td class="num">-</td>` +
+      `<td class="note"><span class="muted">${escapeHtml(r.message ?? 'skipped')}</span></td></tr>`;
+  }
   const mark = r.passed ? '<span class="ok" title="passed">&#10003;</span>' : '<span class="err" title="failed">&#10007;</span>';
   const statusCls = !r.status ? 'muted' : r.status < 400 && r.passed ? 'ok' : 'err';
   const checks = r.assertions?.length ? `${r.assertions.filter((c) => c.passed).length}/${r.assertions.length} checks passed` : '';
@@ -47,7 +52,8 @@ export interface RunnerViewState {
 
 export function summaryHtml(s: RunnerViewState): string {
   const passed = s.summary?.passed ?? s.results.filter((r) => r.passed).length;
-  const failed = s.summary?.failed ?? s.results.length - passed;
+  const skipped = s.summary?.skipped ?? s.results.filter((r) => r.skipped).length;
+  const failed = s.summary?.failed ?? s.results.length - passed - skipped;
   const done = s.results.length;
   let state: string;
   if (!s.summary) state = `<b class="muted">Running ${done} / ${s.total}</b>`;
@@ -55,14 +61,14 @@ export function summaryHtml(s: RunnerViewState): string {
   else state = failed ? `<b class="err">${failed} failed</b>` : '<b class="ok">All passed</b>';
   const time = s.summary ? `${s.summary.totalMs} ms` : '-';
   return `<div class="sum"><div>Result${state}</div><div>Passed<b class="ok">${passed}</b></div>` +
-    `<div>Failed<b class="${failed ? 'err' : ''}">${failed}</b></div><div>Total<b>${done} / ${s.total}</b></div>` +
+    `<div>Failed<b class="${failed ? 'err' : ''}">${failed}</b></div>` + (skipped ? `<div>Skipped<b class="muted">${skipped}</b></div>` : '') + `<div>Total<b>${done} / ${s.total}</b></div>` +
     `<div>Total time<b>${time}</b></div></div>`;
 }
 
 export function progressHtml(s: RunnerViewState): string {
   const max = Math.max(1, s.total);
   const value = Math.min(s.results.length, max);
-  const failed = s.results.some((r) => !r.passed);
+  const failed = s.results.some((r) => !r.passed && !r.skipped);
   const cls = failed ? 'has-fail' : s.summary?.cancelled ? 'cancelled' : 'all-ok';
   return `<progress class="prog ${cls}" value="${value}" max="${max}" aria-label="Run progress">${value} / ${max}</progress>`;
 }

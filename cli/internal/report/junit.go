@@ -25,7 +25,12 @@ type junitCase struct {
 	Name      string        `xml:"name,attr"`
 	Time      string        `xml:"time,attr"`
 	Failure   *junitFailure `xml:"failure,omitempty"`
+	Skipped   *junitSkipped `xml:"skipped,omitempty"`
 	SystemErr string        `xml:"system-err,omitempty"`
+}
+
+type junitSkipped struct {
+	Message string `xml:"message,attr"`
 }
 
 type junitSuite struct {
@@ -33,6 +38,7 @@ type junitSuite struct {
 	Tests    int         `xml:"tests,attr"`
 	Failures int         `xml:"failures,attr"`
 	Errors   int         `xml:"errors,attr"`
+	Skipped  int         `xml:"skipped,attr,omitempty"`
 	Time     string      `xml:"time,attr"`
 	Cases    []junitCase `xml:"testcase"`
 }
@@ -49,14 +55,16 @@ type junitSuites struct {
 
 func writeJUnit(w io.Writer, s runner.Summary, m Meta) error {
 	_ = m // Meta has no standard JUnit slot; kept for API symmetry.
-	suite := junitSuite{Name: "plainwire", Tests: len(s.Results), Failures: s.Failed, Time: secs(s.Duration)}
+	suite := junitSuite{Name: "plainwire", Tests: len(s.Results), Failures: s.Failed, Skipped: s.Skipped, Time: secs(s.Duration)}
 	for _, r := range s.Results {
 		cls := r.Folder
 		if cls == "" {
 			cls = "api"
 		}
 		c := junitCase{ClassName: xmlSafe(cls), Name: xmlSafe(r.Label), Time: secs(r.Duration), SystemErr: xmlSafe(r.Warning)}
-		if !r.Passed {
+		if r.Skipped {
+			c.Skipped = &junitSkipped{Message: xmlSafe(r.Reason)}
+		} else if !r.Passed {
 			msg, typ := r.Reason, "error"
 			if msg == "" {
 				msg = "failed"

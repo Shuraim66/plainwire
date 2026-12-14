@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { HTTP_METHODS, HttpMethod, newRequest } from './model/schema';
+import { HTTP_METHODS, HttpMethod, isStreaming, newRequest, newStreamRequest } from './model/schema';
 import { createFolder, createRequestFile, flattenRequests, FolderNode, readRequest, renameFolder, renameRequestFile, RequestNode } from './model/store';
 import { importPath } from './importers';
 import { thunderCandidateDirs } from './importers/thunder';
@@ -165,18 +165,22 @@ export function activate(ctx: vscode.ExtensionContext): void {
     if (!requirePaths()) return;
     const dir = targetDir(node)!;
     const input = await vscode.window.showInputBox({
-      prompt: 'Request name (optionally prefix a method, e.g. "POST Create user")',
+      prompt: 'Request name (optionally prefix a method, e.g. "POST Create user", or WS / SSE for a WebSocket or Server-Sent Events request)',
       placeHolder: 'Get users',
     });
     if (!input) return;
     let name = input.trim();
     let method: HttpMethod = 'GET';
     const m = /^([A-Za-z]+)\s+(.+)$/.exec(name);
+    let proto: 'websocket' | 'sse' | undefined;
     if (m && (HTTP_METHODS as readonly string[]).includes(m[1].toUpperCase())) {
       method = m[1].toUpperCase() as HttpMethod;
       name = m[2];
+    } else if (m && /^(ws|websocket|sse)$/i.test(m[1])) {
+      proto = /^sse$/i.test(m[1]) ? 'sse' : 'websocket';
+      name = m[2];
     }
-    const file = createRequestFile(dir, name, newRequest(name, method, ''));
+    const file = createRequestFile(dir, name, proto ? newStreamRequest(name, proto, '') : newRequest(name, method, ''));
     tree.refresh();
     RequestPanel.open(ctx, env, file);
   });
@@ -520,7 +524,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
       }
     });
     const maps = env.varMaps();
-    const sendable = items.flatMap((it) => (it.request ? [{ name: it.label, request: it.request }] : []));
+    const sendable = items.flatMap((it) => (it.request && !isStreaming(it.request) ? [{ name: it.label, request: it.request }] : []));
     if (!(await confirmHosts(ctx, sendable, maps))) {
       void vscode.window.showInformationMessage('Plainwire: run cancelled, nothing was sent.');
       return;

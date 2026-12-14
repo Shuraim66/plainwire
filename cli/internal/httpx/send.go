@@ -61,7 +61,7 @@ type Options struct {
 	InsecureSkipVerify bool
 	// MaxRedirects overrides MaxRedirects when non-nil.
 	MaxRedirects *int
-	UserAgent string
+	UserAgent    string
 	// NoRedirects returns a 3xx response as-is instead of following it
 	// (used for the OAuth2 token endpoint).
 	NoRedirects bool

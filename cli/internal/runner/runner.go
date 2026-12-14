@@ -29,16 +29,18 @@ type Header struct {
 
 // Result of one request.
 type Result struct {
-	Label    string        `json:"label"`
-	Name     string        `json:"name"`
-	Folder   string        `json:"folder"`
-	File     string        `json:"file"`
-	Method   string        `json:"method"`
-	URL      string        `json:"url"`
-	Status   int           `json:"status"`
-	Expected string        `json:"expected"`
-	Passed   bool          `json:"passed"`
-	Sent     bool          `json:"sent"`
+	Label    string `json:"label"`
+	Name     string `json:"name"`
+	Folder   string `json:"folder"`
+	File     string `json:"file"`
+	Method   string `json:"method"`
+	URL      string `json:"url"`
+	Status   int    `json:"status"`
+	Expected string `json:"expected"`
+	Passed   bool   `json:"passed"`
+	Sent     bool   `json:"sent"`
+	// Skipped is true for websocket/sse requests (not run by the CLI yet). Neither passed nor failed.
+	Skipped  bool          `json:"skipped,omitempty"`
 	Duration time.Duration `json:"-"`
 	Reason   string        `json:"reason,omitempty"`
 	// Warning is set whatever the outcome when TLS verification was off.
@@ -60,6 +62,7 @@ type Summary struct {
 	Results  []Result
 	Passed   int
 	Failed   int
+	Skipped  int
 	Duration time.Duration
 }
 
@@ -123,7 +126,9 @@ func Run(ctx context.Context, items []discover.Item, o Options) Summary {
 			c.Label, c.Expected, c.Received = red(c.Label), red(c.Expected), red(c.Received)
 		}
 		s.Results = append(s.Results, r)
-		if r.Passed {
+		if r.Skipped {
+			s.Skipped++
+		} else if r.Passed {
 			s.Passed++
 		} else {
 			s.Failed++
@@ -143,6 +148,15 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 		if r.Reason == "" {
 			r.Reason = "could not load request"
 		}
+		return r
+	}
+	if p := it.Request.Protocol; p == "websocket" || p == "sse" {
+		kind, m := "WebSocket", "WS"
+		if p == "sse" {
+			kind, m = "SSE", "SSE"
+		}
+		r.Method, r.URL, r.Skipped = m, it.Request.URL, true
+		r.Reason = "SKIPPED: " + kind + " requests are not run by the CLI yet (post-launch); open the request in the VS Code extension to connect"
 		return r
 	}
 	b := build.BuildWithFiles(it.Request, o.Maps, o.ReadFile)

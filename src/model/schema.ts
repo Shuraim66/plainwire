@@ -234,9 +234,31 @@ function serializeSettings(s: RequestSettings | undefined): Record<string, unkno
   return Object.keys(out).length ? out : undefined;
 }
 
+/**
+ * Connection protocol (additive, optional; omitted = "http").
+ * - websocket: ws:// or wss:// URL; method is ignored (always GET upgrade);
+ *   body (none/text/json) is the message draft; websocket.subprotocols.
+ * - sse: GET text/event-stream; body is always none.
+ * The CLI runner skips both with a clear SKIPPED reason (post-launch).
+ */
+export type Protocol = 'http' | 'websocket' | 'sse';
+export const PROTOCOLS: readonly Protocol[] = ['http', 'websocket', 'sse'];
+const WS_BODY_TYPES: BodyType[] = ['none', 'text', 'json'];
+
+export interface WebSocketOptions {
+  /** Sec-WebSocket-Protocol values offered, in order. */
+  subprotocols?: string[];
+}
+
+/** Subprotocol tokens (RFC 6455: an HTTP token). */
+const TOKEN_RE = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+
 export interface ApiRequest {
   kind: 'request';
   version: number;
+  /** Omitted (undefined) means http. */
+  protocol?: Protocol;
+  websocket?: WebSocketOptions;
   name: string;
   method: HttpMethod;
   url: string;
@@ -393,12 +415,52 @@ export function normalizeRequest(raw: unknown): ApiRequest {
     auth: parseAuth(o.auth),
   };
   if (typeof o.seq === 'number') req.seq = o.seq;
+  parseProtocol(o, req);
   const expect = parseExpect(o.expect);
   if (expect) req.expect = expect;
   const settings = parseSettings(o.settings);
   if (settings) req.settings = settings;
   if (typeof o.docs === 'string' && o.docs) req.docs = o.docs;
   return req;
+}
+
+function parseProtocol(o: Record<string, unknown>, req: ApiRequest): void {
+  const p = o.protocol === undefined || o.protocol === null ? 'http' : o.protocol;
+  if (typeof p !== 'string' || !(PROTOCOLS as readonly string[]).includes(p)) throw new FormatError(`unknown protocol "${String(o.protocol)}" (expected http, websocket or sse)`);
+  if (p === 'http') {
+    if (o.websocket !== undefined) throw new FormatError('"websocket" is only allowed with "protocol": "websocket"');
+    return;
+  }
+  req.protocol = p as Protocol;
+  if (p === 'sse') {
+    if (req.method !== 'GET') throw new FormatError('sse requests must use method GET');
+    if (req.body.type !== 'none') throw new FormatError('sse requests cannot have a body');
+    if (o.websocket !== undefined) throw new FormatError('"websocket" is only allowed with "protocol": "websocket"');
+    return;
+  }
+  // websocket
+  req.method = 'GET';
+  if (!WS_BODY_TYPES.includes(req.body.type)) throw new FormatError(`websocket message draft must be body type none, text or json (got "${req.body.type}")`);
+  if (o.websocket !== undefined && o.websocket !== null) {
+    if (typeof o.websocket !== 'object' || Array.isArray(o.websocket)) throw new FormatError('"websocket" must be an object');
+    const w = o.websocket as Record<string, unknown>;
+    if (w.subprotocols !== undefined) {
+      if (!Array.isArray(w.subprotocols) || w.subprotocols.some((x) => typeof x !== 'string' || !TOKEN_RE.test(x))) {
+        throw new FormatError('"websocket.subprotocols" must be an array of protocol names (letters, digits and !#$%&\'*+.^_`|~-)');
+      }
+      if (new Set(w.subprotocols).size !== w.subprotocols.length) throw new FormatError('"websocket.subprotocols" has duplicates');
+      if (w.subprotocols.length) req.websocket = { subprotocols: [...(w.subprotocols as string[])] };
+    }
+  }
+}
+
+/** True for websocket / sse requests (not sent by the HTTP pipeline or the CLI runner). */
+export function isStreaming(req: Pick<ApiRequest, 'protocol'>): boolean {
+  return req.protocol === 'websocket' || req.protocol === 'sse';
+}
+
+export function newStreamRequest(name: string, protocol: 'websocket' | 'sse', url = ''): ApiRequest {
+  return { ...newRequest(name, 'GET', url), protocol };
 }
 
 function kvOut(list: FormField[]): FormField[] {
@@ -416,6 +478,7 @@ function kvOut(list: FormField[]): FormField[] {
 
 /** Serialize with a stable key order for clean diffs. */
 export function serializeRequest(req: ApiRequest): string {
+  if (req.protocol === 'sse' && req.body.type !== 'none') req = { ...req, body: { type: 'none' } };
   const body: RequestBody = { type: req.body.type };
   if (req.body.content !== undefined && req.body.type !== 'none') body.content = req.body.content;
   if (req.body.variables !== undefined && req.body.type === 'graphql') body.variables = req.body.variables;
@@ -442,10 +505,12 @@ export function serializeRequest(req: ApiRequest): string {
   const out: Record<string, unknown> = {
     kind: 'request',
     version: FORMAT_VERSION,
-    name: req.name,
-    method: req.method,
-    url: req.url,
   };
+  if (req.protocol && req.protocol !== 'http') out.protocol = req.protocol;
+  out.name = req.name;
+  out.method = req.protocol === 'websocket' || req.protocol === 'sse' ? 'GET' : req.method;
+  out.url = req.url;
+  if (req.protocol === 'websocket' && req.websocket?.subprotocols?.length) out.websocket = { subprotocols: [...req.websocket.subprotocols] };
   if (req.seq !== undefined) out.seq = req.seq;
   out.params = kvOut(req.params);
   out.headers = kvOut(req.headers);

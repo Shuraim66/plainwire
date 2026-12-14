@@ -12,7 +12,8 @@ const contexts = await Promise.all([
     platform: 'node',
     target: 'node18',
     outfile: 'dist/extension.js',
-    external: ['vscode'],
+    // ws optionally requires these native add-ons inside try/catch; never bundled.
+    external: ['vscode', 'bufferutil', 'utf-8-validate'],
   }),
   // Webview body editor (CodeMirror 6), fully bundled: no CDN, no runtime fetch.
   esbuild.context({

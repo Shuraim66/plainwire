@@ -69,3 +69,15 @@ describe('parity: oauth2-token.json', () => {
     expect(() => normalizeRequest({ kind: 'request', name: 'o', method: 'GET', url: 'x', auth: c.auth })).toThrow(msg);
   });
 });
+
+describe('parity: protocol.json', () => {
+  const p = load('protocol.json') as { valid: { file: unknown; protocol: string }[]; invalid: { file: unknown; error: string }[] };
+  it.each(p.valid.map((c, i) => [i, c] as const))('valid case %i', (_i, c) => {
+    const r = normalizeRequest(c.file);
+    expect(r.protocol ?? 'http').toBe(c.protocol);
+    if (c.protocol !== 'http') expect(r.method).toBe('GET');
+  });
+  it.each(p.invalid.map((c, i) => [i, c] as const))('invalid case %i', (_i, c) => {
+    expect(() => normalizeRequest(c.file)).toThrow(c.error);
+  });
+});

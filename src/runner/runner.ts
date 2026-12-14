@@ -5,7 +5,7 @@
  * order = folder display order, pass = (expect.status or any 2xx) AND every
  * expect assertion AND maxTimeMs; see docs/SCHEMA_PRELAUNCH.md).
  */
-import { ApiRequest } from '../model/schema';
+import { ApiRequest, isStreaming } from '../model/schema';
 import { VarMap } from '../model/variables';
 import { ResponseData, Sender } from '../http/send';
 import { executeRequest } from '../auth/execute';
@@ -35,6 +35,8 @@ export interface RunResult {
   message?: string;
   /** Loud warning shown on the row whatever the outcome (TLS verification off). */
   warning?: string;
+  /** WebSocket / SSE request: not run by the collection runner (counted neither as passed nor failed). */
+  skipped?: boolean;
   /** Declarative assertion + maxTimeMs checks (omitted when the request has none). */
   assertions?: AssertionCheck[];
 }
@@ -43,6 +45,8 @@ export interface RunSummary {
   results: RunResult[];
   passed: number;
   failed: number;
+  /** WebSocket / SSE requests skipped. */
+  skipped?: number;
   totalMs: number;
   cancelled: boolean;
 }
@@ -86,6 +90,9 @@ export async function runCollection(
     let r: RunResult;
     if (!it.request) {
       r = { label: it.label, file: it.file, method: '?', url: '', status: 0, expected: '-', passed: false, timeMs: 0, message: it.loadError ?? 'Could not load request' };
+    } else if (isStreaming(it.request)) {
+      const kind = it.request.protocol === 'websocket' ? 'WebSocket' : 'SSE';
+      r = { label: it.label, file: it.file, method: it.request.protocol === 'websocket' ? 'WS' : 'SSE', url: redactor.redact(it.request.url), status: 0, expected: '-', passed: false, skipped: true, timeMs: 0, message: `SKIPPED: ${kind} requests are not run by the collection runner yet (open the request to connect).` };
     } else {
       const x = await executeRequest(it.request, maps, send, { timeoutMs: opts.timeoutMs, cache: tokenCache, redactor, cookieJar: opts.cookieJar, onCookiesChanged: opts.onCookiesChanged, readFile: opts.readFile });
       const res = x.response;
@@ -113,5 +120,6 @@ export async function runCollection(
     opts.onResult?.(r, i);
   }
   const passed = results.filter((r) => r.passed).length;
-  return { results, passed, failed: results.length - passed, totalMs: Date.now() - started, cancelled };
+  const skipped = results.filter((r) => r.skipped).length;
+  return { results, passed, failed: results.length - passed - skipped, skipped, totalMs: Date.now() - started, cancelled };
 }
