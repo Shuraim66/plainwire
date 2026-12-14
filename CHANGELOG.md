@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Launch polish 2
+
+- Body editor: the Body tab is now a code editor (CodeMirror 6, bundled, works offline) with syntax highlighting and line numbers for JSON and XML, `{{variable}}` highlighting, inline JSON validation with line and column (unquoted variables allowed), XML tag-balance check, Format JSON / Format XML, and the Content-Type that will be sent shown for each body type. GraphQL query and variables use the same editor. Untouched bodies are saved byte-identical (CRLF kept).
+- Cookie jar: `Set-Cookie` is captured per environment and matching cookies are sent on later requests and runs (domain, path, Secure, expiry, `__Secure-`/`__Host-` rules). A manual `Cookie` header wins per name. Cookies are looked up per redirect hop, so they never follow a cross-domain redirect. Stored in VS Code SecretStorage, never in workspace files. New **Cookies** button and **Plainwire: Manage Cookies** (masked values, explicit reveal, edit, delete, clear all). `Set-Cookie` values are masked in the response view and history. Setting `plainwire.cookies.enabled`.
+- CLI: `--cookies` keeps an in-memory cookie jar for the run (opt-in), same precedence and redirect rules.
+- Repository URL and Go module path now use the real owner (`github.com/Shuraim66/plainwire`), so `go install` and Marketplace relative links resolve once the repo is public.
+
 ### Launch polish 1
 
 - Requests folder now defaults to `plainwire/` (was `api/`), configurable with `plainwire.requestsFolder` (user or workspace). `plainwire.folder` still works but is deprecated. Workspaces with Plainwire requests in `api/` get a one-time offer to move them or keep `api/`. The CLI `plainwire run` default follows: `plainwire/`, or legacy `api/` when only that exists.

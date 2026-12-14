@@ -188,6 +188,22 @@ Unresolved variables are left as-is and shown as a warning above the editor.
 
 **Secrets belong in `.env` files, never in the requests folder.** Add `.env*` to your `.gitignore`.
 
+### Body editor
+
+The Body tab is a real code editor (CodeMirror 6, bundled in the extension, no CDN or network fetch): syntax highlighting and line numbers for JSON and XML, `{{variables}}` highlighted, and the Content-Type that will be sent shown above it (from the body type, or from your own `Content-Type` header, which always wins). Invalid JSON is flagged inline with line and column before you send (unquoted `{{variables}}` are allowed; they are substituted first), and XML is checked for unbalanced tags. **Format JSON** / **Format XML** pretty-print the body. GraphQL variables are highlighted and validated as JSON. Invalid JSON is flagged but not blocked: some APIs are tested with deliberately broken bodies.
+
+### Cookies
+
+Plainwire keeps a cookie jar per environment, like a browser:
+
+- `Set-Cookie` from every response (including redirect responses) is stored, and matching cookies are sent on later requests and in Run Collection. Domain, path, `Secure` (https only), `Max-Age` / `Expires` (expired cookies are dropped) and the `__Secure-` / `__Host-` prefixes are honoured. There is no public-suffix list: a `Domain` attribute must contain a dot and match the host.
+- **Precedence:** a `Cookie` header you set in the Headers tab wins per cookie name. Jar cookies with other names are appended after it, and jar cookies with the same name are not sent.
+- **Redirects:** cookies are looked up for each hop's own URL, so a redirect to another host never receives the first host's cookies (manual `Cookie` headers are dropped on cross-origin redirects, like `Authorization`).
+- **Storage:** cookies are secrets. They are stored in VS Code **SecretStorage** (the OS keychain or VS Code's encrypted store), per workspace and environment, never in request, environment or any other workspace file, so they cannot be committed. Session cookies (no expiry) are kept until you clear them.
+- **View / edit / clear:** the **Cookies** button in the request editor or **Plainwire: Manage Cookies** lists the active environment's cookies with values masked. Reveal one explicitly, edit its value, delete it, or clear all. `HttpOnly` cookies are sent and are masked like the rest.
+- `Set-Cookie` values are masked (`sid=•••; Path=/`) in the response Headers view and history; cookie values never appear in logs or error messages.
+- Turn the jar off with `plainwire.cookies.enabled`.
+
 ## Importing existing collections
 
 Plainwire imports Thunder Client and Postman collections and environments.
@@ -289,6 +305,7 @@ plainwire version
 - A request **passes** when its status equals its expected status (the editor's **Settings** tab), or is any 2xx when none is set. Network and safety errors always fail.
 - **Exit codes**: `0` all passed, `1` any request failed, `2` usage or configuration error (bad flag, unreadable environments, no request files).
 - **Reporters**: `table` for humans, `json` and `junit` for tools. Use `--output` to write them to a file.
+- **`--cookies`** keeps cookies from `Set-Cookie` for the rest of the run (in memory only, nothing written to disk), so a login request can feed later requests. Off by default so CI runs stay stateless. Same precedence as the extension: a manual `Cookie` header wins per name, and cookies are looked up per redirect hop so they never follow a cross-domain redirect. Matching uses Go's standard `net/http/cookiejar` (domain, path, Secure, expiry); unlike the extension it does not enforce `__Secure-` / `__Host-` prefixes.
 - **`--verbose`** masks `Authorization`, cookies and secret-looking headers and query params entirely. Values from `.env` files and `--var-from-env` are never echoed in any output, nor are values of secret-looking names (token, key, password, auth, secret...) from `--var` or `environments.json`. Other `--var` / `environments.json` values such as `baseUrl` stay visible so reports show which host was called; keep secrets in `.env` or pass them with a secret-looking name.
 
 ### Host pinning and HTTP safety
@@ -343,6 +360,7 @@ jobs:
 - No account, no sign-in, no license server.
 - No telemetry or analytics of any kind.
 - No network traffic except the requests you send.
+- Cookies from responses are stored in VS Code SecretStorage on your machine only (see Cookies), never in workspace files. Turn off with `plainwire.cookies.enabled`.
 - Response history is kept **in memory only** (last 20 per editor, configurable) and is gone when you close the editor.
 - Secrets go to `.env` / `.env.<environment>` files, never into the requests folder; the importers move secrets they find there automatically.
 - Works offline. Your data is the files in your repo.
@@ -370,6 +388,7 @@ Plainwire is deliberately small: no scripting, OAuth2 client credentials only (n
 | `plainwire.folder` | `api` | Workspace-relative folder holding request files. |
 | `plainwire.timeoutMs` | `30000` | Request timeout in milliseconds. |
 | `plainwire.historySize` | `20` | Responses kept in memory per editor. |
+| `plainwire.cookies.enabled` | `true` | Store cookies from responses per environment (SecretStorage) and send matching cookies. |
 | `plainwire.confirmNewHosts` | `true` | Ask before the first send to a host not yet trusted in this workspace. User-level only. Disabling removes the protection. |
 
 ## Development
