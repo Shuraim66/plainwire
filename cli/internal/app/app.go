@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http/cookiejar"
 	"os"
 	"path/filepath"
 	"strings"
@@ -85,11 +86,11 @@ func (m *multi) String() string     { return strings.Join(*m, ",") }
 func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 
 type config struct {
-	path, root, envName, envFile string
-	vars, osVars, allowHosts     multi
-	allowUnresolved, verbose     bool
-	reporter, output             string
-	timeout                      time.Duration
+	path, root, envName, envFile      string
+	vars, osVars, allowHosts          multi
+	allowUnresolved, verbose, cookies bool
+	reporter, output                  string
+	timeout                           time.Duration
 }
 
 func runCmd(args []string, env Env) int {
@@ -106,6 +107,7 @@ func runCmd(args []string, env Env) int {
 	fs.StringVar(&c.reporter, "reporter", "table", "output `format`: table, json or junit")
 	fs.StringVar(&c.output, "output", "", "write the json/junit report to `file` (default: stdout)")
 	fs.DurationVar(&c.timeout, "timeout", 30*time.Second, "per-request `timeout`")
+	fs.BoolVar(&c.cookies, "cookies", false, "keep cookies from Set-Cookie for the rest of the run, in memory only (never written to disk)")
 	fs.BoolVar(&c.verbose, "verbose", false, "show masked request/response summaries")
 	fs.Usage = func() {
 		w := fs.Output()
@@ -193,6 +195,10 @@ Flags:
 	opts := runner.Options{
 		Maps: maps, Redactor: red, Timeout: c.timeout, AllowUnresolved: c.allowUnresolved,
 		Hosts: hosts, UserAgent: "plainwire-cli/" + Version,
+	}
+	if c.cookies {
+		jar, _ := cookiejar.New(nil) // error is always nil with nil options
+		opts.Jar = jar
 	}
 	s := env.Run(context.Background(), items, opts)
 

@@ -58,6 +58,11 @@ type Options struct {
 	NoRedirects bool
 	// KeepBody keeps the response body in Response.Body.
 	KeepBody bool
+	// Jar, when set, adds matching cookies on every hop (looked up per hop
+	// URL, so a cross-domain redirect never receives the first host's
+	// cookies) and stores Set-Cookie from every hop. A manual Cookie header
+	// wins per cookie name; jar cookies with other names are appended.
+	Jar http.CookieJar
 }
 
 // CheckScheme allows only http and https.
@@ -184,12 +189,20 @@ func Send(ctx context.Context, b *build.Built, opts Options) (*Response, error) 
 			}
 			req.Header.Add(h.Name, h.Value)
 		}
+		if opts.Jar != nil {
+			MergeCookies(req.Header, opts.Jar.Cookies(u))
+		}
 		if req.Header.Get("User-Agent") == "" && opts.UserAgent != "" {
 			req.Header.Set("User-Agent", opts.UserAgent)
 		}
 		res, err := client.Do(req)
 		if err != nil {
 			return nil, netReason(ctx, err, opts.Timeout)
+		}
+		if opts.Jar != nil {
+			if rc := res.Cookies(); len(rc) > 0 {
+				opts.Jar.SetCookies(u, rc)
+			}
 		}
 		loc := res.Header.Get("Location")
 		if opts.NoRedirects || res.StatusCode < 300 || res.StatusCode > 399 || res.StatusCode == 304 || loc == "" {
@@ -254,4 +267,33 @@ func netReason(ctx context.Context, err error, timeout time.Duration) error {
 		return fmt.Errorf("%s: %v", oe.Op, oe.Err)
 	}
 	return err
+}
+
+// MergeCookies adds jar cookies to h. A manual Cookie header wins per cookie
+// name (same precedence as the extension, src/http/cookies.ts mergeCookieHeader).
+func MergeCookies(h http.Header, jar []*http.Cookie) {
+	if len(jar) == 0 {
+		return
+	}
+	manual := strings.TrimSpace(h.Get("Cookie"))
+	names := map[string]bool{}
+	for _, p := range strings.Split(manual, ";") {
+		if n, _, _ := strings.Cut(p, "="); strings.TrimSpace(n) != "" {
+			names[strings.TrimSpace(n)] = true
+		}
+	}
+	var extra []string
+	for _, c := range jar {
+		if !names[c.Name] {
+			extra = append(extra, c.Name+"="+c.Value)
+		}
+	}
+	if len(extra) == 0 {
+		return
+	}
+	manual = strings.TrimRight(manual, "; ")
+	if manual != "" {
+		manual += "; "
+	}
+	h.Set("Cookie", manual+strings.Join(extra, "; "))
 }

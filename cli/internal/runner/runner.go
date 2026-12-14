@@ -73,6 +73,8 @@ type Options struct {
 	OnResult        func(r Result, index int)
 	// Tokens is the per-run OAuth2 token cache (memory only). Nil creates one.
 	Tokens *oauth2.Cache
+	// Jar is an in-memory cookie jar shared by the run (--cookies). Nil: no cookies.
+	Jar http.CookieJar
 }
 
 // CheckStatus: expect.status if set, else any 2xx. Errors always fail.
@@ -187,7 +189,7 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 
 	send := func() (*httpx.Response, error) {
 		return httpx.Send(ctx, b, httpx.Options{Timeout: o.Timeout, CheckHost: checkHost, Transport: o.Transport, UserAgent: o.UserAgent,
-			KeepBody: len(it.Request.Assertions) > 0})
+			KeepBody: len(it.Request.Assertions) > 0, Jar: o.Jar})
 	}
 	var res *httpx.Response
 	var err error
