@@ -597,8 +597,9 @@ export function shellQuote(s: string): string {
  * treated as file references by curl.
  */
 export function toCurl(req: ApiRequest, maps?: VarMap[]): string {
+  if (req.protocol === 'websocket') throw new Error('cURL export is not available for WebSocket requests');
   const b = buildRequest(req, maps ?? []);
-  const parts: string[] = ['curl'];
+  const parts: string[] = req.protocol === 'sse' ? ['curl', '-N'] : ['curl'];
   if (req.settings?.verifySsl === false) parts.push('--insecure');
   // No --location: curl -L forwards custom headers (API keys) to other hosts on redirect, which
   // Plainwire never does. The exported command does not follow redirects; add -L yourself if safe.

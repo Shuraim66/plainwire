@@ -98,3 +98,23 @@ table.grid.tests td { vertical-align: top; }
 .kv.form-data .file-cell { display: flex; gap: 4px; align-items: center; }
 .kv.form-data .file-cell .ct { max-width: 11em; }
 .kv.form-data td.ftype select { width: auto; }
+
+/* WebSocket / SSE */
+select.method.WS { color: var(--patch); } select.method.SSE { color: var(--teal); }
+.tl-tools { display: flex; gap: 6px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--border); }
+.tl-tools input.t { width: 180px; }
+.tl { padding: 4px 12px 8px; }
+.tl-row { border-bottom: 1px solid var(--border); padding: 4px 0; }
+.tl-head { display: flex; gap: 8px; align-items: center; font-size: 11.5px; }
+.tl-head .ib { visibility: hidden; }
+.tl-row:hover .tl-head .ib, .tl-head .ib:focus-visible { visibility: visible; }
+.tl-dir { font-family: var(--mono); width: 1em; text-align: center; }
+.tl-kind { font: 600 11px var(--mono); min-width: 3.6em; text-transform: uppercase; }
+.tl-ev { font-family: var(--mono); color: var(--teal); }
+.tl-row pre.code-view { margin: 2px 0 0 1.6em; max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+.tl-row.k-sent .tl-dir, .tl-row.k-sent .tl-kind { color: var(--post); }
+.tl-row.k-received .tl-dir, .tl-row.k-received .tl-kind, .tl-row.k-event .tl-kind, .tl-row.k-event .tl-dir { color: var(--ok); }
+.tl-row.k-error .tl-kind, .tl-row.k-error pre { color: var(--err); }
+.tl-row.k-close .tl-kind, .tl-row.k-open .tl-kind { color: var(--warn); }
+.tl-row.k-ping .tl-kind, .tl-row.k-pong .tl-kind, .tl-row.k-info .tl-kind { color: var(--muted); }
+.tl-sticky { position: sticky; top: 0; z-index: 2; background: var(--bg); }

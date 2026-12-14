@@ -20,6 +20,9 @@ import { TokenCache } from '../src/auth/oauth2';
 import { sendRequest } from '../src/http/send';
 import { collectUntrusted, extractOrigin } from '../src/security/hostTrust';
 import { runCollection } from '../src/runner/runner';
+import { toSnippet } from '../src/snippets';
+import { toCurl } from '../src/curl';
+import { flattenRequests, scanFolder } from '../src/model/store';
 
 const SECRET = 'tok-SENTINEL-9f2c41';
 const PASS = 'pw-SENTINEL-77ab';
@@ -408,5 +411,22 @@ describe('collection runner skips streaming requests', () => {
     expect(s).toMatchObject({ passed: 1, failed: 0, skipped: 2 });
     expect(s.results[0]).toMatchObject({ skipped: true, method: 'WS' });
     expect(s.results[0].message).toMatch(/^SKIPPED: WebSocket/);
+  });
+});
+
+describe('exports, tree badge', () => {
+  it('WebSocket has no cURL/snippet export; SSE cURL uses -N', () => {
+    expect(() => toSnippet(wsReq('ws://x'), 'fetch')).toThrow(/not available for WebSocket/);
+    expect(() => toCurl(wsReq('ws://x'))).toThrow(/not available for WebSocket/);
+    expect(toSnippet(newStreamRequest('s', 'sse', 'https://h/e'), 'curl')).toMatch(/^curl -N /);
+  });
+  it('tree shows WS / SSE badges', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-tree-'));
+    const f1 = path.join(dir, 'a.json');
+    const f2 = path.join(dir, 'b.json');
+    fs.writeFileSync(f1, serializeRequest(wsReq('ws://x')));
+    fs.writeFileSync(f2, serializeRequest(newStreamRequest('s', 'sse', 'http://x')));
+    void f1; void f2;
+    expect(flattenRequests(scanFolder(dir)).map((n) => n.method).sort()).toEqual(['SSE', 'WS']);
   });
 });

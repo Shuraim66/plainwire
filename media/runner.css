@@ -18,3 +18,4 @@ table.r td.note { white-space: normal; word-break: break-word; }
 table.r tr.fail td { background: color-mix(in srgb, var(--err) 7%, transparent); }
 table.r tr.fail td:first-child { box-shadow: inset 2px 0 var(--err); }
 .m.OTHER { color: var(--muted); }
+.m.WS { color: var(--patch); } .m.SSE { color: var(--teal); }

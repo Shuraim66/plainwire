@@ -17,6 +17,15 @@ import { nonce } from './util';
 import { jarFor } from './cookieStore';
 import { confirmHosts } from './hostGate';
 import { describeVars, unresolvedLine } from '../model/varTokens';
+import { isStreaming } from '../model/schema';
+import { substitute } from '../model/variables';
+import { prepareStream, registerStreamSecrets } from '../stream/prepare';
+import { StreamState, TimelineEvent, WsSession } from '../stream/websocket';
+import { SseSession } from '../stream/sse';
+import { TLS_OFF_WARNING } from '../auth/execute';
+
+/** Timeline entries kept per editor (memory only, oldest dropped first). */
+const MAX_TIMELINE = 2000;
 
 const VAR_NAME_RE = /^[A-Za-z0-9_.$-]{1,200}$/;
 const MAX_VAR_NAMES = 500;
@@ -44,6 +53,12 @@ export class RequestPanel {
   private inflight: AbortController | undefined;
   private disposables: vscode.Disposable[] = [];
   private varNames: string[] = [];
+  private ws: WsSession | undefined;
+  private sse: SseSession | undefined;
+  private streamState: StreamState = 'closed';
+  private streamInfo: { protocol?: string; kind?: 'websocket' | 'sse'; tlsOff?: boolean } = {};
+  private timeline: TimelineEvent[] = [];
+  private connecting = false;
 
   static open(ctx: vscode.ExtensionContext, env: EnvManager, file: string): RequestPanel {
     const existing = RequestPanel.panels.get(file);
@@ -104,6 +119,8 @@ export class RequestPanel {
 
   private dispose(): void {
     this.inflight?.abort();
+    this.ws?.dispose();
+    this.sse?.dispose();
     RequestPanel.panels.delete(this.file);
     if (RequestPanel.lastActive === this) RequestPanel.lastActive = undefined;
     this.disposables.forEach((d) => d.dispose());
@@ -164,6 +181,7 @@ export class RequestPanel {
         this.lastWritten = text;
       }
       this.panel.title = req.name;
+      if (this.streamState !== 'closed' && this.streamInfo.kind !== req.protocol) this.disconnect();
       return req;
     } catch (e) {
       void this.panel.webview.postMessage({ type: 'error', message: (e as Error).message });
@@ -179,6 +197,7 @@ export class RequestPanel {
   private async send(raw: unknown): Promise<void> {
     const req = this.save(raw);
     if (!req) return;
+    if (isStreaming(req)) return this.connect(req);
     const maps = this.env.varMaps();
     const built = buildRequest(req, maps);
     if (!built.url) {
@@ -237,6 +256,111 @@ export class RequestPanel {
     });
   }
 
+  // ---------- WebSocket / SSE ----------
+
+  private pushEvent(e: TimelineEvent): void {
+    this.timeline.push(e);
+    if (this.timeline.length > MAX_TIMELINE) this.timeline.splice(0, this.timeline.length - MAX_TIMELINE);
+    void this.panel.webview.postMessage({ type: 'stream', event: e });
+  }
+
+  private postStreamState(): void {
+    void this.panel.webview.postMessage({ type: 'streamState', state: this.streamState, connecting: this.connecting, info: this.streamInfo });
+  }
+
+  private disconnect(): void {
+    this.ws?.close(1000, '');
+    this.sse?.close();
+  }
+
+  private async connect(req: ApiRequest): Promise<void> {
+    if (this.connecting || this.streamState === 'open' || this.streamState === 'connecting') return;
+    const maps = this.env.varMaps();
+    const built = buildRequest({ ...req, body: { type: 'none' } }, maps);
+    if (!built.url) {
+      void this.panel.webview.postMessage({ type: 'error', message: 'URL is empty.' });
+      return;
+    }
+    let allowUnresolved = false;
+    if (built.missingVars.length) {
+      const msg = unresolvedMessage(built.missingVars, ...maps);
+      const choice = await vscode.window.showWarningMessage(msg.replace(/; nothing was sent\.$/, '.'), { modal: true }, 'Connect anyway');
+      if (choice !== 'Connect anyway') {
+        void this.panel.webview.postMessage({ type: 'error', message: msg.replace(/nothing was sent/, 'not connected') });
+        return;
+      }
+      allowUnresolved = true;
+    }
+    // Same host gate and trust store as HTTP sends; ws:// and wss:// are their own origins.
+    if (!(await confirmHosts(this.ctx, [{ name: req.name, request: req }], maps))) {
+      void this.panel.webview.postMessage({ type: 'error', message: 'Not connected: host not confirmed.' });
+      return;
+    }
+    this.connecting = true;
+    this.postStreamState();
+    const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
+    let prep;
+    try {
+      prep = await prepareStream(req, maps, { timeoutMs, allowUnresolved, redactor: sessionRedactor, cache: sessionTokenCache, send: sendRequest });
+    } finally {
+      this.connecting = false;
+    }
+    if (!prep.ok) {
+      this.pushEvent({ at: Date.now(), kind: 'error', text: sessionRedactor.redact(prep.error) });
+      this.postStreamState();
+      return;
+    }
+    const p = prep.value;
+    const kind = req.protocol as 'websocket' | 'sse';
+    this.streamInfo = { kind, tlsOff: !p.verifyTls };
+    if (!p.verifyTls) this.pushEvent({ at: Date.now(), kind: 'error', text: `\u26a0 ${TLS_OFF_WARNING}` });
+    const handlers = {
+      onEvent: (e: TimelineEvent) => this.pushEvent(e),
+      onState: (st: StreamState, info?: { protocol?: string; status?: number }) => {
+        this.streamState = st;
+        if (info?.protocol) this.streamInfo.protocol = info.protocol;
+        this.postStreamState();
+      },
+    };
+    if (kind === 'websocket') {
+      this.sse?.dispose();
+      this.ws?.dispose();
+      this.ws = new WsSession(sessionRedactor, handlers);
+      this.ws.connect(p);
+    } else {
+      this.ws?.dispose();
+      this.sse?.dispose();
+      this.sse = new SseSession(sessionRedactor, handlers);
+      const st = req.settings ?? {};
+      void this.sse.connect(p, st.maxRedirects ?? 10, st.followRedirects !== false);
+    }
+  }
+
+  /** Send a WebSocket text message. {{vars}} are substituted; unresolved ones block the send. */
+  private wsSend(text: string): void {
+    if (!this.ws || this.streamState !== 'open') {
+      void this.panel.webview.postMessage({ type: 'error', message: 'Not connected. Press Connect first.' });
+      return;
+    }
+    const maps = this.env.varMaps();
+    const r = substitute(text, ...maps);
+    if (r.missing.length) {
+      void this.panel.webview.postMessage({ type: 'error', message: `Message not sent: unresolved ${r.missing.map((v) => `{{${v}}}`).join(', ')}.` });
+      return;
+    }
+    // Secret-looking variables used in the message are masked in the timeline.
+    const req = (() => {
+      try {
+        return readRequest(this.file);
+      } catch {
+        return undefined;
+      }
+    })();
+    if (req) registerStreamSecrets({ ...req, body: { type: 'text', content: text } }, maps, [], sessionRedactor);
+    const err = this.ws.send(r.text);
+    if (err) void this.panel.webview.postMessage({ type: 'error', message: err });
+  }
+
   private async onMessage(raw: unknown): Promise<void> {
     if (typeof raw !== 'object' || raw === null) return;
     const m = raw as { type?: unknown; request?: unknown; index?: unknown; text?: unknown; names?: unknown; target?: unknown };
@@ -245,8 +369,28 @@ export class RequestPanel {
         const r = this.load();
         if (r) void this.panel.webview.postMessage({ type: 'load', request: r, file: this.relFile() });
         this.postEnv();
+        if (this.timeline.length) void this.panel.webview.postMessage({ type: 'timeline', events: this.timeline });
+        this.postStreamState();
         break;
       }
+      case 'connect':
+        await this.send(m.request);
+        break;
+      case 'disconnect':
+        this.disconnect();
+        break;
+      case 'wsSend':
+        if (typeof m.text === 'string') this.wsSend(m.text);
+        break;
+      case 'wsPing': {
+        const err = this.ws?.ping() ?? 'Not connected.';
+        if (err) void this.panel.webview.postMessage({ type: 'error', message: err });
+        break;
+      }
+      case 'clearTimeline':
+        this.timeline = [];
+        void this.panel.webview.postMessage({ type: 'timeline', events: [] });
+        break;
       case 'save':
         this.save(m.request);
         break;
