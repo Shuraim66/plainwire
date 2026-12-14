@@ -119,7 +119,7 @@ export const sendRequest: Sender = async (req, opts = {}) => {
     };
   } catch (e) {
     const err = e as Error & { cause?: Error };
-    const reason = ctrl.signal.aborted && ctrl.signal.reason instanceof Error ? ctrl.signal.reason.message : err.cause?.message ?? err.message;
+    const reason = ctrl.signal.aborted && ctrl.signal.reason instanceof Error ? ctrl.signal.reason.message : friendlyNetworkError(err);
     return {
       ok: false,
       status: 0,
@@ -137,3 +137,25 @@ export const sendRequest: Sender = async (req, opts = {}) => {
     clearTimeout(timer);
   }
 };
+
+/**
+ * Plain-language headline for a fetch failure, technical detail second.
+ * "Could not find host api.example.com (DNS lookup failed). Detail: getaddrinfo ENOTFOUND api.example.com"
+ */
+export function friendlyNetworkError(e: Error): string {
+  const err = e as Error & { cause?: Error & { code?: string; hostname?: string; host?: string } };
+  const c = err.cause;
+  const raw = c?.message ?? err.message;
+  const code = (c?.code ?? '').toUpperCase();
+  const host = c?.hostname ?? c?.host;
+  const at = host ? ` ${host}` : '';
+  let head: string | undefined;
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || /getaddrinfo/i.test(raw)) head = `Could not find host${at} (DNS lookup failed). Check the URL or your network.`;
+  else if (code === 'ECONNREFUSED') head = `Connection refused${at ? ' by' + at : ''}. Is the server running on that port?`;
+  else if (code === 'UND_ERR_CONNECT_TIMEOUT' || code === 'ETIMEDOUT' || /connect timeout/i.test(raw)) head = `Connection timed out${at ? ' reaching' + at : ''}. The server did not answer.`;
+  else if (code === 'ECONNRESET' || code === 'UND_ERR_SOCKET') head = 'The connection was closed by the server before a response arrived.';
+  else if (code === 'EHOSTUNREACH' || code === 'ENETUNREACH') head = `Network unreachable${at ? ' for' + at : ''}. Check your connection or VPN.`;
+  else if (/CERT|SSL|TLS|SELF_SIGNED|UNABLE_TO_VERIFY/.test(code) || /certificate|ssl|tls/i.test(raw)) head = 'TLS/certificate check failed: the server certificate is not trusted for this host. Verification stays on; fix the certificate or use plain http for local servers.';
+  if (!head) return raw;
+  return `${head} Detail: ${raw}`;
+}
