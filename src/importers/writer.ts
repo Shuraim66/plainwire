@@ -171,9 +171,7 @@ export function writeImport(result: ImportResult, workspaceRoot: string, apiDir:
         }
         report.secrets!.push({ file: dot, environment: name, keys: Object.keys(secret), added });
         report.secretsMoved += Object.keys(secret).length;
-        if (slugify(name) !== name) {
-          report.warnings.push(`Environment "${name}": secrets written to .env.${slugify(name)}; rename the environment to "${slugify(name)}" or move them so they resolve.`);
-        }
+        // No rename needed: the extension and CLI both look up .env.<slug of name> first.
       }
       if (env.unreadable.length) {
         report.unreadable!.push({ environment: name, keys: [...env.unreadable] });

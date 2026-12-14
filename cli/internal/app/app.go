@@ -282,7 +282,7 @@ func loadVars(c config, env Env) ([]model.VarMap, *runner.Redactor, error) {
 		if strings.ContainsAny(c.envName, `/\`) || c.envName == "." || c.envName == ".." || model.UnsafeKeys[c.envName] {
 			return nil, red, fmt.Errorf("invalid environment name %q", c.envName)
 		}
-		m, err := readDotenv(filepath.Join(c.root, ".env."+c.envName))
+		m, err := readEnvDotenv(c.root, c.envName)
 		if err != nil {
 			return nil, red, err
 		}
@@ -375,4 +375,48 @@ func DefaultRequestsDir(cwd string) string {
 		return legacy
 	}
 	return primary
+}
+
+// envSlug mirrors the extension's slugify for ASCII names: the importer writes
+// secrets for environment "Opensearch" to .env.opensearch.
+func envSlug(name string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(name) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-' {
+			if r == '-' {
+				if dash {
+					continue
+				}
+				dash = true
+			} else {
+				dash = false
+			}
+			b.WriteRune(r)
+			continue
+		}
+		if !dash {
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	return strings.Trim(b.String(), "-.")
+}
+
+// readEnvDotenv loads the secrets file for an environment: .env.<slug> (what
+// the importers write, and what the extension reads first), then .env.<name>
+// exactly as given.
+func readEnvDotenv(root, name string) (model.VarMap, error) {
+	tried := map[string]bool{}
+	for _, cand := range []string{envSlug(name), name} {
+		if cand == "" || cand == "." || cand == ".." || tried[cand] {
+			continue
+		}
+		tried[cand] = true
+		p := filepath.Join(root, ".env."+cand)
+		if _, err := os.Stat(p); err == nil {
+			return readDotenv(p)
+		}
+	}
+	return model.VarMap{}, nil
 }

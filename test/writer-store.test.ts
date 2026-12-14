@@ -60,6 +60,8 @@ describe('import writer', () => {
     expect(envs.environments['Staging-2']).toEqual({ baseUrl: 'https://staging.example.com', region: 'eu' });
     expect(rep.environments).toEqual(['Staging-2']);
     expect(parseDotenv(fs.readFileSync(path.join(root, '.env.staging-2'), 'utf8'))).toEqual({ apiToken: 'tok_staging_123' });
+    // Regression (env "Opensearch" -> .env.opensearch): casing differs, no manual rename is asked for.
+    expect(rep.warnings.some((w) => /rename the environment/.test(w))).toBe(false);
     expect(fs.readFileSync(path.join(root, '.env'), 'utf8')).toBe('EXISTING=1\n');
   });
 

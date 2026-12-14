@@ -131,3 +131,22 @@ func TestRedactionPolicy(t *testing.T) {
 		t.Fatalf("redaction: %q", got)
 	}
 }
+
+// Regression: importer names env "Opensearch" and writes secrets to
+// .env.opensearch; --env Opensearch must pick them up without a rename.
+func TestEnvDotenvCaseMatchesImporter(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "plainwire", "r.json"), req)
+	write(t, filepath.Join(dir, "plainwire", "environments.json"), `{"kind":"environments","version":1,"environments":{"Opensearch":{"a":"envjson"}}}`)
+	write(t, filepath.Join(dir, ".env.opensearch"), "TOKEN=from-slug\n")
+	maps, code, out := capture(t, dir, func(string) string { return "" }, "run", "--env", "Opensearch")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if got := resolve(maps, "{{a}} {{TOKEN}}"); got != "envjson from-slug" {
+		t.Fatalf("got %q", got)
+	}
+	if envSlug("My Env 2") != "my-env-2" || envSlug("Opensearch") != "opensearch" {
+		t.Fatalf("slug mismatch: %q", envSlug("My Env 2"))
+	}
+}
