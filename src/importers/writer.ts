@@ -96,7 +96,7 @@ export function appendDotenv(file: string, vars: VarMap, header: string, root = 
     existing = parseDotenv(text);
   }
   const fresh: VarMap = {};
-  for (const [k, v] of Object.entries(vars)) if (!(k in existing)) fresh[k] = v;
+  for (const [k, v] of Object.entries(vars)) if (!Object.hasOwn(existing, k)) fresh[k] = v;
   if (Object.keys(fresh).length === 0) return false;
   const sep = text && !text.endsWith('\n') ? '\n' : '';
   safeWriteFile(root, file, text + sep + (text ? '\n' : '') + serializeDotenv(fresh, header));

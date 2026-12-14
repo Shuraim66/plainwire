@@ -1,0 +1,15 @@
+{
+  "_id": "a1000001-0000-4000-8000-000000000011",
+  "colId": "6f1c2a7e-0b1d-4c55-9a2e-1d2f3a4b5c6d",
+  "containerId": "f2000000-0000-4000-8000-0000000000a1",
+  "name": "Me (basic auth)",
+  "url": "{{baseUrl}}/v2/me",
+  "method": "GET",
+  "sortNum": 20000,
+  "created": "2025-11-03T09:21:00.000Z",
+  "modified": "2025-11-03T09:21:00.000Z",
+  "headers": [],
+  "params": [],
+  "auth": { "type": "basic", "basic": { "username": "qa-bot", "password": "hunter2-literal" } },
+  "tests": []
+}

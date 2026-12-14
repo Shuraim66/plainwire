@@ -1,0 +1,8 @@
+{ "_id": "b4b1e5c2-7d3a-4b8e-8f00-111122223333", "name": "local", "default": true, "sortNum": 10000, "created": "2025-11-03T09:00:00.000Z", "modified": "2025-11-03T09:00:00.000Z",
+  "data": [
+    { "name": "baseUrl", "value": "http://localhost:3000" },
+    { "name": "tenant", "value": "acme" },
+    { "name": "user", "value": "qa@example.test" },
+    { "name": "password", "value": "U2FsdGVkX19vY2tlZGJ5dGVzMTIzNDU2Nzg5MA==", "encrypted": true },
+    { "name": "accessToken", "value": "" }
+  ] }

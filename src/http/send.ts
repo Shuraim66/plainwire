@@ -25,26 +25,79 @@ function isTextual(ct: string): boolean {
   return /^(text\/|application\/(json|xml|javascript|x-www-form-urlencoded|graphql|ld\+json|problem\+json|[a-z.+-]*\+(json|xml)))|image\/svg\+xml/i.test(ct);
 }
 
+/** Hard cap on bytes read from a response (after decompression). Protects the extension host. */
+export const MAX_BODY_BYTES = 50 * 1024 * 1024;
+const MAX_REDIRECTS = 10;
+/** Headers safe to keep when a redirect changes origin. Everything else (auth, API keys, cookies, custom headers) is dropped. */
+const CROSS_ORIGIN_SAFE = new Set(['accept', 'accept-language', 'user-agent', 'content-type', 'cache-control']);
+
+export function checkScheme(url: URL): void {
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error(`Unsupported URL scheme "${url.protocol}" - only http and https are allowed`);
+}
+
+/** Decide the next hop of a redirect. Exported for tests. */
+export function redirectHop(from: URL, location: string, status: number, method: string, headers: [string, string][], body: BuiltRequest['body']) {
+  const to = new URL(location, from);
+  checkScheme(to);
+  if (from.protocol === 'https:' && to.protocol === 'http:') throw new Error(`Refused redirect from https to http (${to.origin})`);
+  let nextHeaders = headers.slice();
+  if (to.origin !== from.origin) nextHeaders = headers.filter(([k]) => CROSS_ORIGIN_SAFE.has(k.toLowerCase()));
+  let nextMethod = method;
+  let nextBody = body;
+  if (status === 303 || ((status === 301 || status === 302) && method === 'POST')) {
+    nextMethod = method === 'HEAD' ? 'HEAD' : 'GET';
+    nextBody = undefined;
+    nextHeaders = nextHeaders.filter(([k]) => !/^content-(type|length)$/i.test(k));
+  }
+  return { url: to, method: nextMethod, headers: nextHeaders, body: nextBody };
+}
+
+async function readCapped(res: Response, cap: number): Promise<{ buf: Buffer; capped: boolean }> {
+  if (!res.body) return { buf: Buffer.alloc(0), capped: false };
+  const chunks: Buffer[] = [];
+  let total = 0;
+  const reader = res.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > cap) {
+      chunks.push(Buffer.from(value.subarray(0, value.byteLength - (total - cap))));
+      await reader.cancel().catch(() => undefined);
+      return { buf: Buffer.concat(chunks), capped: true };
+    }
+    chunks.push(Buffer.from(value));
+  }
+  return { buf: Buffer.concat(chunks), capped: false };
+}
+
 export const sendRequest: Sender = async (req, opts = {}) => {
   const started = performance.now();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(new Error(`Timed out after ${opts.timeoutMs ?? 30000} ms`)), opts.timeoutMs ?? 30000);
   opts.signal?.addEventListener('abort', () => ctrl.abort(new Error('Cancelled')));
   try {
-    const res = await fetch(req.url, {
-      method: req.method,
-      headers: req.headers,
-      body: req.body,
-      redirect: 'follow',
-      signal: ctrl.signal,
-    });
-    const buf = Buffer.from(await res.arrayBuffer());
+    let url = new URL(req.url);
+    checkScheme(url);
+    let method = req.method;
+    let hdrs: [string, string][] = req.headers.slice();
+    let body = req.body;
+    let res: Response;
+    for (let hop = 0; ; hop++) {
+      res = await fetch(url, { method, headers: hdrs, body, redirect: 'manual', signal: ctrl.signal });
+      const loc = res.headers.get('location');
+      if (res.status < 300 || res.status > 399 || res.status === 304 || !loc) break;
+      if (hop >= MAX_REDIRECTS) throw new Error(`Too many redirects (>${MAX_REDIRECTS})`);
+      await res.body?.cancel().catch(() => undefined);
+      ({ url, method, headers: hdrs, body } = redirectHop(url, loc, res.status, method, hdrs, body));
+    }
+    const { buf, capped } = await readCapped(res, MAX_BODY_BYTES);
     const timeMs = Math.round(performance.now() - started);
     const headers: [string, string][] = [];
     res.headers.forEach((v, k) => headers.push([k, v]));
     const ct = res.headers.get('content-type') ?? '';
     const textual = isTextual(ct);
-    const truncated = textual && buf.length > MAX_TEXT;
+    const truncated = capped || (textual && buf.length > MAX_TEXT);
     return {
       ok: res.ok,
       status: res.status,

@@ -7,12 +7,14 @@ import { createFolder, createRequestFile, flattenRequests, FolderNode, readReque
 import { importPath } from './importers';
 import { thunderCandidateDirs } from './importers/thunder';
 import { countRequests, ImportResult } from './importers/types';
-import { formatReport, writeImport } from './importers/writer';
+import { appendDotenv, formatReport, writeImport } from './importers/writer';
 import { RunItem, runCollection } from './runner/runner';
 import { sendRequest } from './http/send';
 import { EnvManager } from './ui/env';
 import { RequestPanel } from './ui/editorPanel';
-import { isInside } from './model/safefs';
+import { assertSafeTarget, isInside } from './model/safefs';
+import { CurlParseError, parseCurl, scrubCurlSecrets, toCurl } from './curl';
+import { parseDotenv } from './model/variables';
 import { RunnerPanel } from './ui/runnerPanel';
 import { Node, RequestTree } from './ui/tree';
 
@@ -277,6 +279,104 @@ export function activate(ctx: vscode.ExtensionContext): void {
     }
     const uris = await pickFiles('Files to import');
     if (uris?.length) await runImport(uris.map((u) => importPath(u.fsPath)));
+  });
+
+  // ---------- cURL ----------
+  // Parsing is pure string processing: nothing from the input is executed or read from disk.
+  reg('plainwire.importCurl', async (node?: Node) => {
+    const p = requirePaths();
+    if (!p) return;
+    const dir = targetDir(node)!;
+    if (!isInside(p.apiDir, dir)) {
+      void vscode.window.showErrorMessage('Plainwire: target folder is outside the requests folder.');
+      return;
+    }
+    const clip = (await vscode.env.clipboard.readText()).trim();
+    const clipIsCurl = /^(\$\s*)?\S*curl(\.exe)?\s/i.test(clip);
+    let text: string | undefined = clipIsCurl ? clip : undefined;
+    if (clipIsCurl) {
+      const pick = await vscode.window.showQuickPick(
+        [
+          { label: '$(clippy) Use cURL command from clipboard', description: clip.length > 80 ? clip.slice(0, 77) + '...' : clip, id: 'clip' },
+          { label: '$(edit) Paste / type a command...', id: 'type' },
+        ],
+        { title: 'Import from cURL' },
+      );
+      if (!pick) return;
+      if (pick.id === 'type') text = undefined;
+    }
+    if (text === undefined) {
+      text = await vscode.window.showInputBox({ title: 'Import from cURL', prompt: 'Paste a curl command. It is parsed only, never executed.', placeHolder: "curl -X POST https://api.example.com/users -H 'Content-Type: application/json' -d '{}'" });
+      if (!text) return;
+    }
+    let parsed;
+    try {
+      parsed = parseCurl(text);
+    } catch (e) {
+      const msg = e instanceof CurlParseError ? e.message : (e as Error).message;
+      void vscode.window.showErrorMessage(`Plainwire: could not parse curl command: ${msg}`);
+      return;
+    }
+    const name = await vscode.window.showInputBox({ title: 'Import from cURL', prompt: 'Request name', value: parsed.request.name || 'Imported request' });
+    if (!name?.trim()) return;
+    const req = parsed.request;
+    req.name = name.trim();
+    try {
+      // Secrets go to <workspace>/.env as {{VARS}}, same as the collection importers.
+      const dotenvPath = path.join(p.root, '.env');
+      let existing: string[] = [];
+      try {
+        existing = Object.keys(parseDotenv(fs.readFileSync(dotenvPath, 'utf8')));
+      } catch {
+        /* no .env yet */
+      }
+      const secrets = scrubCurlSecrets(req, existing);
+      assertSafeTarget(p.root, path.join(dir, 'request.json'));
+      if (Object.keys(secrets).length) {
+        assertSafeTarget(p.root, dotenvPath);
+        appendDotenv(dotenvPath, secrets, `Secrets extracted from a curl command imported as "${req.name}".\nKeep this file out of git.`, p.root);
+        parsed.warnings.push(`${Object.keys(secrets).length} secret value(s) moved to .env: ${Object.keys(secrets).join(', ')}`);
+      }
+      const file = createRequestFile(dir, req.name, req);
+      tree.refresh();
+      if (parsed.warnings.length) {
+        out.appendLine(`[curl] ${new Date().toISOString()} imported "${req.name}" -> ${path.relative(p.root, file)}`);
+        parsed.warnings.forEach((w) => out.appendLine(`  - ${w}`));
+        out.show(true);
+      }
+      RequestPanel.open(ctx, env, file);
+    } catch (e) {
+      void vscode.window.showErrorMessage(`Plainwire: import failed: ${(e as Error).message}`);
+    }
+  });
+
+  reg('plainwire.copyAsCurl', async (node?: Node) => {
+    let file: string | undefined;
+    const n = node ?? view.selection[0];
+    if (n?.type === 'request') file = n.file;
+    if (!file) {
+      const root = tree.rootNode();
+      const all = root ? flattenRequests(root) : [];
+      if (!all.length) {
+        void vscode.window.showInformationMessage('Plainwire: no requests to copy.');
+        return;
+      }
+      const base = paths()?.apiDir ?? '';
+      const pick = await vscode.window.showQuickPick(
+        all.map((r) => ({ label: r.name, description: path.relative(base, r.file), file: r.file })),
+        { title: 'Copy request as cURL' },
+      );
+      if (!pick) return;
+      file = pick.file;
+    }
+    try {
+      // {{variables}} are kept as-is so secrets from .env never reach the clipboard.
+      const cmd = toCurl(readRequest(file));
+      await vscode.env.clipboard.writeText(cmd);
+      void vscode.window.showInformationMessage('Plainwire: copied as cURL ({{variables}} left unresolved).');
+    } catch (e) {
+      void vscode.window.showErrorMessage(`Plainwire: could not copy as cURL: ${(e as Error).message}`);
+    }
   });
 
   // ---------- Runner ----------

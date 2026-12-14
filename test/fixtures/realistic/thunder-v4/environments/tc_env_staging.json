@@ -1,0 +1,8 @@
+{ "_id": "b4b1e5c2-7d3a-4b8e-8f00-444455556666", "name": "staging", "default": false, "sortNum": 20000,
+  "data": [
+    { "name": "baseUrl", "value": "https://staging.shop.example.test" },
+    { "name": "tenant", "value": "acme" },
+    { "name": "apiKey", "value": "stg_plaintext_key_42" },
+    { "name": "accessToken", "value": "U2FsdGVkX1+ZW5jcnlwdGVkdG9rZW4=", "encrypted": true },
+    { "name": "clientSecret", "value": "U2FsdGVkX1+c2VjcmV0", "encrypted": true }
+  ] }

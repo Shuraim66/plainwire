@@ -1,0 +1,1 @@
+{ "_id": "a1000001-0000-4000-8000-000000000099", "colId": "7a7a7a7a-0000-4000-8000-000000000999", "containerId": "", "name": "Health", "url": "http://localhost:8080/healthz", "method": "GET", "sortNum": 10000, "headers": [], "params": [], "auth": { "type": "none" }, "tests": [], "body": { "type": "binary", "binary": "/tmp/x.bin" } }

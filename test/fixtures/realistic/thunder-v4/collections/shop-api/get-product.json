@@ -1,0 +1,15 @@
+{
+  "_id": "a1000001-0000-4000-8000-000000000002",
+  "colId": "6f1c2a7e-0b1d-4c55-9a2e-1d2f3a4b5c6d",
+  "containerId": "",
+  "name": "Get product",
+  "url": "{{baseUrl}}/v2/products/:productId",
+  "method": "GET",
+  "sortNum": 10000,
+  "created": "2025-11-03T09:14:00.000Z",
+  "modified": "2025-11-03T09:14:00.000Z",
+  "headers": [],
+  "params": [{ "name": "productId", "value": "sku_8841", "isPath": true }],
+  "auth": { "type": "inherit" },
+  "tests": [{ "type": "res-code", "custom": "", "action": "equal", "value": "200" }]
+}

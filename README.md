@@ -1,16 +1,21 @@
-# Plainwire - No Account, Git-Native
+# Plainwire - Git-Native REST Client, No Login
 
-A REST client for VS Code that keeps your requests as **plain JSON files in your repo**.
+**The git-native, no-login, offline REST client for VS Code.**
+
+Plainwire keeps your requests as **plain JSON files in your repo**.
 No account. No sign-in. No telemetry. Works fully offline. Free core, forever - file storage will never be paywalled.
 
 - Requests live in `api/` in your workspace: one readable JSON file per request, folders are collections.
 - Diff them, review them in pull requests, commit them next to the code they test.
 - A real GUI editor (method, URL, params, headers, body, auth) with a pretty-printed response view.
 - Environments with `{{variables}}`, with secrets kept in `.env` files that stay out of git.
-- **One-click import from Thunder Client** (local data or exports) **and Postman** (v2.1 collections and environments).
+- Imports Thunder Client and Postman collections and environments in one step, moving any secrets it finds into `.env`.
 - Run a whole folder as a collection with pass/fail on status codes.
+- Paste a cURL command to create a request, or copy any request as cURL.
 
-> Screenshots: _placeholder - add `media/screenshot-editor.png` and `media/screenshot-runner.png` before publishing._
+## Screenshots
+
+_Placeholder - add `media/screenshot-editor.png` and `media/screenshot-runner.png` before publishing._
 
 ## Getting started
 
@@ -33,6 +38,8 @@ Tip: type `POST Create user` as the request name to pre-select the method.
 | Plainwire: Import from Thunder Client | - |
 | Plainwire: Import Postman Collection / Environment | - |
 | Plainwire: Edit Environments File | - |
+| Plainwire: Import from cURL | - |
+| Copy as cURL (request context menu) | - |
 
 Right-click items in the tree to rename, delete, add folders, or run a folder.
 
@@ -125,7 +132,9 @@ Unresolved variables are left as-is and shown as a warning above the editor.
 
 **Secrets belong in `.env` files, never in `api/`.** Add `.env*` to your `.gitignore`.
 
-## Importing
+## Importing existing collections
+
+Plainwire imports Thunder Client and Postman collections and environments.
 
 The importer only **reads** the source. It never modifies or deletes Thunder Client or Postman data, and never overwrites existing files in your workspace (a second import of the same collection lands in `name-2/`). A summary with counts, plus everything that was skipped, is written to the **Plainwire** output channel.
 
@@ -134,7 +143,7 @@ Secret handling during import:
 - Literal bearer tokens, basic-auth passwords and values of headers like `Authorization`, `X-API-Key` and `Cookie` are replaced with `{{VARIABLE}}` placeholders. The values are appended to `.env` (existing keys are never changed).
 - Environment variables that look secret (`token`, `secret`, `password`, `apiKey`...) or are marked secret by Postman go to `.env.<environment>` instead of `environments.json`.
 
-### From Thunder Client
+### Importing from local VS Code extension data
 
 Run **Plainwire: Import from Thunder Client**. It looks for Thunder Client data automatically:
 
@@ -157,7 +166,7 @@ Converted: folders (nested), request order, method, URL, query and path params, 
 
 Not converted yet (reported in the output): OAuth2/AWS/NTLM/other auth types, file fields in form-data, binary bodies, pre/post-request scripts, tests other than status code equals, and environment variables Thunder Client stored **encrypted** (their names are listed so you can add values to `.env.<environment>`).
 
-### From Postman
+### Importing collection v2.1 exports
 
 Run **Plainwire: Import Postman Collection / Environment** and select a collection exported as **v2.1** (v2.0 also works) and/or environment files.
 
@@ -169,13 +178,41 @@ Not converted yet: scripts (other than recognising a status check), OAuth/Digest
 
 Click the run icon on a folder (or **Plainwire: Run Collection**). Requests run one after another in tree order using the active environment. A request passes when the status equals its expected status (set in the editor's **Settings** tab), or is any 2xx when none is set. Results appear in a panel. Close the panel to stop the run.
 
+### Importing from cURL
+
+Run **Plainwire: Import from cURL** with a command on the clipboard (or paste one). The command is parsed, never executed. Bearer tokens, basic-auth passwords and secret-looking headers are moved to `.env` like the other importers. Secrets in the URL query string or body are not detected - check them before committing. **Copy as cURL** leaves `{{variables}}` unresolved, so values from `.env` never reach the clipboard.
+
+## Security notes
+
+- Only `http` and `https` URLs are sent. Redirects are followed manually (max 10): a redirect to another origin drops all headers except `Accept`, `Accept-Language`, `User-Agent`, `Content-Type` and `Cache-Control`, and an `https` to `http` downgrade is refused.
+- Response bodies are capped at 50 MB after decompression.
+- TLS certificate checks are always on.
+- Opening a repository never sends a request. But a request file from someone else can reference any `{{variable}}` in your `.env` - check the URL of unfamiliar requests before pressing Send or running a folder.
+
 ## Privacy
 
 - No account, no sign-in, no license server.
 - No telemetry or analytics of any kind.
 - No network traffic except the requests you send.
 - Response history is kept **in memory only** (last 20 per editor, configurable) and is gone when you close the editor.
+- Secrets go to `.env` / `.env.<environment>` files, never into `api/`; the importers move secrets they find there automatically.
 - Works offline. Your data is the files in your repo.
+
+## Compared with account-based API clients
+
+| | Plainwire | Typical account-based API client |
+| --- | --- | --- |
+| Account or sign-in required | No | Often, at least for sync or teams |
+| Where requests are stored | Plain JSON files in your repo | App storage or vendor cloud |
+| Review changes in git / pull requests | Yes, one small file per request | Usually via export |
+| Telemetry | None | Varies |
+| Network traffic | Only the requests you send | Sync, analytics, license checks may apply |
+| Works offline | Yes | Varies |
+| Response history | In memory only | Often persisted or synced |
+| Secrets | `.env` files kept out of git | Vendor vault or app storage |
+| Price of file storage | Free, never paywalled | Sometimes a paid feature |
+
+Plainwire is deliberately small: no scripting, no OAuth2 flows and no cloud sync in this release (see the importer notes for what is skipped).
 
 ## Settings
 

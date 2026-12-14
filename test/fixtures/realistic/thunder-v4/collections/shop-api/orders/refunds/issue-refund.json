@@ -1,0 +1,16 @@
+{
+  "_id": "a1000001-0000-4000-8000-000000000030",
+  "colId": "6f1c2a7e-0b1d-4c55-9a2e-1d2f3a4b5c6d",
+  "containerId": "f2000000-0000-4000-8000-0000000000c1",
+  "name": "Issue refund",
+  "url": "{{baseUrl}}/v2/orders/:orderId/refunds",
+  "method": "POST",
+  "sortNum": 10000,
+  "created": "2025-11-06T12:00:00.000Z",
+  "modified": "2025-11-06T12:00:00.000Z",
+  "headers": [{ "name": "Content-Type", "value": "application/xml" }],
+  "params": [{ "name": "orderId", "value": "", "isPath": true }],
+  "body": { "type": "xml", "raw": "<refund><amount>10.00</amount></refund>", "form": [] },
+  "auth": { "type": "oauth2", "oauth2": { "grantType": "client_credentials", "clientId": "abc", "clientSecret": "shh" } },
+  "tests": []
+}

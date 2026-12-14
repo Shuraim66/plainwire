@@ -54,7 +54,7 @@
     "viewsWelcome": [
       {
         "view": "plainwire.requests",
-        "contents": "No requests yet. Requests are stored as JSON files in the api/ folder of your workspace.\n[New Request](command:plainwire.newRequest)\n[Import from Thunder Client](command:plainwire.importThunder)\n[Import Postman Collection](command:plainwire.importPostman)"
+        "contents": "No requests yet. Requests are stored as JSON files in the api/ folder of your workspace.\n[New Request](command:plainwire.newRequest)\n[Import from Thunder Client](command:plainwire.importThunder)\n[Import Postman Collection](command:plainwire.importPostman)\n[Import from cURL](command:plainwire.importCurl)"
       }
     ],
     "commands": [
@@ -129,6 +129,16 @@
         "command": "plainwire.openEnvironments",
         "title": "Edit Environments File",
         "category": "Plainwire"
+      },
+      {
+        "command": "plainwire.importCurl",
+        "title": "Import from cURL",
+        "category": "Plainwire"
+      },
+      {
+        "command": "plainwire.copyAsCurl",
+        "title": "Copy as cURL",
+        "category": "Plainwire"
       }
     ],
     "menus": {
@@ -194,6 +204,16 @@
           "command": "plainwire.deleteItem",
           "when": "view == plainwire.requests",
           "group": "2_edit@2"
+        },
+        {
+          "command": "plainwire.copyAsCurl",
+          "when": "view == plainwire.requests && viewItem == request",
+          "group": "3_copy@1"
+        },
+        {
+          "command": "plainwire.importCurl",
+          "when": "view == plainwire.requests && viewItem == folder",
+          "group": "1_new"
         }
       ],
       "commandPalette": [

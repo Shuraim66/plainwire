@@ -93,10 +93,11 @@ export function convertThunderRequest(r: Any, chain: Settings[], warn: (m: strin
   const queryParams = kv(allParams.filter((p) => !p?.isPath));
   let url = req.url;
   for (const p of pathParams) {
-    const v = s(p.value);
-    if (!v) continue;
+    if (!s(p.name)) continue;
+    // Empty value -> {{name}} placeholder (matches the Postman importer) so it is reported as a missing variable.
+    const v = s(p.value) || `{{${s(p.name)}}}`;
     url = url.replace(new RegExp(`([/=]):${escapeRe(s(p.name))}(?=[/?#&]|$)`), `$1${v}`);
-    url = url.replace(new RegExp(`\\{${escapeRe(s(p.name))}\\}`), v);
+    url = url.replace(new RegExp(`(?<!\\{)\\{${escapeRe(s(p.name))}\\}(?!\\})`), v);
   }
   const split = splitUrlAndParams(url, queryParams);
   req.url = split.url;
@@ -170,11 +171,26 @@ export function convertThunderCollection(col: Any, folders: Any[], requests: Any
   const byId = new Map<string, { node: ImportFolder; raw: Any }>();
   const sortedFolders = [...folders].sort((a, b) => (a.sortNum ?? 0) - (b.sortNum ?? 0));
   for (const f of sortedFolders) byId.set(s(f._id), { node: { name: s(f.name) || 'Folder', folders: [], requests: [] }, raw: f });
+  // Effective parent ids; cycles are broken by re-homing the folder that closes the loop at the root.
+  const parentOf = new Map<string, string>();
+  for (const f of sortedFolders) if (f.containerId && byId.has(s(f.containerId))) parentOf.set(s(f._id), s(f.containerId));
   for (const f of sortedFolders) {
-    const me = byId.get(s(f._id))!;
-    const parent = f.containerId ? byId.get(s(f.containerId)) : undefined;
+    const id = s(f._id);
+    const me = byId.get(id)!;
+    let cyclic = false;
+    const seen = new Set<string>();
+    for (let cur = parentOf.get(id); cur !== undefined && !seen.has(cur); cur = parentOf.get(cur)) {
+      if (cur === id) { cyclic = true; break; }
+      seen.add(cur);
+    }
+    if (cyclic) {
+      parentOf.delete(id);
+      warn(`Folder "${me.node.name}" is part of a containerId cycle; placed at collection root.`);
+    }
+    const pid = parentOf.get(id);
+    const parent = pid !== undefined ? byId.get(pid) : undefined;
     (parent ? parent.node : root).folders.push(me.node);
-    if (f.containerId && !parent) warn(`Folder "${me.node.name}" references a missing parent; placed at collection root.`);
+    if (f.containerId && !parent && !cyclic) warn(`Folder "${me.node.name}" references a missing parent; placed at collection root.`);
   }
   const chainFor = (containerId: string): Settings[] => {
     const chain: Settings[] = [];

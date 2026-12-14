@@ -1,0 +1,153 @@
+{
+  "info": {
+    "_postman_id": "0c8e2f7a-9a51-4a8b-b4f0-5d1e2c3b4a59",
+    "name": "Shop API (Postman)",
+    "description": "Synthetic collection for importer QA.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "12345678"
+  },
+  "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }] },
+  "event": [
+    { "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.variables.set('ts', Date.now());"] } },
+    { "listen": "test", "script": { "type": "text/javascript", "exec": [""] } }
+  ],
+  "variable": [
+    { "key": "baseUrl", "value": "https://api.shop.example.test", "type": "string" },
+    { "key": "apiVersion", "value": "v2", "type": "string" },
+    { "key": "unused", "value": "x", "disabled": true }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "auth": { "type": "noauth" },
+      "item": [
+        {
+          "name": "Login",
+          "event": [
+            { "listen": "test", "script": { "exec": ["pm.test('ok', () => pm.response.to.have.status(200));", "pm.environment.set('accessToken', pm.response.json().access_token);"], "type": "text/javascript" } }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "password", "type": "text" },
+                { "key": "username", "value": "{{user}}", "type": "text" },
+                { "key": "password", "value": "{{password}}", "type": "text" },
+                { "key": "scope", "value": "admin", "type": "text", "disabled": true }
+              ]
+            },
+            "url": { "raw": "{{baseUrl}}/oauth/token", "host": ["{{baseUrl}}"], "path": ["oauth", "token"] }
+          },
+          "response": []
+        },
+        {
+          "name": "API key whoami",
+          "request": {
+            "auth": { "type": "apikey", "apikey": [{ "key": "key", "value": "X-Api-Key" }, { "key": "value", "value": "pk_live_literal_77" }, { "key": "in", "value": "header" }] },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/whoami"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Catalog",
+      "item": [
+        {
+          "name": "Products",
+          "item": [
+            {
+              "name": "List products",
+              "request": {
+                "method": "GET",
+                "header": [{ "key": "Accept", "value": "application/json" }, { "key": "X-Debug", "value": "1", "disabled": true }],
+                "url": {
+                  "raw": "{{baseUrl}}/{{apiVersion}}/products?limit=25&cursor=",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["{{apiVersion}}", "products"],
+                  "query": [{ "key": "limit", "value": "25" }, { "key": "cursor", "value": "", "disabled": true }]
+                },
+                "description": "Lists products, newest first."
+              },
+              "response": [
+                { "name": "200 example", "originalRequest": { "method": "GET", "url": "{{baseUrl}}/v2/products" }, "status": "OK", "code": 200, "body": "{\"items\":[]}" }
+              ]
+            },
+            {
+              "name": "Get product",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/{{apiVersion}}/products/:productId",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["{{apiVersion}}", "products", ":productId"],
+                  "variable": [{ "key": "productId", "value": "sku_8841" }]
+                }
+              }
+            },
+            {
+              "name": "Upload image",
+              "request": {
+                "auth": { "type": "basic", "basic": [{ "key": "username", "value": "uploader" }, { "key": "password", "value": "pa55-literal" }] },
+                "method": "POST",
+                "header": [],
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    { "key": "alt", "value": "Blue shoe", "type": "text" },
+                    { "key": "image", "type": "file", "src": "/Users/someone/shoe.png" }
+                  ]
+                },
+                "url": "{{baseUrl}}/v2/products/sku_8841/images"
+              }
+            }
+          ]
+        },
+        {
+          "name": "GraphQL search",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "graphql",
+              "graphql": { "query": "query Search($q: String!) {\n  products(query: $q) { id name }\n}", "variables": "{\"q\":\"shoes\"}" }
+            },
+            "url": "{{baseUrl}}/graphql"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Orders",
+      "auth": { "type": "digest", "digest": [{ "key": "username", "value": "x" }] },
+      "item": [
+        {
+          "name": "Create order",
+          "event": [
+            { "listen": "prerequest", "script": { "exec": ["pm.variables.set('idem', pm.variables.replaceIn('{{$guid}}'));"] } },
+            { "listen": "test", "script": { "exec": ["pm.response.to.have.status(201);"] } }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Idempotency-Key", "value": "{{idem}}" }],
+            "body": { "mode": "raw", "raw": "{\n  \"items\": [{\"sku\": \"sku_8841\", \"qty\": 2}]\n}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/v2/orders"
+          }
+        },
+        {
+          "name": "Upload binary",
+          "request": { "method": "PUT", "header": [], "body": { "mode": "file", "file": { "src": "/tmp/a.bin" } }, "url": "{{baseUrl}}/v2/blob" }
+        },
+        {
+          "name": "Purge (LINK)",
+          "request": { "method": "LINK", "header": [], "url": "{{baseUrl}}/v2/purge" }
+        }
+      ]
+    }
+  ]
+}

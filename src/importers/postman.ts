@@ -187,7 +187,8 @@ export function importPostmanCollection(json: Any, source = 'Postman collection'
     res.environments.push({ name: root.name, vars, unreadable: [] });
     res.warnings.push(`Collection variables were imported as environment "${root.name}". Switch to it (or merge into your own environment) to resolve them.`);
   }
-  const evs: Any[] = Array.isArray(json.event) ? json.event : [];
+  const evs: Any[] = (Array.isArray(json.event) ? json.event : []).filter((e: Any) =>
+    Array.isArray(e?.script?.exec) ? e.script.exec.some((l: Any) => s(l).trim()) : s(e?.script?.exec).trim());
   if (evs.length) res.warnings.push(`Collection-level scripts (${evs.length}) are not supported; skipped.`);
   return res;
 }

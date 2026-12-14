@@ -1,0 +1,21 @@
+{
+  "_id": "a1000001-0000-4000-8000-000000000021",
+  "colId": "6f1c2a7e-0b1d-4c55-9a2e-1d2f3a4b5c6d",
+  "containerId": "f2000000-0000-4000-8000-0000000000b1",
+  "name": "Upload invoice",
+  "url": "{{baseUrl}}/v2/orders/{orderId}/invoice",
+  "method": "PUT",
+  "sortNum": 20000,
+  "created": "2025-11-04T08:10:00.000Z",
+  "modified": "2025-11-04T08:10:00.000Z",
+  "headers": [],
+  "params": [{ "name": "orderId", "value": "ord_1001", "isPath": true }],
+  "body": {
+    "type": "formdata",
+    "raw": "",
+    "form": [{ "name": "note", "value": "paid" }, { "name": "draft", "value": "true", "isDisabled": true }],
+    "files": [{ "name": "file", "value": "/home/someone/invoice.pdf" }]
+  },
+  "auth": { "type": "inherit" },
+  "tests": []
+}
