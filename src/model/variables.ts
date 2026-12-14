@@ -82,3 +82,20 @@ export function serializeDotenv(vars: VarMap, header?: string): string {
 export function looksSecret(name: string): boolean {
   return /(secret|token|password|passwd|pwd|api[-_]?key|apikey|private|credential|auth|session|cookie|client[-_]?secret)/i.test(name);
 }
+
+/** Closest defined variable differing only in case or -/_ (baseURL vs baseUrl), if any. */
+export function similarVariable(name: string, ...maps: VarMap[]): string | undefined {
+  const norm = (s: string) => s.toLowerCase().replace(/[-_]/g, '');
+  const want = norm(name);
+  for (const m of maps) for (const k of Object.keys(m)) if (k !== name && norm(k) === want) return k;
+  return undefined;
+}
+
+/** Human message naming unresolved {{vars}}, with a case-mismatch hint when a similar one exists. */
+export function unresolvedMessage(missing: string[], ...maps: VarMap[]): string {
+  const parts = missing.map((v) => {
+    const s = similarVariable(v, ...maps);
+    return s ? `{{${v}}} (did you mean {{${s}}}?)` : `{{${v}}}`;
+  });
+  return `Unresolved variable${missing.length === 1 ? '' : 's'}: ${parts.join(', ')}. Define ${missing.length === 1 ? 'it' : 'them'} in the active environment or .env; nothing was sent.`;
+}

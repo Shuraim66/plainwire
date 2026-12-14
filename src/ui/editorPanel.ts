@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { unresolvedMessage } from '../model/variables';
 import { ApiRequest, normalizeRequest, serializeRequest } from '../model/schema';
 import { readRequest, writeRequest } from '../model/store';
 import { buildRequest } from '../http/build';
@@ -179,6 +180,16 @@ export class RequestPanel {
       void this.panel.webview.postMessage({ type: 'error', message: 'URL is empty.' });
       return;
     }
+    let allowUnresolved = false;
+    if (built.missingVars.length) {
+      const msg = unresolvedMessage(built.missingVars, ...maps);
+      const choice = await vscode.window.showWarningMessage(msg.replace(/; nothing was sent\.$/, '.'), { modal: true }, 'Send anyway');
+      if (choice !== 'Send anyway') {
+        void this.panel.webview.postMessage({ type: 'error', message: msg });
+        return;
+      }
+      allowUnresolved = true;
+    }
     if (!(await confirmHosts(this.ctx, [{ name: req.name, request: req }], maps))) {
       void this.panel.webview.postMessage({ type: 'error', message: 'Send cancelled: host not confirmed.' });
       return;
@@ -189,7 +200,7 @@ export class RequestPanel {
     void this.panel.webview.postMessage({ type: 'sending', missing: built.missingVars });
     const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
     // OAuth2 token (if any) comes from the in-memory session cache; everything returned is redacted.
-    const x = await executeRequest(req, maps, sendRequest, { timeoutMs, signal: ctrl.signal, cache: sessionTokenCache, redactor: sessionRedactor });
+    const x = await executeRequest(req, maps, sendRequest, { timeoutMs, signal: ctrl.signal, cache: sessionTokenCache, redactor: sessionRedactor, allowUnresolved });
     if (this.inflight !== ctrl) return; // superseded
     this.inflight = undefined;
     const hasExpect = !!req.expect && (req.expect.status !== undefined || req.expect.maxTimeMs !== undefined || !!req.expect.assertions?.length);

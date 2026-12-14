@@ -7,7 +7,7 @@
  * No vscode import: unit-testable with an injected Sender.
  */
 import { ApiRequest } from '../model/schema';
-import { VarMap } from '../model/variables';
+import { unresolvedMessage, VarMap } from '../model/variables';
 import { buildRequest, BuiltRequest } from '../http/build';
 import { ResponseData, Sender } from '../http/send';
 import { buildTokenRequest, fetchToken, TokenCache, tokenCacheKey } from './oauth2';
@@ -19,6 +19,8 @@ export interface ExecuteOptions {
   signal?: AbortSignal;
   cache: TokenCache;
   redactor: Redactor;
+  /** Send even with unresolved {{vars}} (explicit user choice). Default: block, like the CLI. */
+  allowUnresolved?: boolean;
 }
 
 export interface ExecuteResult {
@@ -65,6 +67,7 @@ export async function executeRequest(req: ApiRequest, maps: VarMap[], send: Send
     return { method: built.method, url: redactor.redact(built.url), missingVars: missing, response: redactResponse(raw, redactor.redact), expect, notSent };
   };
 
+  if (missing.length && !opts.allowUnresolved) return finish(errorResponse(unresolvedMessage(missing, ...maps)), true);
   if (req.auth.type !== 'oauth2') return finish(await send(built, { timeoutMs: opts.timeoutMs, signal: opts.signal }), false);
 
   const tok = buildTokenRequest(req.auth, maps);

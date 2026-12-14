@@ -1,3 +1,4 @@
+import { unresolvedMessage } from '../src/model/variables';
 import * as http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -41,18 +42,27 @@ describe('runner logic', () => {
       send,
       { onResult: (_r, i) => seen.push(i) },
     );
-    expect(order).toEqual(['http://h/a', 'http://h/b', 'http://h/{{missing}}']);
-    expect(s.results.map((r) => r.passed)).toEqual([true, false, false, true]);
+    // Unresolved {{missing}} blocks the send (CLI parity) and fails the item with a message naming it.
+    expect(order).toEqual(['http://h/a', 'http://h/b']);
+    expect(s.results.map((r) => r.passed)).toEqual([true, false, false, false]);
     expect(s.results[2].message).toBe('invalid JSON');
-    expect(s.results[3].message).toMatch(/unresolved: \{\{missing\}\}/);
-    expect(s.passed).toBe(2);
-    expect(s.failed).toBe(2);
+    expect(s.results[3].message).toMatch(/Unresolved variable: \{\{missing\}\}.*nothing was sent/);
+    expect(s.passed).toBe(1);
+    expect(s.failed).toBe(3);
     expect(seen).toEqual([0, 1, 2, 3]);
 
     let n = 0;
     const s2 = await runCollection([{ file: 'a', label: 'a', request: a }, { file: 'b', label: 'b', request: b }], [], send, { isCancelled: () => n++ > 0 });
     expect(s2.cancelled).toBe(true);
     expect(s2.results).toHaveLength(1);
+  });
+});
+
+describe('unresolved variable message', () => {
+  it('names the variables and hints at a case mismatch', () => {
+    const m = unresolvedMessage(['baseURL', 'token'], { baseUrl: 'x' }, { other: 'y' });
+    expect(m).toBe('Unresolved variables: {{baseURL}} (did you mean {{baseUrl}}?), {{token}}. Define them in the active environment or .env; nothing was sent.');
+    expect(m).not.toContain('x');
   });
 });
 

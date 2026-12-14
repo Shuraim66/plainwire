@@ -83,7 +83,7 @@ export async function runCollection(
       const check = checkStatus(it.request, res);
       const msgs: string[] = [];
       if (res.error) msgs.push(res.error);
-      if (x.missingVars.length) msgs.push(`unresolved: ${x.missingVars.map((v) => `{{${v}}}`).join(', ')}`);
+      if (x.missingVars.length && !x.notSent) msgs.push(`unresolved: ${x.missingVars.map((v) => `{{${v}}}`).join(', ')}`);
       const failing = failingChecksMessage(x.expect.checks);
       if (failing) msgs.push(failing);
       r = {
