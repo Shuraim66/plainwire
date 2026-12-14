@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { RunResult, RunSummary } from '../runner/runner';
-import { escapeHtml } from './util';
+import { runnerDocument } from './runnerView';
 
 /** Results panel for the collection runner. Static HTML, no scripts. */
 export class RunnerPanel {
@@ -40,25 +40,11 @@ export class RunnerPanel {
   private render(): void {
     if (this.isDisposed) return;
     const w = this.panel.webview;
-    const css = w.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'editor.css'));
-    const rows = this.results
-      .map(
-        (r, i) => `<tr><td>${i + 1}</td><td class="${r.passed ? 'pass' : 'fail'}">${r.passed ? 'PASS' : 'FAIL'}</td>
-<td>${escapeHtml(r.method)}</td><td>${escapeHtml(r.label)}</td><td>${r.status || '-'}</td><td>${escapeHtml(r.expected)}</td>
-<td>${r.timeMs} ms</td><td>${escapeHtml(r.message ?? '')}</td></tr>`,
-      )
-      .join('');
-    const s = this.summary;
-    const head = s
-      ? `<p><span class="pass">${s.passed} passed</span> - <span class="${s.failed ? 'fail' : 'muted'}">${s.failed} failed</span> - ${s.totalMs} ms${s.cancelled ? ' - cancelled' : ''}</p>`
-      : `<p class="muted">Running ${this.results.length} / ${this.total}...</p>`;
-    w.html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${w.cspSource};">
-<link rel="stylesheet" href="${css}"><title>Runner</title></head><body>
-<h1 class="title">Collection run: ${escapeHtml(this.title)}</h1>
-<p class="muted">Environment: ${escapeHtml(this.env ?? 'none')}. Pass = expected status (Settings tab) or any 2xx.</p>
-${head}
-<table class="run"><thead><tr><th>#</th><th>Result</th><th>Method</th><th>Request</th><th>Status</th><th>Expected</th><th>Time</th><th>Notes</th></tr></thead>
-<tbody>${rows}</tbody></table></body></html>`;
+    const css = (f: string) => w.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'media', f)).toString();
+    w.html = runnerDocument(
+      { title: this.title, env: this.env, total: this.total, results: this.results, summary: this.summary },
+      w.cspSource,
+      [css('base.css'), css('runner.css')],
+    );
   }
 }

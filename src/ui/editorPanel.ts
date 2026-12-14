@@ -8,11 +8,16 @@ import { ResponseData, sendRequest } from '../http/send';
 import { EnvManager } from './env';
 import { nonce } from './util';
 import { confirmHosts } from './hostGate';
+import { describeVars, unresolvedLine } from '../model/varTokens';
+
+const VAR_NAME_RE = /^[A-Za-z0-9_.$-]{1,200}$/;
+const MAX_VAR_NAMES = 500;
 
 interface HistoryEntry {
   at: string;
   method: string;
   url: string;
+  env: string | null;
   response: ResponseData;
 }
 
@@ -25,6 +30,7 @@ export class RequestPanel {
   private lastWritten = '';
   private inflight: AbortController | undefined;
   private disposables: vscode.Disposable[] = [];
+  private varNames: string[] = [];
 
   static open(ctx: vscode.ExtensionContext, env: EnvManager, file: string): RequestPanel {
     const existing = RequestPanel.panels.get(file);
@@ -122,6 +128,18 @@ export class RequestPanel {
 
   private postEnv(): void {
     void this.panel.webview.postMessage({ type: 'env', active: this.env.active ?? null });
+    this.postVars();
+  }
+
+  /** Tooltip info for {{vars}}. describeVars masks secret-looking names; real secret values never reach the webview. */
+  private postVars(): void {
+    const info = describeVars(this.varNames, ...this.env.varMaps());
+    const line = unresolvedLine(info.filter((v) => !v.resolved).map((v) => v.name));
+    void this.panel.webview.postMessage({ type: 'vars', info, line, env: this.env.active ?? null });
+  }
+
+  private historyItems(): { i: number; at: string; status: number; timeMs: number; method: string; error: boolean }[] {
+    return this.history.map((h, i) => ({ i, at: h.at, status: h.response.status, timeMs: h.response.timeMs, method: h.method, error: !!h.response.error }));
   }
 
   private save(raw: unknown): ApiRequest | undefined {
@@ -166,19 +184,21 @@ export class RequestPanel {
     const response = await sendRequest(built, { timeoutMs, signal: ctrl.signal });
     if (this.inflight !== ctrl) return; // superseded
     this.inflight = undefined;
-    const entry: HistoryEntry = { at: new Date().toLocaleTimeString(), method: built.method, url: built.url, response };
+    const entry: HistoryEntry = { at: new Date().toLocaleTimeString(), method: built.method, url: built.url, env: this.env.active ?? null, response };
     const max = Math.max(1, vscode.workspace.getConfiguration('plainwire').get<number>('historySize', 20));
     this.history.unshift(entry);
     this.history.length = Math.min(this.history.length, max);
     void this.panel.webview.postMessage({
       type: 'response',
       entry,
-      history: this.history.map((h, i) => ({ i, label: `${h.at} - ${h.response.status || 'ERR'} ${h.method} ${h.url}` })),
+      history: this.historyItems(),
       missing: built.missingVars,
     });
   }
 
-  private async onMessage(m: { type: string; request?: unknown; index?: number; text?: string }): Promise<void> {
+  private async onMessage(raw: unknown): Promise<void> {
+    if (typeof raw !== 'object' || raw === null) return;
+    const m = raw as { type?: unknown; request?: unknown; index?: unknown; text?: unknown; names?: unknown };
     switch (m.type) {
       case 'ready': {
         const r = this.load();
@@ -196,8 +216,9 @@ export class RequestPanel {
         this.inflight?.abort();
         break;
       case 'history': {
-        const h = this.history[m.index ?? 0];
-        if (h) void this.panel.webview.postMessage({ type: 'response', entry: h, history: null, missing: [] });
+        const idx = typeof m.index === 'number' && Number.isInteger(m.index) ? m.index : 0;
+        const h = this.history[idx];
+        if (h) void this.panel.webview.postMessage({ type: 'response', entry: h, history: this.historyItems(), selected: idx, missing: [] });
         break;
       }
       case 'switchEnv':
@@ -209,6 +230,13 @@ export class RequestPanel {
       case 'copy':
         if (typeof m.text === 'string') await vscode.env.clipboard.writeText(m.text);
         break;
+      case 'vars': {
+        if (!Array.isArray(m.names)) break;
+        const names = m.names.filter((n): n is string => typeof n === 'string' && VAR_NAME_RE.test(n));
+        this.varNames = [...new Set(names)].slice(0, MAX_VAR_NAMES);
+        this.postVars();
+        break;
+      }
     }
   }
 
@@ -216,11 +244,13 @@ export class RequestPanel {
     const w = this.panel.webview;
     const n = nonce();
     const js = w.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'editor.js'));
+    const base = w.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'base.css'));
     const css = w.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'editor.css'));
     return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${w.cspSource}; script-src 'nonce-${n}'; img-src ${w.cspSource} data:;">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="${base}">
 <link rel="stylesheet" href="${css}"><title>Request</title></head>
 <body>
 <div id="app"></div>

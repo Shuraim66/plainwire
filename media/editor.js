@@ -1,18 +1,39 @@
 // Request editor webview. Plain JS, no dependencies, no network access.
-// All user data is rendered with textContent (never innerHTML).
+// All user data is rendered with textContent / createElement (never innerHTML).
 (function () {
   const vscode = acquireVsCodeApi();
   const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
   const BODY_TYPES = [
     ['none', 'None'], ['json', 'JSON'], ['text', 'Text'], ['xml', 'XML'],
-    ['form-urlencoded', 'Form URL-encoded'], ['form-data', 'Multipart form'], ['graphql', 'GraphQL'],
+    ['form-urlencoded', 'Form'], ['form-data', 'Multipart'], ['graphql', 'GraphQL'],
   ];
+  const AUTH_TYPES = [['none', 'None'], ['basic', 'Basic'], ['bearer', 'Bearer']];
+  const WIDE_PX = 1100;
+  // Mirror of src/model/varTokens.ts tokenize(); keep the regex in sync.
+  const VAR_RE = /\{\{\s*([A-Za-z0-9_.$-]+)\s*\}\}/g;
+
+  const saved = vscode.getState() || {};
+  const ui = {
+    split: typeof saved.split === 'number' ? saved.split : 0.5,
+    activeTab: saved.activeTab || 'params',
+    respTab: saved.respTab || 'body',
+    respMode: saved.respMode || 'pretty',
+  };
+  function persist() { vscode.setState(ui); }
+
   let req = null;
   let file = '';
-  let activeTab = 'params';
-  let respTab = 'body';
+  let envName = null;
   let lastEntry = null;
+  let historyItems = [];
+  let selectedHist = 0;
+  let missingVars = [];
+  let sending = false;
   let saveTimer = null;
+  let varsTimer = null;
+  let lastVarKey = '';
+  let varInfo = new Map();
+  let varLine = '';
 
   function h(tag, attrs, ...children) {
     const el = document.createElement(tag);
@@ -32,65 +53,196 @@
     return el;
   }
 
+  function tokenize(text) {
+    const out = [];
+    let last = 0;
+    for (const m of String(text).matchAll(VAR_RE)) {
+      const i = m.index || 0;
+      if (i > last) out.push({ kind: 'text', text: text.slice(last, i) });
+      out.push({ kind: 'var', text: m[0], name: m[1] });
+      last = i + m[0].length;
+    }
+    if (last < text.length) out.push({ kind: 'text', text: text.slice(last) });
+    return out;
+  }
+
+  // ---------- save / send ----------
   function scheduleSave() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => vscode.postMessage({ type: 'save', request: req }), 400);
+    scheduleVars();
   }
-
+  function saveNow() {
+    clearTimeout(saveTimer);
+    vscode.postMessage({ type: 'save', request: req });
+  }
   function send() {
     clearTimeout(saveTimer);
     vscode.postMessage({ type: 'send', request: req });
   }
 
-  // ---------- Request side ----------
-  function kvTable(list, onChange, placeholder) {
-    const wrap = h('div', { class: 'kv' });
-    const rows = list.map((kv, i) =>
-      h('div', { class: 'kv-row' },
-        h('input', { type: 'checkbox', title: 'Enabled', checked: kv.enabled !== false, onchange: (e) => { if (e.target.checked) delete kv.enabled; else kv.enabled = false; onChange(); } }),
-        h('input', { class: 'kv-name', placeholder: placeholder[0], value: kv.name, oninput: (e) => { kv.name = e.target.value; onChange(); } }),
-        h('input', { class: 'kv-value', placeholder: placeholder[1], value: kv.value, oninput: (e) => { kv.value = e.target.value; onChange(); } }),
-        h('button', { class: 'icon', title: 'Remove', onclick: () => { list.splice(i, 1); onChange(); render(); } }, '\u00d7'),
-      ));
-    wrap.append(...rows);
-    wrap.append(h('button', { class: 'link', onclick: () => { list.push({ name: '', value: '' }); onChange(); render(); focusLast(); } }, '+ Add'));
-    return wrap;
+  // ---------- variables ----------
+  const enabled = (list) => (list || []).filter((kv) => kv.enabled !== false);
+  function varTexts() {
+    if (!req) return [];
+    const t = [req.url];
+    for (const kv of enabled(req.params).concat(enabled(req.headers))) t.push(kv.name, kv.value);
+    const b = req.body;
+    if (b.type !== 'none') {
+      if (b.content) t.push(b.content);
+      if (b.type === 'graphql' && b.variables) t.push(b.variables);
+      if (b.type === 'form-urlencoded' || b.type === 'form-data') for (const kv of enabled(b.form)) t.push(kv.name, kv.value);
+    }
+    const a = req.auth;
+    if (a.type === 'basic') t.push(a.username, a.password);
+    if (a.type === 'bearer') t.push(a.token, a.prefix || '');
+    return t;
+  }
+  function varNames() {
+    const seen = [];
+    for (const t of varTexts()) for (const tok of tokenize(t || '')) if (tok.kind === 'var' && !seen.includes(tok.name)) seen.push(tok.name);
+    return seen;
+  }
+  function scheduleVars(force) {
+    clearTimeout(varsTimer);
+    varsTimer = setTimeout(() => {
+      const names = varNames();
+      const key = names.join('\n');
+      if (!force && key === lastVarKey) return;
+      lastVarKey = key;
+      vscode.postMessage({ type: 'vars', names });
+    }, force ? 0 : 250);
+  }
+  function varTitle(name) {
+    const v = varInfo.get(name);
+    if (!v) return name;
+    if (!v.resolved) return `${name}: not defined in ${envName || 'any environment (no active environment)'}`;
+    if (v.secret) return `${name} = ${v.preview} (secret, masked)`;
+    return `${name} = ${v.preview}`;
   }
 
-  function focusLast() {
-    const inputs = document.querySelectorAll('.kv-name');
-    if (inputs.length) inputs[inputs.length - 1].focus();
+  // ---------- URL bar with highlight overlay ----------
+  let urlInput = null;
+  let urlHl = null;
+  function paintUrl() {
+    if (!urlHl) return;
+    const nodes = tokenize(req.url).map((tok) => {
+      if (tok.kind === 'text') return document.createTextNode(tok.text);
+      const v = varInfo.get(tok.name);
+      const cls = !v ? 'var' : v.resolved ? 'var ok' : 'var bad';
+      return h('span', { class: cls, 'data-name': tok.name }, tok.text);
+    });
+    urlHl.replaceChildren(...nodes, document.createTextNode('\u200b'));
+    urlHl.scrollLeft = urlInput.scrollLeft;
+  }
+  function urlHover(e) {
+    let title = '';
+    for (const s of urlHl.querySelectorAll('span.var')) {
+      const r = s.getBoundingClientRect();
+      if (e.clientX >= r.left && e.clientX <= r.right) { title = varTitle(s.getAttribute('data-name')); break; }
+    }
+    if (urlInput.title !== title) urlInput.title = title;
   }
 
-  function tabs(names, current, onPick) {
-    return h('div', { class: 'tabs', role: 'tablist' }, names.map(([id, label]) =>
-      h('button', { role: 'tab', class: id === current ? 'tab active' : 'tab', 'aria-selected': id === current ? 'true' : 'false', onclick: () => onPick(id) }, label)));
+  function paintMeta() {
+    const el = document.getElementById('varline');
+    if (el) { el.textContent = varLine; el.hidden = !varLine; }
   }
 
-  function countEnabled(list) {
-    return list.filter((x) => x.enabled !== false && x.name).length;
+  // ---------- tabs ----------
+  function subtabs(items, current, onPick) {
+    return h('div', { class: 'subtabs', role: 'tablist' }, items.map(([id, label, n]) =>
+      h('button', { role: 'tab', class: id === current ? 'st on' : 'st', 'data-tab': id, 'aria-selected': id === current ? 'true' : 'false', onclick: () => onPick(id) },
+        label, n ? h('span', { class: 'n' }, n) : null)));
+  }
+  function seg(items, current, onPick, label) {
+    return h('div', { class: 'seg', role: 'radiogroup', 'aria-label': label }, items.map(([id, l]) =>
+      h('button', { class: id === current ? 'on' : '', role: 'radio', 'aria-checked': id === current ? 'true' : 'false', onclick: () => onPick(id) }, l)));
+  }
+  const countEnabled = (list) => (list || []).filter((x) => x.enabled !== false && x.name).length;
+  function reqTabs() {
+    const b = req.body;
+    const formN = (b.type === 'form-urlencoded' || b.type === 'form-data') ? countEnabled(b.form) : 0;
+    return [
+      ['params', 'Params', countEnabled(req.params) || ''],
+      ['headers', 'Headers', countEnabled(req.headers) || ''],
+      ['body', 'Body', b.type === 'none' ? '' : formN || (BODY_TYPES.find((x) => x[0] === b.type) || [, ''])[1]],
+      ['auth', 'Auth', req.auth.type === 'none' ? '' : req.auth.type],
+      ['settings', 'Settings', ''],
+    ];
+  }
+  function refreshCounts() {
+    for (const [id, , n] of reqTabs()) {
+      const btn = document.querySelector(`.req .subtabs .st[data-tab="${id}"]`);
+      if (!btn) continue;
+      let span = btn.querySelector('.n');
+      if (!n) { if (span) span.remove(); continue; }
+      if (!span) { span = h('span', { class: 'n' }); btn.append(span); }
+      span.textContent = String(n);
+    }
+  }
+  function changed() { refreshCounts(); scheduleSave(); }
+
+  // ---------- KV table ----------
+  function kvTable(list, placeholder) {
+    const table = h('table', { class: 'kv' });
+    const rebuild = (focus) => {
+      const fresh = kvTable(list, placeholder);
+      table.replaceWith(fresh);
+      if (focus) {
+        const inp = fresh.querySelectorAll('tbody tr')[focus.row]?.querySelectorAll('input.cell')[focus.col];
+        if (inp) { inp.focus(); const n = inp.value.length; inp.setSelectionRange(n, n); }
+      }
+    };
+    const body = h('tbody');
+    list.forEach((kv, i) => {
+      const tr = h('tr', { class: kv.enabled === false ? 'off' : '' });
+      tr.append(
+        h('td', { class: 'cb' }, h('input', { type: 'checkbox', title: 'Enabled', 'aria-label': 'Enabled', checked: kv.enabled !== false, onchange: (e) => {
+          if (e.target.checked) delete kv.enabled; else kv.enabled = false;
+          tr.classList.toggle('off', kv.enabled === false); changed();
+        } })),
+        h('td', null, h('input', { class: 'cell', placeholder: placeholder[0], 'aria-label': placeholder[0], spellcheck: 'false', value: kv.name, oninput: (e) => { kv.name = e.target.value; changed(); } })),
+        h('td', null, h('input', { class: 'cell', placeholder: placeholder[1], 'aria-label': placeholder[1], spellcheck: 'false', value: kv.value, oninput: (e) => { kv.value = e.target.value; changed(); } })),
+        h('td', { class: 'del' }, h('button', { class: 'ib', title: 'Remove row', 'aria-label': 'Remove row', onclick: () => { list.splice(i, 1); changed(); rebuild(); } }, '\u00d7')));
+      body.append(tr);
+    });
+    const ghostInput = (col) => h('input', { class: 'cell', placeholder: col === 0 ? 'Add ' + placeholder[0] : placeholder[1], 'aria-label': 'New ' + placeholder[col], spellcheck: 'false', oninput: (e) => {
+      const kv = { name: '', value: '' };
+      kv[col === 0 ? 'name' : 'value'] = e.target.value;
+      list.push(kv); changed(); rebuild({ row: list.length - 1, col });
+    } });
+    body.append(h('tr', { class: 'ghost' }, h('td', { class: 'cb' }), h('td', null, ghostInput(0)), h('td', null, ghostInput(1)), h('td', { class: 'del' })));
+    table.append(h('thead', null, h('tr', null, h('th', { class: 'cb' }), h('th', null, placeholder[0]), h('th', null, placeholder[1]), h('th', { class: 'del' }))), body);
+    return table;
+  }
+
+  // ---------- panes ----------
+  function codeArea(value, onInput, cls) {
+    return h('textarea', { class: 't code ' + (cls || ''), spellcheck: 'false', value: value || '', oninput: (e) => { onInput(e.target.value); scheduleSave(); } });
   }
 
   function bodyEditor() {
     const b = req.body;
-    const sel = h('select', { onchange: (e) => { b.type = e.target.value; if ((b.type === 'form-urlencoded' || b.type === 'form-data') && !b.form) b.form = []; scheduleSave(); render(); } },
-      BODY_TYPES.map(([v, l]) => h('option', { value: v, selected: v === b.type ? true : undefined }, l)));
-    sel.value = b.type;
-    const out = h('div', { class: 'body-editor' }, h('div', { class: 'row' }, h('label', null, 'Type '), sel));
+    const out = h('div', { class: 'pane-body' }, seg(BODY_TYPES, b.type, (t) => {
+      b.type = t;
+      if ((t === 'form-urlencoded' || t === 'form-data') && !b.form) b.form = [];
+      scheduleSave(); renderRequest();
+    }, 'Body type'));
     if (b.type === 'json' || b.type === 'text' || b.type === 'xml') {
-      const ta = h('textarea', { class: 'code', spellcheck: 'false', value: b.content || '', oninput: (e) => { b.content = e.target.value; scheduleSave(); } });
-      out.append(ta);
+      out.append(codeArea(b.content, (v) => { b.content = v; }));
       if (b.type === 'json') {
-        out.append(h('button', { class: 'link', onclick: () => { try { b.content = JSON.stringify(JSON.parse(b.content || ''), null, 2); scheduleSave(); render(); } catch (err) { showError('Body is not valid JSON (variables like {{x}} must be inside quotes to format).'); } } }, 'Format JSON'));
+        out.append(h('div', { class: 'row' }, h('button', { class: 'btn2', onclick: () => {
+          try { b.content = JSON.stringify(JSON.parse(b.content || ''), null, 2); scheduleSave(); renderRequest(); } catch (err) { showError('Body is not valid JSON (variables like {{x}} must be inside quotes to format).'); }
+        } }, 'Format JSON')));
       }
     } else if (b.type === 'form-urlencoded' || b.type === 'form-data') {
       b.form = b.form || [];
-      out.append(kvTable(b.form, scheduleSave, ['field', 'value']));
+      out.append(kvTable(b.form, ['field', 'value']));
     } else if (b.type === 'graphql') {
-      out.append(h('div', { class: 'label' }, 'Query'));
-      out.append(h('textarea', { class: 'code', spellcheck: 'false', value: b.content || '', oninput: (e) => { b.content = e.target.value; scheduleSave(); } }));
-      out.append(h('div', { class: 'label' }, 'Variables (JSON)'));
-      out.append(h('textarea', { class: 'code small', spellcheck: 'false', value: b.variables || '', oninput: (e) => { b.variables = e.target.value; scheduleSave(); } }));
+      out.append(h('div', { class: 'gql' },
+        h('div', null, h('div', { class: 'label' }, 'Query'), codeArea(b.content, (v) => { b.content = v; })),
+        h('div', null, h('div', { class: 'label' }, 'Variables (JSON)'), codeArea(b.variables, (v) => { b.variables = v; }))));
     } else {
       out.append(h('p', { class: 'muted' }, 'This request has no body.'));
     }
@@ -99,49 +251,83 @@
 
   function authEditor() {
     const a = req.auth;
-    const sel = h('select', { onchange: (e) => {
-      const t = e.target.value;
+    const out = h('div', { class: 'pane-body' }, seg(AUTH_TYPES, a.type, (t) => {
       if (t === 'basic') req.auth = { type: 'basic', username: '', password: '' };
       else if (t === 'bearer') req.auth = { type: 'bearer', token: '' };
       else req.auth = { type: 'none' };
-      scheduleSave(); render();
-    } }, [['none', 'No auth'], ['basic', 'Basic'], ['bearer', 'Bearer token']].map(([v, l]) => h('option', { value: v }, l)));
-    sel.value = a.type;
-    const out = h('div', { class: 'auth-editor' }, h('div', { class: 'row' }, h('label', null, 'Type '), sel));
-    const field = (label, key, type) => h('div', { class: 'row' }, h('label', { class: 'w' }, label),
-      h('input', { type: type || 'text', class: 'grow', value: a[key] || '', placeholder: key === 'token' || key === 'password' ? 'use {{VAR}} from .env for secrets' : '', oninput: (e) => { a[key] = e.target.value; scheduleSave(); } }));
+      scheduleSave(); renderRequest();
+    }, 'Auth type'));
+    const field = (label, key, type) => h('label', { class: 'row' }, h('span', { class: 'w' }, label),
+      h('input', { type: type || 'text', class: 't grow mono', spellcheck: 'false', value: a[key] || '', placeholder: key === 'token' || key === 'password' ? 'use {{VAR}} from .env for secrets' : '', oninput: (e) => { a[key] = e.target.value; scheduleSave(); } }));
     if (a.type === 'basic') out.append(field('Username', 'username'), field('Password', 'password', 'password'));
     if (a.type === 'bearer') {
       out.append(field('Token', 'token', 'password'));
-      out.append(h('div', { class: 'row' }, h('label', { class: 'w' }, 'Prefix'),
-        h('input', { class: 'grow', value: a.prefix === undefined ? 'Bearer' : a.prefix, oninput: (e) => { if (e.target.value === 'Bearer') delete a.prefix; else a.prefix = e.target.value; scheduleSave(); } })));
+      out.append(h('label', { class: 'row' }, h('span', { class: 'w' }, 'Prefix'),
+        h('input', { class: 't grow mono', value: a.prefix === undefined ? 'Bearer' : a.prefix, oninput: (e) => { if (e.target.value === 'Bearer') delete a.prefix; else a.prefix = e.target.value; scheduleSave(); } })));
     }
     if (a.type !== 'none') out.append(h('p', { class: 'muted' }, 'Tip: keep secrets out of git. Put them in .env (e.g. API_TOKEN=...) and reference them as {{API_TOKEN}}.'));
     return out;
   }
 
   function settingsEditor() {
-    return h('div', { class: 'settings' },
-      h('div', { class: 'row' }, h('label', { class: 'w' }, 'Name'), h('input', { class: 'grow', value: req.name, oninput: (e) => { req.name = e.target.value; scheduleSave(); } })),
-      h('div', { class: 'row' }, h('label', { class: 'w' }, 'Expected status'),
-        h('input', { type: 'number', min: '100', max: '599', placeholder: 'any 2xx', value: req.expect && req.expect.status ? String(req.expect.status) : '', oninput: (e) => {
+    return h('div', { class: 'pane-body' },
+      h('label', { class: 'row' }, h('span', { class: 'w' }, 'Name'), h('input', { class: 't grow', value: req.name, oninput: (e) => { req.name = e.target.value; scheduleSave(); } })),
+      h('label', { class: 'row' }, h('span', { class: 'w' }, 'Expected status'),
+        h('input', { type: 'number', class: 't num', min: '100', max: '599', placeholder: 'any 2xx', value: req.expect && req.expect.status ? String(req.expect.status) : '', oninput: (e) => {
           const v = parseInt(e.target.value, 10);
           if (v >= 100 && v <= 599) req.expect = { status: v }; else delete req.expect;
           scheduleSave();
-        } }), h('span', { class: 'muted' }, ' used by the collection runner')),
+        } }), h('span', { class: 'muted' }, 'used by the collection runner')),
       h('div', { class: 'label' }, 'Notes'),
-      h('textarea', { class: 'small', value: req.docs || '', oninput: (e) => { if (e.target.value) req.docs = e.target.value; else delete req.docs; scheduleSave(); } }),
-      h('p', { class: 'muted' }, 'Stored in ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); vscode.postMessage({ type: 'openFile' }); } }, file), ' - plain JSON, safe to commit.'));
+      h('textarea', { class: 't notes', value: req.docs || '', oninput: (e) => { if (e.target.value) req.docs = e.target.value; else delete req.docs; scheduleSave(); } }));
   }
 
-  // ---------- Response side ----------
-  function fmtSize(n) {
-    if (n < 1024) return n + ' B';
-    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
-    return (n / 1024 / 1024).toFixed(2) + ' MB';
+  // ---------- request section ----------
+  function showError(msg) {
+    const el = document.getElementById('err');
+    if (el) { el.textContent = msg; el.hidden = !msg; }
   }
 
-  // Tiny JSON highlighter producing DOM nodes (no innerHTML).
+  function renderRequest() {
+    const sec = document.getElementById('req');
+    if (!req) { sec.replaceChildren(h('p', { class: 'muted pad' }, 'Loading...')); return; }
+    const methodSel = h('select', { class: 't method m ' + req.method, 'aria-label': 'Method', onchange: (e) => { req.method = e.target.value; scheduleSave(); methodSel.className = 't method m ' + req.method; } },
+      METHODS.map((m) => h('option', { value: m, class: 'm ' + m }, m)));
+    methodSel.value = req.method;
+    urlInput = h('input', { id: 'url', class: 'url', 'aria-label': 'URL', placeholder: 'https://api.example.com/items or {{baseUrl}}/items', value: req.url, spellcheck: 'false', autocomplete: 'off',
+      oninput: (e) => { req.url = e.target.value; paintUrl(); scheduleSave(); },
+      onscroll: () => { urlHl.scrollLeft = urlInput.scrollLeft; },
+      onkeyup: () => { urlHl.scrollLeft = urlInput.scrollLeft; },
+      onmousemove: urlHover,
+      onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } } });
+    urlHl = h('div', { class: 'url-hl mono', 'aria-hidden': 'true' });
+    const sendBtn = sending
+      ? h('button', { class: 'btn', onclick: () => vscode.postMessage({ type: 'cancel' }) }, 'Cancel')
+      : h('button', { class: 'btn', title: 'Send (Ctrl+Enter)', onclick: send }, 'Send');
+    const envBtn = h('button', { class: 'btn2 env', title: 'Switch environment', onclick: () => vscode.postMessage({ type: 'switchEnv' }) },
+      h('span', { class: 'muted' }, 'env '), envName || 'none');
+
+    const top = h('div', { class: 'urlbar' }, methodSel, h('div', { class: 'urlwrap' }, urlHl, urlInput), envBtn, sendBtn,
+      h('button', { class: 'btn2', title: 'Save now (saves automatically)', onclick: saveNow }, 'Save'));
+    const sub = h('div', { class: 'subline' },
+      h('a', { href: '#', class: 'filelink mono', title: 'Open the request file', onclick: (e) => { e.preventDefault(); vscode.postMessage({ type: 'openFile' }); } }, file),
+      h('span', { id: 'varline', class: 'err', hidden: !varLine }, varLine));
+
+    let pane;
+    if (ui.activeTab === 'params') pane = kvTable(req.params, ['name', 'value']);
+    else if (ui.activeTab === 'headers') pane = kvTable(req.headers, ['header', 'value']);
+    else if (ui.activeTab === 'body') pane = bodyEditor();
+    else if (ui.activeTab === 'auth') pane = authEditor();
+    else pane = settingsEditor();
+
+    sec.replaceChildren(top, sub,
+      h('div', { id: 'err', class: 'error-box', hidden: true }),
+      subtabs(reqTabs(), ui.activeTab, (t) => { ui.activeTab = t; persist(); renderRequest(); }),
+      h('div', { class: 'pane' }, pane));
+    paintUrl();
+  }
+
+  // ---------- response section ----------
   function highlightJson(text) {
     const pre = h('pre', { class: 'code-view' });
     const re = /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
@@ -160,101 +346,106 @@
     return pre;
   }
 
+  function fmtSize(n) {
+    return n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+  }
+  function statusClass(r) {
+    return r.error || r.status === 0 ? 'err' : r.status < 300 ? 'ok' : r.status < 400 ? 'redir' : 'err';
+  }
+
   function responseBody(r) {
     if (r.error) return h('div', { class: 'error-box' }, r.error);
-    if (r.binary) return h('p', { class: 'muted' }, `Binary response (${r.contentType || 'unknown type'}, ${fmtSize(r.sizeBytes)}) - not displayed.`);
+    if (r.binary) return h('p', { class: 'muted pad' }, `Binary response (${r.contentType || 'unknown type'}) - not displayed.`);
+    const box = h('div', { class: 'resp-body' });
+    if (r.truncated) box.append(h('p', { class: 'muted' }, 'Response truncated to 5 MB for display.'));
+    if (ui.respMode === 'raw') { box.append(h('pre', { class: 'code-view' }, r.body)); return box; }
     let text = r.body;
     let isJson = false;
     if (/json/i.test(r.contentType) || /^\s*[[{]/.test(text)) {
       try { text = JSON.stringify(JSON.parse(text), null, 2); isJson = true; } catch (e) { /* not json */ }
     }
-    const box = h('div', null);
-    if (r.truncated) box.append(h('p', { class: 'muted' }, 'Response truncated to 5 MB for display.'));
     box.append(isJson && text.length < 2000000 ? highlightJson(text) : h('pre', { class: 'code-view' }, text));
     return box;
   }
 
-  function responseView() {
-    const wrap = h('section', { class: 'response', 'aria-live': 'polite' });
+  function historyStrip() {
+    if (!historyItems.length) return null;
+    return h('div', { class: 'hist', role: 'list', 'aria-label': 'History (memory only)' },
+      h('span', { class: 'muted' }, 'History'),
+      historyItems.map((it) => h('button', {
+        class: 'chip' + (it.i === selectedHist ? ' on' : ''), role: 'listitem',
+        title: `${it.method} at ${it.at} - ${it.timeMs} ms`,
+        onclick: () => vscode.postMessage({ type: 'history', index: it.i }),
+      }, h('span', { class: 'st-' + (it.error || !it.status ? 'err' : it.status < 300 ? 'ok' : it.status < 400 ? 'redir' : 'err') }, it.status ? String(it.status) : 'ERR'), ' ', it.at)));
+  }
+
+  function renderResponse() {
+    const sec = document.getElementById('resp');
+    if (sending) { sec.replaceChildren(h('p', { class: 'muted pad' }, 'Sending...')); return; }
     if (!lastEntry) {
-      wrap.append(h('p', { class: 'muted' }, 'Send the request to see the response. Shortcut: Ctrl+Enter (or Ctrl+Alt+Enter).'));
-      return wrap;
+      sec.replaceChildren(h('p', { class: 'muted pad' }, 'Send the request to see the response. Shortcut: Ctrl+Enter (or Ctrl+Alt+Enter).'));
+      return;
     }
     const r = lastEntry.response;
-    const cls = r.status === 0 ? 'err' : r.status < 300 ? 'ok' : r.status < 400 ? 'redir' : 'err';
-    wrap.append(h('div', { class: 'resp-meta' },
-      h('span', { class: 'status ' + cls }, r.status ? `${r.status} ${r.statusText}` : 'Error'),
-      h('span', null, `${r.timeMs} ms`),
-      h('span', null, fmtSize(r.sizeBytes)),
-      h('button', { class: 'link', onclick: () => vscode.postMessage({ type: 'copy', text: r.body }) }, 'Copy body')));
-    wrap.append(tabs([['body', 'Body'], ['headers', `Headers (${r.headers.length})`]], respTab, (t) => { respTab = t; render(); }));
-    if (respTab === 'headers') {
-      const tbl = h('table', { class: 'headers' });
-      for (const [k, v] of r.headers) tbl.append(h('tr', null, h('td', { class: 'hk' }, k), h('td', null, v)));
-      wrap.append(tbl);
-    } else {
-      wrap.append(responseBody(r));
+    const bar = h('div', { class: 'statusbar' },
+      h('span', { class: 'status st-' + statusClass(r) }, r.status ? `${r.status} ${r.statusText}` : 'Error'),
+      h('span', { class: 'muted' }, `${r.timeMs} ms`),
+      h('span', { class: 'muted' }, fmtSize(r.sizeBytes || 0)),
+      h('span', { class: 'muted' }, 'env ', lastEntry.env || 'none'),
+      missingVars.length ? h('span', { class: 'warn' }, 'sent with unresolved: ' + missingVars.join(', ')) : null,
+      h('span', { class: 'grow' }),
+      h('button', { class: 'ib', title: 'Copy response body', onclick: () => vscode.postMessage({ type: 'copy', text: r.body }) }, 'Copy'));
+    const tabsEl = subtabs([['body', 'Body', ''], ['headers', 'Headers', r.headers.length || '']], ui.respTab, (t) => { ui.respTab = t; persist(); renderResponse(); });
+    if (ui.respTab === 'body' && !r.error && !r.binary) {
+      tabsEl.append(h('span', { class: 'grow' }), seg([['pretty', 'Pretty'], ['raw', 'Raw']], ui.respMode, (m) => { ui.respMode = m; persist(); renderResponse(); }, 'Body view'));
     }
-    return wrap;
+    let content;
+    if (ui.respTab === 'headers') {
+      content = h('table', { class: 'grid' }, h('tbody', null, r.headers.map(([k, v]) => h('tr', null, h('td', { class: 'hk mono' }, k), h('td', { class: 'mono' }, v)))));
+    } else content = responseBody(r);
+    sec.replaceChildren(historyStrip() || '', bar, tabsEl, h('div', { class: 'resp-pane' }, content));
   }
 
-  let historyItems = [];
-  let missingVars = [];
-  let envName = null;
-  let sending = false;
+  function render() { renderRequest(); renderResponse(); }
 
-  function showError(msg) {
-    const el = document.getElementById('err');
-    if (el) { el.textContent = msg; el.hidden = !msg; }
-  }
-
-  function render() {
-    const app = document.getElementById('app');
-    if (!req) { app.replaceChildren(h('p', { class: 'muted' }, 'Loading...')); return; }
-    const methodSel = h('select', { class: 'method m-' + req.method, 'aria-label': 'Method', onchange: (e) => { req.method = e.target.value; scheduleSave(); render(); } },
-      METHODS.map((m) => h('option', { value: m }, m)));
-    methodSel.value = req.method;
-    const url = h('input', { id: 'url', class: 'url', 'aria-label': 'URL', placeholder: 'https://api.example.com/items or {{baseUrl}}/items', value: req.url, spellcheck: 'false',
-      oninput: (e) => { req.url = e.target.value; scheduleSave(); },
-      onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } } });
-    const sendBtn = sending
-      ? h('button', { class: 'primary', onclick: () => vscode.postMessage({ type: 'cancel' }) }, 'Cancel')
-      : h('button', { class: 'primary', onclick: send }, 'Send');
-
-    const top = h('div', { class: 'topbar' }, methodSel, url, sendBtn);
-    const envBar = h('div', { class: 'envbar' },
-      h('span', { class: 'muted' }, 'Environment: '),
-      h('a', { href: '#', onclick: (e) => { e.preventDefault(); vscode.postMessage({ type: 'switchEnv' }); } }, envName || 'none'),
-      missingVars.length ? h('span', { class: 'warn' }, `  Unresolved: ${missingVars.map((v) => '{{' + v + '}}').join(', ')}`) : null);
-
-    const tabBar = tabs([
-      ['params', `Params${countEnabled(req.params) ? ' (' + countEnabled(req.params) + ')' : ''}`],
-      ['headers', `Headers${countEnabled(req.headers) ? ' (' + countEnabled(req.headers) + ')' : ''}`],
-      ['body', `Body${req.body.type !== 'none' ? ' *' : ''}`],
-      ['auth', `Auth${req.auth.type !== 'none' ? ' *' : ''}`],
-      ['settings', 'Settings'],
-    ], activeTab, (t) => { activeTab = t; render(); });
-
-    let pane;
-    if (activeTab === 'params') pane = kvTable(req.params, scheduleSave, ['name', 'value']);
-    else if (activeTab === 'headers') pane = kvTable(req.headers, scheduleSave, ['Header', 'value']);
-    else if (activeTab === 'body') pane = bodyEditor();
-    else if (activeTab === 'auth') pane = authEditor();
-    else pane = settingsEditor();
-
-    const hist = historyItems.length > 1
-      ? h('div', { class: 'history' }, h('label', null, 'History (memory only) '),
-        h('select', { onchange: (e) => vscode.postMessage({ type: 'history', index: Number(e.target.value) }) },
-          historyItems.map((it) => h('option', { value: String(it.i) }, it.label))))
-      : null;
-
-    app.replaceChildren(
-      h('h1', { class: 'title' }, req.name),
-      top, envBar,
-      h('div', { id: 'err', class: 'error-box', hidden: true }),
-      h('section', { class: 'request' }, tabBar, h('div', { class: 'pane' }, pane)),
-      hist,
-      sending ? h('p', { class: 'muted' }, 'Sending...') : responseView());
+  // ---------- layout: split + splitter ----------
+  function buildLayout() {
+    const layout = h('div', { class: 'layout', id: 'layout' },
+      h('section', { class: 'req', id: 'req' }),
+      h('div', { class: 'splitter', id: 'splitter', role: 'separator', tabindex: '0', 'aria-label': 'Resize request and response' }),
+      h('section', { class: 'resp', id: 'resp', 'aria-live': 'polite' }));
+    document.getElementById('app').replaceChildren(layout);
+    const setSplit = (r) => {
+      ui.split = Math.min(0.85, Math.max(0.15, r));
+      layout.style.setProperty('--split', (ui.split * 100).toFixed(2) + '%');
+    };
+    setSplit(ui.split);
+    const splitter = document.getElementById('splitter');
+    splitter.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      splitter.setPointerCapture(e.pointerId);
+      layout.classList.add('dragging');
+      const move = (ev) => {
+        const rect = layout.getBoundingClientRect();
+        setSplit(layout.classList.contains('side') ? (ev.clientX - rect.left) / rect.width : (ev.clientY - rect.top) / rect.height);
+      };
+      const up = () => {
+        splitter.removeEventListener('pointermove', move);
+        splitter.removeEventListener('pointerup', up);
+        layout.classList.remove('dragging');
+        persist();
+      };
+      splitter.addEventListener('pointermove', move);
+      splitter.addEventListener('pointerup', up);
+    });
+    splitter.addEventListener('keydown', (e) => {
+      const side = layout.classList.contains('side');
+      const d = (side ? { ArrowLeft: -1, ArrowRight: 1 } : { ArrowUp: -1, ArrowDown: 1 })[e.key];
+      if (d) { e.preventDefault(); setSplit(ui.split + d * 0.05); persist(); }
+    });
+    const applyWide = () => layout.classList.toggle('side', layout.clientWidth > WIDE_PX);
+    new ResizeObserver(applyWide).observe(layout);
+    applyWide();
   }
 
   window.addEventListener('keydown', (e) => {
@@ -263,21 +454,34 @@
 
   window.addEventListener('message', (ev) => {
     const m = ev.data;
+    if (!m || typeof m !== 'object') return;
     switch (m.type) {
       case 'load': {
         const focusedId = document.activeElement && document.activeElement.id;
-        req = m.request; file = m.file; render();
+        req = m.request; file = m.file; renderRequest();
         if (focusedId) { const el = document.getElementById(focusedId); if (el) el.focus(); }
+        scheduleVars(true);
         break;
       }
-      case 'env': envName = m.active; render(); break;
-      case 'sending': sending = true; missingVars = m.missing || []; render(); break;
+      case 'env': envName = m.active; renderRequest(); renderResponse(); break;
+      case 'vars':
+        varInfo = new Map((Array.isArray(m.info) ? m.info : []).map((v) => [v.name, v]));
+        varLine = typeof m.line === 'string' ? m.line : '';
+        paintUrl(); paintMeta();
+        break;
+      case 'sending': sending = true; missingVars = m.missing || []; renderRequest(); renderResponse(); break;
       case 'response':
-        sending = false; lastEntry = m.entry; if (m.history) historyItems = m.history; missingVars = m.missing || missingVars; render(); break;
-      case 'error': sending = false; render(); showError(m.message); break;
+        sending = false; lastEntry = m.entry;
+        if (m.history) historyItems = m.history;
+        selectedHist = typeof m.selected === 'number' ? m.selected : 0;
+        missingVars = m.missing || [];
+        renderRequest(); renderResponse(); break;
+      case 'error': sending = false; renderRequest(); renderResponse(); showError(m.message); break;
       case 'triggerSend': send(); break;
     }
   });
 
+  buildLayout();
+  render();
   vscode.postMessage({ type: 'ready' });
 })();

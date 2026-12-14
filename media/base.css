@@ -1,0 +1,85 @@
+/* Plainwire shared design tokens. Every color goes through var(--vscode-*) first;
+   --fb-* fallbacks only apply when a theme variable is missing. */
+:root {
+  --fb-btn: #0e7c7b; --fb-teal: #2fb8a8;
+  --fb-get: #4ec97a; --fb-post: #e0a43a; --fb-put: #4a9eff; --fb-patch: #b392f0; --fb-del: #f14c4c;
+  --fb-ok: #4ec97a; --fb-err: #f14c4c; --fb-warn: #cca700;
+  --bg: var(--vscode-editor-background, #1e1e1e);
+  --side: var(--vscode-sideBar-background, #181818);
+  --panel: var(--vscode-panel-background, #1f1f1f);
+  --fg: var(--vscode-foreground, #cccccc);
+  --muted: var(--vscode-descriptionForeground, #9d9d9d);
+  --border: var(--vscode-panel-border, #2b2b2b);
+  --input: var(--vscode-input-background, #313131);
+  --input-fg: var(--vscode-input-foreground, var(--fg));
+  --input-border: var(--vscode-input-border, #3c3c3c);
+  --hover: var(--vscode-list-hoverBackground, #2a2d2e);
+  --sel: var(--vscode-list-activeSelectionBackground, #04395e);
+  --focus: var(--vscode-focusBorder, #0078d4);
+  --btn: var(--fb-btn); --btn-fg: #ffffff;
+  --btn2: var(--vscode-button-secondaryBackground, #313131);
+  --btn2-fg: var(--vscode-button-secondaryForeground, var(--fg));
+  --teal: var(--fb-teal);
+  --get: var(--fb-get); --post: var(--fb-post); --put: var(--fb-put); --patch: var(--fb-patch); --del: var(--fb-del);
+  --ok: var(--vscode-testing-iconPassed, var(--fb-ok));
+  --err: var(--vscode-errorForeground, var(--fb-err));
+  --warn: var(--vscode-editorWarning-foreground, var(--fb-warn));
+  --code-bg: var(--vscode-textCodeBlock-background, rgba(127,127,127,.1));
+  --j-key: var(--vscode-symbolIcon-propertyForeground, #9cdcfe);
+  --j-str: var(--vscode-debugTokenExpression-string, #ce9178);
+  --j-num: var(--vscode-debugTokenExpression-number, #b5cea8);
+  --j-bool: var(--vscode-debugTokenExpression-boolean, #569cd6);
+  --mono: var(--vscode-editor-font-family, Consolas, Menlo, monospace);
+  --ui: var(--vscode-font-family, system-ui, sans-serif);
+  --fs: var(--vscode-font-size, 13px);
+  --mfs: var(--vscode-editor-font-size, 12.5px);
+}
+/* Light and high-contrast-light themes: darker variants for contrast. */
+body.vscode-light, body.vscode-high-contrast-light {
+  --fb-btn: #0b6e6d; --fb-teal: #0b7c72;
+  --fb-get: #1a7f37; --fb-post: #9a6700; --fb-put: #0969da; --fb-patch: #8250df; --fb-del: #cf222e;
+  --fb-ok: #1a7f37; --fb-err: #cf222e; --fb-warn: #9a6700;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: var(--fs)/1.45 var(--ui); }
+button, input, select, textarea { font: inherit; color: inherit; }
+.mono { font-family: var(--mono); font-size: var(--mfs); }
+.muted { color: var(--muted); }
+.warn { color: var(--warn); }
+.err { color: var(--err); }
+.ok { color: var(--ok); }
+a { color: var(--vscode-textLink-foreground, var(--teal)); }
+:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }
+/* method badge: colored text, not pills */
+.m { font: 600 10.5px/1 var(--mono); letter-spacing: .02em; display: inline-block; min-width: 34px; }
+.m.GET { color: var(--get); } .m.POST { color: var(--post); } .m.PUT { color: var(--put); }
+.m.PATCH { color: var(--patch); } .m.DELETE { color: var(--del); }
+/* buttons */
+.btn { background: var(--btn); color: var(--btn-fg); border: 1px solid transparent; border-radius: 2px; padding: 4px 12px; cursor: pointer; font-weight: 500; }
+.btn:hover { filter: brightness(1.1); }
+.btn2 { background: var(--btn2); color: var(--btn2-fg); border: 1px solid transparent; border-radius: 2px; padding: 4px 10px; cursor: pointer; }
+.btn2:hover { background: var(--vscode-button-secondaryHoverBackground, var(--hover)); }
+.ib { background: none; border: none; color: var(--muted); cursor: pointer; padding: 2px 4px; border-radius: 2px; line-height: 1; }
+.ib:hover { background: var(--hover); color: var(--fg); }
+input.t, select.t, textarea.t { background: var(--input); color: var(--input-fg); border: 1px solid var(--input-border); border-radius: 2px; padding: 3px 6px; outline: none; }
+input.t:focus, select.t:focus, textarea.t:focus { border-color: var(--focus); }
+/* sub-tabs with counts */
+.subtabs { display: flex; border-bottom: 1px solid var(--border); padding: 0 8px; }
+.subtabs .st { background: none; border: none; border-bottom: 1px solid transparent; margin-bottom: -1px; padding: 6px 10px; font-size: 12px; color: var(--muted); cursor: pointer; border-radius: 0; }
+.subtabs .st.on { color: var(--fg); border-bottom-color: var(--teal); }
+.subtabs .st .n { font-size: 10.5px; color: var(--teal); margin-left: 3px; }
+/* KV table */
+table.kv { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+table.kv th { font-weight: 500; text-align: left; color: var(--muted); font-size: 11px; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+table.kv td { padding: 0; border-bottom: 1px solid var(--border); height: 26px; }
+table.kv td.cb { width: 28px; text-align: center; }
+table.kv td input.cell { width: 100%; background: transparent; border: 1px solid transparent; padding: 3px 6px; font-family: var(--mono); font-size: var(--mfs); outline: none; color: var(--fg); }
+table.kv td input.cell:focus { border-color: var(--focus); background: var(--input); }
+table.kv tr.off td input.cell { text-decoration: line-through; color: var(--muted); }
+table.kv tr.ghost td input.cell { color: var(--muted); }
+/* generic data table (runner, import report) */
+table.grid { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+table.grid th { font-weight: 500; text-align: left; color: var(--muted); font-size: 11px; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+table.grid td { padding: 3px 8px; border-bottom: 1px solid var(--border); height: 26px; vertical-align: top; }
+.pill { display: inline-block; font-size: 11px; padding: 0 6px; border: 1px solid var(--border); border-radius: 2px; }
+.code-view { font-family: var(--mono); font-size: var(--mfs); white-space: pre-wrap; word-break: break-word; background: var(--code-bg); padding: 8px; border-radius: 2px; margin: 0; }

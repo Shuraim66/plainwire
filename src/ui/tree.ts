@@ -10,7 +10,7 @@ export class RequestTree implements vscode.TreeDataProvider<Node> {
   readonly onDidChangeTreeData = this.emitter.event;
   private root: FolderNode | undefined;
 
-  constructor(private apiDir: () => string | undefined) {}
+  constructor(private apiDir: () => string | undefined, private extensionUri?: vscode.Uri) {}
 
   refresh(): void {
     this.root = undefined;
@@ -57,9 +57,18 @@ export class RequestTree implements vscode.TreeDataProvider<Node> {
     const item = new vscode.TreeItem(el.name, vscode.TreeItemCollapsibleState.None);
     item.contextValue = 'request';
     item.id = el.file;
-    item.description = el.error ? 'invalid file' : el.method;
+    // resourceUri lets SCM/problem decorations show; the explicit label (el.name) is kept.
+    item.resourceUri = vscode.Uri.file(el.file);
+    item.description = el.error ? 'invalid file' : undefined;
     item.tooltip = el.error ? `${path.basename(el.file)}: ${el.error}` : `${el.method} - ${path.basename(el.file)}`;
-    item.iconPath = el.error ? new vscode.ThemeIcon('warning') : new vscode.ThemeIcon(methodIcon(el.method));
+    if (el.error) item.iconPath = new vscode.ThemeIcon('warning');
+    else if (this.extensionUri) {
+      const icon = methodIconFiles(el.method);
+      item.iconPath = {
+        light: vscode.Uri.joinPath(this.extensionUri, 'media', 'methods', icon.light),
+        dark: vscode.Uri.joinPath(this.extensionUri, 'media', 'methods', icon.dark),
+      };
+    } else item.iconPath = new vscode.ThemeIcon('globe');
     item.command = el.error
       ? { command: 'vscode.open', title: 'Open File', arguments: [vscode.Uri.file(el.file)] }
       : { command: 'plainwire.openRequest', title: 'Open Request', arguments: [el] };
@@ -67,18 +76,11 @@ export class RequestTree implements vscode.TreeDataProvider<Node> {
   }
 }
 
-function methodIcon(m: string): string {
-  switch (m) {
-    case 'GET':
-      return 'arrow-down';
-    case 'POST':
-      return 'arrow-up';
-    case 'PUT':
-    case 'PATCH':
-      return 'edit';
-    case 'DELETE':
-      return 'trash';
-    default:
-      return 'globe';
-  }
+const ICON_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
+
+/** Map an HTTP method to its badge icon file names in media/methods (pure). */
+export function methodIconFiles(method: string): { light: string; dark: string } {
+  const m = (method || '').toUpperCase();
+  const base = ICON_METHODS.has(m) ? m : 'OTHER';
+  return { light: `${base}-light.svg`, dark: `${base}.svg` };
 }

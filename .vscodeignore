@@ -2,6 +2,10 @@
 !dist/extension.js
 !media/editor.js
 !media/editor.css
+!media/base.css
+!media/runner.css
+!media/import.css
+!media/methods/*.svg
 !media/icon.png
 !media/activity.svg
 !package.json

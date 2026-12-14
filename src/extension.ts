@@ -49,7 +49,7 @@ function requirePaths(): { root: string; apiDir: string } | undefined {
 export function activate(ctx: vscode.ExtensionContext): void {
   const out = vscode.window.createOutputChannel('Plainwire');
   const env = new EnvManager(ctx, paths);
-  const tree = new RequestTree(() => paths()?.apiDir);
+  const tree = new RequestTree(() => paths()?.apiDir, ctx.extensionUri);
   const view = vscode.window.createTreeView('plainwire.requests', { treeDataProvider: tree, showCollapseAll: true });
   ctx.subscriptions.push(out, env, view);
 
@@ -208,16 +208,22 @@ export function activate(ctx: vscode.ExtensionContext): void {
       'Import',
     );
     if (ok !== 'Import') return;
+    const entries: { source: string; report: ReturnType<typeof writeImport> }[] = [];
     for (const r of nonEmpty) {
       const report = writeImport(r, p.root, p.apiDir);
+      entries.push({ source: r.source, report });
       out.appendLine(`[import] ${new Date().toISOString()} from ${r.source}`);
       out.appendLine(formatReport(report));
       out.appendLine('');
     }
+    // Skip reasons of sources that produced nothing (non-empty sources carry theirs in their report).
+    const skippedSources = results.filter((r) => !nonEmpty.includes(r)).flatMap((r) => r.skipped);
     if (skipped.length) out.appendLine(`[import] skipped sources:\n  ${skipped.join('\n  ')}`);
     out.show(true);
     tree.refresh();
     env.notifyChanged();
+    const { ImportReportPanel } = await import('./ui/importReport');
+    ImportReportPanel.show(ctx, { root: p.root, entries, skippedSources });
     void vscode.window.showInformationMessage(`Imported ${reqs} request(s). See the "Plainwire" output for details and anything skipped.`);
   };
 

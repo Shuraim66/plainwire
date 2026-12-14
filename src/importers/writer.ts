@@ -24,6 +24,12 @@ export interface WriteReport {
   dotenvFiles: string[];
   warnings: string[];
   skipped: string[];
+  /** Absolute paths of request files and environments.json written (for the import report). */
+  files?: string[];
+  /** Names (never values) of secrets moved out of committed files, grouped by target .env file. */
+  secrets?: { file: string; environment?: string; keys: string[]; added: string[] }[];
+  /** Environment variables whose values could not be read at the source (names only). */
+  unreadable?: { environment: string; keys: string[] }[];
 }
 
 const SECRET_HEADERS = /^(authorization|proxy-authorization|x-api-key|api-key|apikey|x-auth-token|cookie|x-access-token)$/i;
@@ -78,16 +84,16 @@ function scrubFolder(f: ImportFolder, sink: SecretSink): void {
   f.folders.forEach((c) => scrubFolder(c, sink));
 }
 
-function writeFolder(dir: string, f: ImportFolder): void {
+function writeFolder(dir: string, f: ImportFolder, files: string[] = []): void {
   f.requests.forEach((r, i) => {
     if (r.seq === undefined) r.seq = (i + 1) * 10;
-    createRequestFile(dir, r.name, r);
+    files.push(createRequestFile(dir, r.name, r));
   });
-  for (const child of f.folders) writeFolder(createFolder(dir, child.name), child);
+  for (const child of f.folders) writeFolder(createFolder(dir, child.name), child, files);
 }
 
 /** Append keys that don't already exist. Returns true if the file changed. */
-export function appendDotenv(file: string, vars: VarMap, header: string, root = path.dirname(file)): boolean {
+export function appendDotenv(file: string, vars: VarMap, header: string, root = path.dirname(file), added?: string[]): boolean {
   assertSafeTarget(root, file);
   let existing: VarMap = {};
   let text = '';
@@ -97,6 +103,7 @@ export function appendDotenv(file: string, vars: VarMap, header: string, root = 
   }
   const fresh: VarMap = {};
   for (const [k, v] of Object.entries(vars)) if (!Object.hasOwn(existing, k)) fresh[k] = v;
+  if (added) added.push(...Object.keys(fresh));
   if (Object.keys(fresh).length === 0) return false;
   const sep = text && !text.endsWith('\n') ? '\n' : '';
   safeWriteFile(root, file, text + sep + (text ? '\n' : '') + serializeDotenv(fresh, header));
@@ -112,6 +119,9 @@ export function writeImport(result: ImportResult, workspaceRoot: string, apiDir:
     dotenvFiles: [],
     warnings: [...result.warnings],
     skipped: [...result.skipped],
+    files: [],
+    secrets: [],
+    unreadable: [],
   };
   assertSafeTarget(workspaceRoot, path.join(apiDir, ENV_FILE));
   fs.mkdirSync(apiDir, { recursive: true });
@@ -121,7 +131,7 @@ export function writeImport(result: ImportResult, workspaceRoot: string, apiDir:
 
   for (const col of result.collections) {
     const dir = createFolder(apiDir, col.name);
-    writeFolder(dir, col);
+    writeFolder(dir, col, report.files);
     const n = countRequests(col);
     report.collections.push({ name: col.name, dir, requests: n, folders: countFolders(col) });
     report.requests += n;
@@ -154,26 +164,34 @@ export function writeImport(result: ImportResult, workspaceRoot: string, apiDir:
       report.environments.push(name);
       if (Object.keys(secret).length) {
         const dot = path.join(workspaceRoot, `.env.${slugify(name)}`);
-        if (appendDotenv(dot, secret, `Secrets imported from ${result.source} for environment "${name}".\nKeep this file out of git.`, workspaceRoot)) {
+        const added: string[] = [];
+        if (appendDotenv(dot, secret, `Secrets imported from ${result.source} for environment "${name}".\nKeep this file out of git.`, workspaceRoot, added)) {
           report.dotenvFiles.push(dot);
         }
+        report.secrets!.push({ file: dot, environment: name, keys: Object.keys(secret), added });
         report.secretsMoved += Object.keys(secret).length;
         if (slugify(name) !== name) {
           report.warnings.push(`Environment "${name}": secrets written to .env.${slugify(name)}; rename the environment to "${slugify(name)}" or move them so they resolve.`);
         }
       }
       if (env.unreadable.length) {
+        report.unreadable!.push({ environment: name, keys: [...env.unreadable] });
         report.warnings.push(`Environment "${name}": ${env.unreadable.length} encrypted variable(s) could not be imported (${env.unreadable.join(', ')}). Add their values to .env.${slugify(name)}.`);
       }
     }
-    if (envWritable) safeWriteFile(workspaceRoot, envPath, serializeEnvironments(envFile));
+    if (envWritable) {
+      safeWriteFile(workspaceRoot, envPath, serializeEnvironments(envFile));
+      report.files!.push(envPath);
+    }
   }
 
   if (sharedSink.count) {
     const dot = path.join(workspaceRoot, '.env');
-    if (appendDotenv(dot, sharedSink.vars, `Secrets extracted from requests imported from ${result.source}.\nKeep this file out of git.`, workspaceRoot)) {
+    const added: string[] = [];
+    if (appendDotenv(dot, sharedSink.vars, `Secrets extracted from requests imported from ${result.source}.\nKeep this file out of git.`, workspaceRoot, added)) {
       report.dotenvFiles.push(dot);
     }
+    report.secrets!.push({ file: dot, keys: Object.keys(sharedSink.vars), added });
     report.secretsMoved += sharedSink.count;
   }
   return report;
