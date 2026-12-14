@@ -589,6 +589,7 @@
 
     const top = h('div', { class: 'urlbar' }, methodSel, h('div', { class: 'urlwrap' }, urlHl, urlInput), envBtn, sendBtn,
       h('button', { class: 'btn2', title: 'Copy this request as a cURL command ({{VARS}} stay unresolved, so secrets never reach the clipboard)', onclick: () => vscode.postMessage({ type: 'copyCurl', request: req }) }, 'Copy as cURL'),
+      h('button', { class: 'btn2', title: 'Copy as a code snippet: cURL, JavaScript fetch, Python requests or Go net/http ({{VARS}} stay unresolved)', onclick: () => vscode.postMessage({ type: 'copySnippet', request: req }) }, 'Code'),
       h('button', { class: 'btn2', title: 'View, edit or clear stored cookies for the active environment', onclick: () => vscode.postMessage({ type: 'cookies' }) }, 'Cookies'),
       h('button', { class: 'btn2', title: 'Save now (saves automatically)', onclick: saveNow }, 'Save'));
     const sub = h('div', { class: 'subline' },

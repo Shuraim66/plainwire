@@ -142,6 +142,12 @@
         "category": "Plainwire"
       },
       {
+        "command": "plainwire.copyAsSnippet",
+        "title": "Copy as Code Snippet (cURL, fetch, Python, Go)...",
+        "category": "Plainwire",
+        "icon": "$(code)"
+      },
+      {
         "command": "plainwire.manageTrustedHosts",
         "title": "Manage Trusted Hosts",
         "category": "Plainwire"
@@ -241,6 +247,11 @@
           "command": "plainwire.copyAsCurl",
           "when": "view == plainwire.requests && viewItem == request",
           "group": "3_copy@1"
+        },
+        {
+          "command": "plainwire.copyAsSnippet",
+          "when": "view == plainwire.requests && viewItem == request",
+          "group": "3_copy@2"
         },
         {
           "command": "plainwire.importCurl",

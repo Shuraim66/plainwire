@@ -13,12 +13,13 @@ import { sendRequest } from './http/send';
 import { uploadReader } from './ui/uploads';
 import { sessionTokenCache } from './auth/oauth2';
 import { sessionRedactor } from './security/redact';
+import { SNIPPET_LANGS, SnippetLang, toSnippet } from './snippets';
 import { confirmHosts, getTrustedHosts, setTrustedHosts } from './ui/hostGate';
 import { BUILTIN_TRUSTED_HOSTNAMES } from './security/hostTrust';
 import { EnvManager } from './ui/env';
 import { RequestPanel } from './ui/editorPanel';
 import { assertSafeTarget, isInside } from './model/safefs';
-import { CurlParseError, parseCurl, scrubCurlSecrets, toCurl } from './curl';
+import { CurlParseError, parseCurl, scrubCurlSecrets } from './curl';
 import { parseDotenv } from './model/variables';
 import { DEFAULT_REQUESTS_FOLDER, LEGACY_REQUESTS_FOLDER, migrateLegacyFolder, pickFolderSetting, shouldOfferMigration } from './model/folder';
 import { RunnerPanel } from './ui/runnerPanel';
@@ -412,33 +413,53 @@ export function activate(ctx: vscode.ExtensionContext): void {
     }
   });
 
-  reg('plainwire.copyAsCurl', async (node?: Node) => {
-    let file: string | undefined;
+  const pickRequestFile = async (node: Node | undefined, title: string): Promise<string | undefined> => {
     const n = node ?? view.selection[0];
-    if (n?.type === 'request') file = n.file;
-    if (!file) {
-      const root = tree.rootNode();
-      const all = root ? flattenRequests(root) : [];
-      if (!all.length) {
-        void vscode.window.showInformationMessage('Plainwire: no requests to copy.');
-        return;
-      }
-      const base = paths()?.apiDir ?? '';
-      const pick = await vscode.window.showQuickPick(
-        all.map((r) => ({ label: r.name, description: path.relative(base, r.file), file: r.file })),
-        { title: 'Copy request as cURL' },
-      );
-      if (!pick) return;
-      file = pick.file;
+    if (n?.type === 'request') return n.file;
+    const root = tree.rootNode();
+    const all = root ? flattenRequests(root) : [];
+    if (!all.length) {
+      void vscode.window.showInformationMessage('Plainwire: no requests to copy.');
+      return undefined;
     }
+    const base = paths()?.apiDir ?? '';
+    const pick = await vscode.window.showQuickPick(
+      all.map((r) => ({ label: r.name, description: path.relative(base, r.file), file: r.file })),
+      { title },
+    );
+    return pick?.file;
+  };
+
+  /** Copy a snippet. {{variables}} stay unresolved; the session redactor masks any known secret as a backstop. */
+  const copySnippet = async (file: string, lang: SnippetLang): Promise<void> => {
+    const label = SNIPPET_LANGS.find((l) => l.id === lang)!.label;
     try {
-      // {{variables}} are kept as-is so secrets from .env never reach the clipboard.
-      const cmd = toCurl(readRequest(file));
-      await vscode.env.clipboard.writeText(cmd);
-      void vscode.window.showInformationMessage('Plainwire: copied as cURL ({{variables}} left unresolved).');
+      const text = sessionRedactor.redact(toSnippet(readRequest(file), lang));
+      await vscode.env.clipboard.writeText(text);
+      const open = await vscode.window.showInformationMessage(`Plainwire: copied as ${label} ({{variables}} left unresolved, secrets never filled in).`, 'Open in Editor');
+      if (open) {
+        const language = { curl: 'shellscript', fetch: 'javascript', python: 'python', go: 'go' }[lang];
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ content: text, language }), { viewColumn: vscode.ViewColumn.Beside });
+      }
     } catch (e) {
-      void vscode.window.showErrorMessage(`Plainwire: could not copy as cURL: ${(e as Error).message}`);
+      void vscode.window.showErrorMessage(`Plainwire: could not copy as ${label}: ${(e as Error).message}`);
     }
+  };
+
+  reg('plainwire.copyAsCurl', async (node?: Node) => {
+    const file = await pickRequestFile(node, 'Copy request as cURL');
+    if (file) await copySnippet(file, 'curl');
+  });
+
+  reg('plainwire.copyAsSnippet', async (node?: Node, lang?: unknown) => {
+    const file = await pickRequestFile(node, 'Copy request as code snippet');
+    if (!file) return;
+    let id = SNIPPET_LANGS.find((l) => l.id === lang)?.id;
+    if (!id) {
+      const pick = await vscode.window.showQuickPick(SNIPPET_LANGS.map((l) => ({ label: l.label, description: l.detail, id: l.id })), { title: 'Copy as code snippet ({{variables}} stay unresolved)' });
+      id = pick?.id;
+    }
+    if (id) await copySnippet(file, id);
   });
 
   reg('plainwire.manageTrustedHosts', async () => {

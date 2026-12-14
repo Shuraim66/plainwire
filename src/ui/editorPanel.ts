@@ -282,6 +282,10 @@ export class RequestPanel {
         if (m.request) this.save(m.request);
         await vscode.commands.executeCommand('plainwire.copyAsCurl', { type: 'request', file: this.file });
         break;
+      case 'copySnippet':
+        if (m.request) this.save(m.request);
+        await vscode.commands.executeCommand('plainwire.copyAsSnippet', { type: 'request', file: this.file });
+        break;
       case 'copy':
         if (typeof m.text === 'string') await vscode.env.clipboard.writeText(m.text);
         break;

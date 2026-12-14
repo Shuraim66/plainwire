@@ -1,0 +1,1 @@
+curl --max-time 2.5 -X POST --url 'https://api.example.test/avatars' -H 'Authorization: Basic e3t1c2VyfX06e3tQQVNTV09SRH19' --form-string 'title=Profile {{who}}' -F 'avatar=@"fixtures/avatar.png"' -F 'doc=@"docs/a \"b\".pdf";type=application/pdf;filename="report.pdf"'
