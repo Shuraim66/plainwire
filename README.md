@@ -36,6 +36,7 @@ Tip: type `POST Create user` as the request name to pre-select the method.
 | Plainwire: Edit Environments File | - |
 | Plainwire: Import from cURL | - |
 | Copy as cURL (request context menu) | - |
+| Copy as Code Snippet: cURL, JavaScript fetch, Python requests, Go net/http (request context menu, editor **Code** button) | - |
 
 Right-click items in the tree to rename, delete, add folders, or run a folder.
 
@@ -192,6 +193,55 @@ Unresolved variables are left as-is and shown as a warning above the editor.
 
 The Body tab is a real code editor (CodeMirror 6, bundled in the extension, no CDN or network fetch): syntax highlighting and line numbers for JSON and XML, `{{variables}}` highlighted, and the Content-Type that will be sent shown above it (from the body type, or from your own `Content-Type` header, which always wins). Invalid JSON is flagged inline with line and column before you send (unquoted `{{variables}}` are allowed; they are substituted first), and XML is checked for unbalanced tags. **Format JSON** / **Format XML** pretty-print the body. GraphQL variables are highlighted and validated as JSON. Invalid JSON is flagged but not blocked: some APIs are tested with deliberately broken bodies.
 
+### File uploads
+
+Multipart bodies can mix text and file fields; the **File** body type sends one file as the whole body.
+
+```json
+"body": {
+  "type": "form-data",
+  "form": [
+    { "name": "title", "value": "Profile" },
+    { "name": "avatar", "value": "fixtures/avatar.png", "type": "file" },
+    { "name": "doc", "value": "docs/report.pdf", "type": "file", "contentType": "application/pdf", "fileName": "q3.pdf" }
+  ]
+}
+"body": { "type": "binary", "file": "fixtures/blob.bin" }
+```
+
+- Paths are relative to the workspace folder (where `.env` lives) and may use `{{variables}}`. The picker stores a workspace-relative path when the file is inside the workspace.
+- Files are read only when sending. Their contents are never written to the request file, history, runner output, logs or snippets.
+- A file outside the workspace folder (absolute path, `../`, or a symlink pointing out) needs a modal confirmation listing the path on every send or run, so a request file from a shared repository cannot quietly upload something like `~/.ssh/id_rsa`. The CLI refuses such files unless `--allow-files-outside-root` is given.
+- Part Content-Type defaults to a guess from the extension (fallback `application/octet-stream`); a binary body is sent as `application/octet-stream` unless you set a Content-Type header. Max 100 MB per file.
+- Importers: Postman/Thunder file fields and binary bodies are imported with their original path (reported, as it usually points at another machine). Fields without a path are skipped and reported. cURL `-F name=@file` and `--data-binary @file` map too.
+
+### Per-request settings
+
+Settings tab, "Network (this request only)". Stored under `settings` only when different from the default:
+
+```json
+"settings": { "verifySsl": false, "followRedirects": false, "maxRedirects": 3, "timeoutMs": 5000 }
+```
+
+| Key | Default | |
+| --- | --- | --- |
+| `verifySsl` | `true` | `false` turns TLS certificate verification off for this request only. Never silent: a banner in the Settings tab, a "TLS verification OFF" marker under the URL bar and on the response, a warning on the runner row and a run banner, and a CLI warning on stderr plus in table/JUnit output. Use `plainwire run --strict-tls` in CI to force verification on regardless. OAuth2 token requests always verify. |
+| `followRedirects` | `true` | `false` returns the 3xx response as-is. |
+| `maxRedirects` | `10` | 0 to 50. |
+| `timeoutMs` | `plainwire.timeoutMs` / `--timeout` | 1 to 3600000. |
+
+Host confirmation, `--allow-host` pinning and redirect safety (no https to http, credentials dropped on cross-origin hops) apply whatever these settings are. Imported from Postman `protocolProfileBehavior` (`strictSSL`, `followRedirects`, `maxRedirects`) and cURL `-k` / `--max-time`; cURL export adds `--insecure` / `--max-time`.
+
+### Code snippets
+
+**Copy as Code Snippet** (editor **Code** button, request context menu, command palette) produces cURL, JavaScript `fetch`, Python `requests` or Go `net/http`, then offers to open it in an editor tab.
+
+- `{{variables}}` are left as written; nothing is resolved from `.env` or environments, so secrets stay out. Values typed literally into the request file appear as typed.
+- OAuth2 becomes `Bearer <OAUTH2_ACCESS_TOKEN>` with a note naming the token URL.
+- File uploads are referenced by path (`openAsBlob`, `open(..., "rb")`, `os.ReadFile`, `curl -F name=@"path"`) and read only when the snippet runs.
+- Requests with TLS verification off get a WARNING comment (and `verify=False` / `InsecureSkipVerify` / `--insecure`).
+- Exported cURL never adds `--location`: curl would forward custom headers such as API keys to another host on redirect, which Plainwire itself never does.
+
 ### Cookies
 
 Plainwire keeps a cookie jar per environment, like a browser:
@@ -305,6 +355,7 @@ plainwire version
 - A request **passes** when its status equals its expected status (the editor's **Settings** tab), or is any 2xx when none is set. Network and safety errors always fail.
 - **Exit codes**: `0` all passed, `1` any request failed, `2` usage or configuration error (bad flag, unreadable environments, no request files).
 - **Reporters**: `table` for humans, `json` and `junit` for tools. Use `--output` to write them to a file.
+- **`--strict-tls`** verifies TLS certificates even for requests that set `"verifySsl": false` (they are otherwise sent with a WARNING on stderr and in the report). **`--allow-files-outside-root`** lets file uploads read outside `--root` (refused by default). Per-request `settings.timeoutMs`, `followRedirects` and `maxRedirects` override `--timeout` and the defaults.
 - **`--cookies`** keeps cookies from `Set-Cookie` for the rest of the run (in memory only, nothing written to disk), so a login request can feed later requests. Off by default so CI runs stay stateless. Same precedence as the extension: a manual `Cookie` header wins per name, and cookies are looked up per redirect hop so they never follow a cross-domain redirect. Matching uses Go's standard `net/http/cookiejar` (domain, path, Secure, expiry); unlike the extension it does not enforce `__Secure-` / `__Host-` prefixes.
 - **`--verbose`** masks `Authorization`, cookies and secret-looking headers and query params entirely. Values from `.env` files and `--var-from-env` are never echoed in any output, nor are values of secret-looking names (token, key, password, auth, secret...) from `--var` or `environments.json`. Other `--var` / `environments.json` values such as `baseUrl` stay visible so reports show which host was called; keep secrets in `.env` or pass them with a secret-looking name.
 

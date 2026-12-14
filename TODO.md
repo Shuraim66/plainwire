@@ -8,7 +8,10 @@
 - [ ] Import preview step (dry-run plan: files, conflicts, warnings before writing).
 - [ ] OAuth2 authorization code flow (with PKCE). Needs a redirect handling design in VS Code (URI handler or loopback server) - post-launch.
 - [ ] Assertions: JSONPath wildcards/filters, numeric comparisons (greater/less than), regex match - only if asked for.
-- [ ] Multipart file fields (and file body type).
+- [x] Multipart file fields and file body type (launch polish 3).
+- [ ] Snippets: more languages (Python httpx, C#, Java) if asked; cURL export of basic auth with `{{vars}}` still base64-encodes the placeholder text (use the other languages or `-u`).
+- [ ] Per-request TLS off for OAuth2 token endpoints (today token requests always verify).
+- [ ] Thunder per-request settings import (no per-request SSL/redirect fields seen in exports).
 - [ ] Response JSONPath filter.
 - [ ] Cookie jar: public-suffix list (today a Domain attribute only needs a dot and a host match); CLI persistence across runs (`--cookie-jar <file>`) if asked; CLI `__Secure-`/`__Host-` prefix enforcement (Go stdlib jar does not do it).
 - [ ] Body editor: GraphQL syntax highlighting (no lean CodeMirror 6 GraphQL mode bundled; query is plain text with variable highlighting); optional block-on-invalid-JSON setting.
@@ -17,6 +20,7 @@
 ## Validation
 - [ ] GUI screenshots for README (needs a display; placeholder section removed until they exist).
 - [ ] Manual GUI check of launch polish 2: body editor (highlighting, line numbers, validation line, Format, Content-Type line, mode switching, theme colours light/dark, Ctrl+Enter sends from inside the editor), Cookies button / Manage Cookies quick pick (reveal, edit, delete, clear all), SecretStorage persistence across a VS Code restart.
+- [ ] Manual GUI check of launch polish 3: Multipart table (Text/File select, Choose file picker, path stored relative), File body mode, outside-workspace confirm modal, Settings tab network section + TLS OFF banner/marker, response "TLS verification was OFF", runner banner, Code button quick pick + Open in Editor. Insecure send relies on Node's global undici Agent class; confirm it works inside the VS Code extension host (fails closed with a clear message if not).
 - [ ] Manual GUI check of launch polish 1: Send-anyway modal, Copy as cURL button, guided environment creation.
 - [x] CLI: plain-language network error headlines (launch polish 3).
 - [ ] macOS / Windows binary smoke tests for the CLI.

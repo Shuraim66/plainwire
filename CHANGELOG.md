@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Launch polish 3
+
+- Multipart file upload: form-data file fields (file picker, workspace-relative path, optional part Content-Type and file name) and a File (binary) body type. Files are read only at send time and never stored, logged or shown; files outside the workspace need a modal confirmation (CLI: `--allow-files-outside-root`), symlink escapes are refused. CLI parity. Postman/Thunder file fields and binary bodies, and cURL `-F name=@file` / `--data-binary @file`, are imported with their paths.
+- Code snippets: Copy as Code Snippet for cURL, JavaScript fetch, Python requests and Go net/http. Variables stay unresolved, OAuth2 is a marked placeholder, files are referenced by path.
+- Per-request settings: Verify TLS certificate (on by default; off is loudly warned in the editor, response, runner and CLI), follow redirects, max redirects, timeout. CLI honours them, `--strict-tls` forces verification. Imported from Postman `protocolProfileBehavior` and cURL `-k` / `--max-time`.
+- CLI network errors now start with a plain-language headline (DNS, refused, timeout, reset, unreachable, TLS) like the extension.
+- README settings table lists `plainwire.requestsFolder` (`plainwire.folder` is deprecated).
+
 ### Launch polish 2
 
 - Body editor: the Body tab is now a code editor (CodeMirror 6, bundled, works offline) with syntax highlighting and line numbers for JSON and XML, `{{variable}}` highlighting, inline JSON validation with line and column (unquoted variables allowed), XML tag-balance check, Format JSON / Format XML, and the Content-Type that will be sent shown for each body type. GraphQL query and variables use the same editor. Untouched bodies are saved byte-identical (CRLF kept).

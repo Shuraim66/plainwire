@@ -109,3 +109,19 @@ Result per check `{ label, passed, expected, received }`:
 
 Reporters: JSON gets `"assertions": [{label, passed, expected, received}]` per result (omitted when none);
 JUnit `<failure message>` lists failing checks.
+
+## 3. File uploads (launch polish 3, additive)
+
+- `body.form[i].type`: `"text"` (default, omitted) or `"file"`. File fields only in `form-data`; `value` is the path
+  (relative to the workspace root / CLI `--root`, `{{vars}}` substituted). Optional `contentType`, `fileName`.
+- `body.type = "binary"` with `body.file` (same path rules). Default Content-Type `application/octet-stream`.
+- Files are read at send time; real path outside root refused unless explicitly allowed (extension modal, CLI
+  `--allow-files-outside-root`). Unreadable file: request not sent, reason without contents. GET/HEAD never read.
+- Content-Type guess table shared by `src/http/files.ts` and `cli/internal/build/files.go`.
+
+## 4. `settings` (launch polish 3, additive)
+
+`{ verifySsl?: boolean, followRedirects?: boolean, maxRedirects?: 0..50, timeoutMs?: 1..3600000 }`. Written only
+when non-default (`verifySsl`/`followRedirects` only as `false`, `maxRedirects` not when 10). Invalid values are a
+FormatError in both implementations. `verifySsl: false` attaches a warning to every result (`warning` in JSON,
+`system-err` in JUnit); CLI `--strict-tls` ignores it. OAuth2 token requests always verify TLS.
