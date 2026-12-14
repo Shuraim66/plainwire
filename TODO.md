@@ -6,14 +6,13 @@
   - Report rps, error rate, latency p50/p95/p99.
   - Reuse host-confirmation / host pinning; hard caps on VUs, rps and duration; print a clear warning before generating load (only against hosts you own).
 - [ ] Import preview step (dry-run plan: files, conflicts, warnings before writing).
-- [ ] Declarative assertions beyond `expect.status` (headers, JSON fields, response time). No scripts.
-- [ ] OAuth2 client credentials auth.
+- [ ] OAuth2 authorization code flow (with PKCE). Needs a redirect handling design in VS Code (URI handler or loopback server) - post-launch.
+- [ ] Assertions: JSONPath wildcards/filters, numeric comparisons (greater/less than), regex match - only if asked for.
 - [ ] Multipart file fields (and file body type).
 - [ ] Response JSONPath filter.
 - [ ] Timing waterfall (DNS, TLS, TTFB, download) - needs real timing data from the HTTP layer first; today only total time exists.
 
 ## Validation
-- [ ] Real Thunder Client / Postman export fixture validation (exports from current app versions).
 - [ ] GUI screenshots for README (needs a display; GUI not yet run).
 - [ ] macOS / Windows binary smoke tests for the CLI.
 

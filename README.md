@@ -99,11 +99,71 @@ api/
 | `body.content` | no | Raw text for json/text/xml; the query for graphql. |
 | `body.variables` | no | GraphQL variables as JSON text. |
 | `body.form` | no | Fields for the two form types. |
-| `auth` | yes | `{ "type": "none" }`, `{ "type": "basic", "username", "password" }`, or `{ "type": "bearer", "token", "prefix"? }`. |
+| `auth` | yes | `{ "type": "none" }`, `{ "type": "basic", "username", "password" }`, `{ "type": "bearer", "token", "prefix"? }`, or `oauth2` (see below). |
 | `expect.status` | no | Used by the collection runner. Without it, any 2xx passes. |
+| `expect.maxTimeMs` | no | Fails the request when the response takes longer (ms). |
+| `expect.assertions` | no | Declarative checks on JSON fields, headers and body (see below). No scripts. |
 | `docs` | no | Notes. |
 
 Files are written with 2-space indentation, a trailing newline and a fixed key order, so diffs stay small.
+
+The `oauth2` auth type and the `expect.maxTimeMs` / `expect.assertions` fields were added before launch without
+changing the format version (still `1`; the change is additive). Builds that predate them refuse such files with a
+clear error instead of sending them unauthenticated. Full contract: [docs/SCHEMA_PRELAUNCH.md](docs/SCHEMA_PRELAUNCH.md).
+
+### OAuth2 (client credentials)
+
+```json
+"auth": {
+  "type": "oauth2",
+  "grant": "client_credentials",
+  "tokenUrl": "https://auth.example.com/oauth/token",
+  "clientId": "{{CLIENT_ID}}",
+  "clientSecret": "{{CLIENT_SECRET}}",
+  "scope": "read write",
+  "audience": "https://api.example.com",
+  "clientAuth": "basic",
+  "extraParams": [{ "name": "resource", "value": "x" }]
+}
+```
+
+- Plainwire POSTs `grant_type=client_credentials` to `tokenUrl` and sends `Authorization: Bearer <access_token>`.
+  `clientAuth` is `basic` (HTTP Basic header) or `body` (`client_id` / `client_secret` form fields).
+- Keep the secret in `.env` and reference it as `{{CLIENT_SECRET}}`. Importers move literal secrets there.
+- Tokens are kept in memory only: per VS Code session in the extension (**Plainwire: Clear OAuth2 Tokens** drops
+  them), per run in the CLI. They are never written to disk or logs and are masked in all output. An expired token
+  (from `expires_in`) is refetched; a 401 response refetches the token and retries once.
+- The token endpoint's host goes through the same first-send host confirmation (extension) and `--allow-host`
+  pinning (CLI) as the request. Redirects from the token endpoint are not followed.
+- Already have a token? Paste it into `.env` (for example `ACCESS_TOKEN=...`) and use bearer auth with
+  `{{ACCESS_TOKEN}}`.
+- Authorization code / PKCE, password and implicit grants are not supported yet (authorization code is planned).
+
+### Assertions
+
+```json
+"expect": {
+  "status": 200,
+  "maxTimeMs": 800,
+  "assertions": [
+    { "source": "json", "path": "$.data[0].id", "op": "equals", "value": 42 },
+    { "source": "json", "path": "$.items", "op": "type", "value": "array" },
+    { "source": "header", "name": "content-type", "op": "contains", "value": "json" },
+    { "source": "body", "op": "contains", "value": "ok" }
+  ]
+}
+```
+
+| source | key | ops |
+| --- | --- | --- |
+| `json` | `path`: `$`, `.key`, `[0]`, `["odd key"]` (no wildcards) | `equals`, `notEquals`, `contains`, `exists`, `notExists`, `type` |
+| `header` | `name` (case-insensitive) | `equals`, `contains`, `exists`, `notExists` |
+| `body` | - | `contains`, `notContains` |
+
+String values may use `{{variables}}`. The extension runner and the CLI evaluate assertions with the same shared
+golden tests. Failures show expected vs received; values of secret-looking fields and headers (token, secret,
+password, api key, cookie, authorization, session) are shown as `<masked>`. Edit them in the editor's
+**Assertions** tab. Assertions never run code.
 
 ### Environments
 

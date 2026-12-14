@@ -16,7 +16,14 @@ export interface ResponseData {
   error?: string;
 }
 
-export type Sender = (req: BuiltRequest, opts?: { timeoutMs?: number; signal?: AbortSignal }) => Promise<ResponseData>;
+export interface SendOptions {
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  /** false: return a 3xx as-is instead of following it (OAuth2 token endpoint). Default true. */
+  followRedirects?: boolean;
+}
+
+export type Sender = (req: BuiltRequest, opts?: SendOptions) => Promise<ResponseData>;
 
 const MAX_TEXT = 5 * 1024 * 1024;
 
@@ -86,7 +93,7 @@ export const sendRequest: Sender = async (req, opts = {}) => {
     for (let hop = 0; ; hop++) {
       res = await fetch(url, { method, headers: hdrs, body, redirect: 'manual', signal: ctrl.signal });
       const loc = res.headers.get('location');
-      if (res.status < 300 || res.status > 399 || res.status === 304 || !loc) break;
+      if (res.status < 300 || res.status > 399 || res.status === 304 || !loc || opts.followRedirects === false) break;
       if (hop >= MAX_REDIRECTS) throw new Error(`Too many redirects (>${MAX_REDIRECTS})`);
       await res.body?.cancel().catch(() => undefined);
       ({ url, method, headers: hdrs, body } = redirectHop(url, loc, res.status, method, hdrs, body));
