@@ -13,7 +13,9 @@
 - [ ] Timing waterfall (DNS, TLS, TTFB, download) - needs real timing data from the HTTP layer first; today only total time exists.
 
 ## Validation
-- [ ] GUI screenshots for README (needs a display; GUI not yet run).
+- [ ] GUI screenshots for README (needs a display; placeholder section removed until they exist).
+- [ ] Manual GUI check of launch polish 1: Send-anyway modal, Copy as cURL button, guided environment creation.
+- [ ] CLI: plain-language network error headlines (extension has them; CLI still prints Go error text).
 - [ ] macOS / Windows binary smoke tests for the CLI.
 
 ## Release (Shuraim)

@@ -13,10 +13,6 @@ No account. No sign-in. No telemetry. Works fully offline. Free core, forever - 
 - Run a whole folder as a collection with pass/fail on status codes.
 - Paste a cURL command to create a request, or copy any request as cURL.
 
-## Screenshots
-
-_Placeholder - add `media/screenshot-editor.png` and `media/screenshot-runner.png` before publishing._
-
 ## Getting started
 
 1. Open a folder in VS Code.

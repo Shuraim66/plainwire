@@ -6,6 +6,13 @@
 
 - Requests folder now defaults to `plainwire/` (was `api/`), configurable with `plainwire.requestsFolder` (user or workspace). `plainwire.folder` still works but is deprecated. Workspaces with Plainwire requests in `api/` get a one-time offer to move them or keep `api/`. The CLI `plainwire run` default follows: `plainwire/`, or legacy `api/` when only that exists.
 - Sidebar "..." menu now always lists labeled import actions (Thunder Client, Postman, cURL), not only in the empty state.
+- Imported environments with mixed-case names (e.g. "Opensearch") resolve their secrets from `.env.<slug>` (`.env.opensearch`) in both the extension and the CLI; no manual rename.
+- Send and Run are blocked when `{{variables}}` are unresolved, with a message naming them and a hint when a similar name exists (`{{baseURL}}` vs `{{baseUrl}}`). Send offers an explicit "Send anyway"; Run fails the item without sending, like the CLI.
+- Network errors read in plain language first (DNS lookup failed, connection refused, timed out, reset, unreachable, TLS/certificate) with the technical detail after.
+- Tests tab names the missing field ("Expected is required", "JSON path is required") and shows an empty-state hint.
+- Copy as cURL button in the request editor.
+- Creating an environment asks for a name and base URL, then offers to jump to its entry or open a commented `.env.<slug>` secrets file.
+- README: removed the screenshot placeholder section (no screenshots yet).
 
 ### Prelaunch: OAuth2, assertions, real-world importer validation
 
