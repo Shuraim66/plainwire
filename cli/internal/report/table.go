@@ -98,6 +98,17 @@ func cell(s string) string {
 // tableReason keeps the REASON column short: failing assertion details move
 // to their own lines under the row (see writeChecks).
 func tableReason(r runner.Result) string {
+	out := tableReasonOnly(r)
+	if r.Warning != "" {
+		if out != "" {
+			return "WARNING: TLS verification OFF; " + out
+		}
+		return "WARNING: TLS verification OFF"
+	}
+	return out
+}
+
+func tableReasonOnly(r runner.Result) string {
 	msg := assert.FailingMessage(r.Assertions)
 	if msg == "" {
 		return r.Reason

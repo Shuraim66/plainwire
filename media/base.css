@@ -83,3 +83,7 @@ table.grid th { font-weight: 500; text-align: left; color: var(--muted); font-si
 table.grid td { padding: 3px 8px; border-bottom: 1px solid var(--border); height: 26px; vertical-align: top; }
 .pill { display: inline-block; font-size: 11px; padding: 0 6px; border: 1px solid var(--border); border-radius: 2px; }
 .code-view { font-family: var(--mono); font-size: var(--mfs); white-space: pre-wrap; word-break: break-word; background: var(--code-bg); padding: 8px; border-radius: 2px; margin: 0; }
+/* TLS verification off: loud, never silent. */
+.banner.tls-off { border: 1px solid var(--warn); border-left-width: 4px; padding: 6px 10px; margin: 8px 0; font-weight: 600; }
+a.warn.tls-off, span.warn.tls-off { font-weight: 600; margin-left: 8px; }
+.net-settings .row { display: flex; gap: 8px; align-items: center; }

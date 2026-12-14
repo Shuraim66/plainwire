@@ -25,6 +25,7 @@ type junitCase struct {
 	Name      string        `xml:"name,attr"`
 	Time      string        `xml:"time,attr"`
 	Failure   *junitFailure `xml:"failure,omitempty"`
+	SystemErr string        `xml:"system-err,omitempty"`
 }
 
 type junitSuite struct {
@@ -54,7 +55,7 @@ func writeJUnit(w io.Writer, s runner.Summary, m Meta) error {
 		if cls == "" {
 			cls = "api"
 		}
-		c := junitCase{ClassName: xmlSafe(cls), Name: xmlSafe(r.Label), Time: secs(r.Duration)}
+		c := junitCase{ClassName: xmlSafe(cls), Name: xmlSafe(r.Label), Time: secs(r.Duration), SystemErr: xmlSafe(r.Warning)}
 		if !r.Passed {
 			msg, typ := r.Reason, "error"
 			if msg == "" {

@@ -29,7 +29,8 @@ export function resultRow(r: RunResult, index: number): string {
   const statusCls = !r.status ? 'muted' : r.status < 400 && r.passed ? 'ok' : 'err';
   const checks = r.assertions?.length ? `${r.assertions.filter((c) => c.passed).length}/${r.assertions.length} checks passed` : '';
   const passNote = [r.message, checks].filter(Boolean).join(' - ');
-  const note = r.passed ? (passNote ? `<span class="muted">${escapeHtml(passNote)}</span>` : '') : `<span class="err">${escapeHtml(failureDetail(r))}</span>`;
+  const warn = r.warning ? `<span class="warn tls-off">&#9888; ${escapeHtml(r.warning)}</span> ` : '';
+  const note = warn + (r.passed ? (passNote ? `<span class="muted">${escapeHtml(passNote)}</span>` : '') : `<span class="err">${escapeHtml(failureDetail(r))}</span>`);
   return `<tr class="${r.passed ? 'pass' : 'fail'}"><td class="mk">${mark}</td><td class="muted num">${index + 1}</td>` +
     `<td class="req">${methodBadge(r.method)} ${escapeHtml(r.label)}</td>` +
     `<td class="mono ${statusCls}">${r.status ? r.status : '-'}</td>` +
@@ -66,13 +67,20 @@ export function progressHtml(s: RunnerViewState): string {
   return `<progress class="prog ${cls}" value="${value}" max="${max}" aria-label="Run progress">${value} / ${max}</progress>`;
 }
 
+/** Run-level banner when any request ran with TLS verification off. Never silent. */
+export function tlsBanner(s: RunnerViewState): string {
+  const n = s.results.filter((r) => r.warning).length;
+  if (!n) return '';
+  return `<p class="banner warn tls-off" role="alert">&#9888; TLS certificate verification was OFF for ${n} request${n === 1 ? '' : 's'} in this run (per-request setting). Their traffic could be read or changed on the network.</p>`;
+}
+
 /** Body markup (everything inside <body>). */
 export function runnerBody(s: RunnerViewState): string {
   const rows = s.results.map((r, i) => resultRow(r, i)).join('');
   const empty = rows ? '' : '<tr><td colspan="6" class="muted">Waiting for first result...</td></tr>';
   return `<div class="head"><h1>${escapeHtml(s.title)}</h1><span class="muted">${s.total} request${s.total === 1 ? '' : 's'} - env</span> ` +
     `<span class="pill">${escapeHtml(s.env ?? 'none')}</span></div>` +
-    progressHtml(s) + summaryHtml(s) +
+    progressHtml(s) + summaryHtml(s) + tlsBanner(s) +
     `<p class="hint muted">Pass = expected status (Settings tab) or any 2xx, plus every assertion and the time limit (Tests tab).</p>` +
     `<table class="grid r"><thead><tr><th></th><th>#</th><th>Request</th><th>Status</th><th class="num">Time</th><th>Note</th></tr></thead>` +
     `<tbody>${rows}${empty}</tbody></table>`;

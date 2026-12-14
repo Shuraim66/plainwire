@@ -32,6 +32,8 @@ export interface RunResult {
   passed: boolean;
   timeMs: number;
   message?: string;
+  /** Loud warning shown on the row whatever the outcome (TLS verification off). */
+  warning?: string;
   /** Declarative assertion + maxTimeMs checks (omitted when the request has none). */
   assertions?: AssertionCheck[];
 }
@@ -102,6 +104,7 @@ export async function runCollection(
         message: redactor.redact(msgs.join('; ')) || undefined,
       };
       if (x.expect.checks.length) r.assertions = x.expect.checks;
+      if (x.tlsWarning) r.warning = x.tlsWarning;
     }
     results.push(r);
     opts.onResult?.(r, i);

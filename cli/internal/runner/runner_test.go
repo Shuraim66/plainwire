@@ -299,3 +299,68 @@ func TestSecretEncodeURIComponentFormMasked(t *testing.T) {
 		t.Skip("BUG: Redactor.Add registers url.QueryEscape/PathEscape forms only; build encodes params with encodeURIComponent (\"my%20pass!word\"), so the secret leaks in Result.URL: " + s.Results[0].URL)
 	}
 }
+
+func TestRequestSettings(t *testing.T) {
+	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "ok") }))
+	defer tlsSrv.Close()
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var n int
+		if _, err := fmt.Sscanf(r.URL.Path, "/r%d", &n); err == nil && n > 0 {
+			http.Redirect(w, r, fmt.Sprintf("/r%d", n-1), http.StatusFound)
+			return
+		}
+		if r.URL.Path == "/slow" {
+			time.Sleep(500 * time.Millisecond)
+		}
+		fmt.Fprint(w, "final")
+	}))
+	defer plain.Close()
+	run := func(r *model.Request, o Options) Result {
+		if o.Redactor == nil {
+			o.Redactor = NewRedactor()
+		}
+		return Run(context.Background(), []discover.Item{item("x", r)}, o).Results[0]
+	}
+
+	// Default: verification on, self-signed refused, no warning.
+	res := run(req("GET", tlsSrv.URL), Options{})
+	if res.Passed || !strings.Contains(res.Reason, "TLS/certificate check failed") || res.Warning != "" {
+		t.Fatalf("default TLS: %+v", res)
+	}
+	// verifySsl false: sent, warning attached even though it passed.
+	insecure := req("GET", tlsSrv.URL)
+	insecure.Settings.SkipTLSVerify = true
+	res = run(insecure, Options{})
+	if !res.Passed || res.Warning != TLSOffWarning {
+		t.Fatalf("insecure: %+v", res)
+	}
+	// --strict-tls wins.
+	res = run(insecure, Options{StrictTLS: true})
+	if res.Passed || res.Warning != "" {
+		t.Fatalf("strict: %+v", res)
+	}
+	// followRedirects false returns the 302.
+	nr := req("GET", plain.URL+"/r2")
+	nr.ExpectSet, nr.Expect = true, 302
+	nr.Settings.NoRedirects = true
+	if res = run(nr, Options{}); !res.Passed || res.Status != 302 {
+		t.Fatalf("no redirects: %+v", res)
+	}
+	// maxRedirects.
+	mr := req("GET", plain.URL+"/r3")
+	two, three := 2, 3
+	mr.Settings.MaxRedirects = &two
+	if res = run(mr, Options{}); res.Passed || !strings.Contains(res.Reason, "too many redirects (more than 2)") {
+		t.Fatalf("max 2: %+v", res)
+	}
+	mr.Settings.MaxRedirects = &three
+	if res = run(mr, Options{}); !res.Passed {
+		t.Fatalf("max 3: %+v", res)
+	}
+	// Per-request timeout overrides --timeout.
+	slow := req("GET", plain.URL+"/slow")
+	slow.Settings.TimeoutMs = 100
+	if res = run(slow, Options{Timeout: 30 * time.Second}); res.Passed || !strings.Contains(res.Reason, "timed out after 100ms") {
+		t.Fatalf("timeout: %+v", res)
+	}
+}

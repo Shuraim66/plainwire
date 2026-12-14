@@ -357,8 +357,45 @@
           if (v >= 100 && v <= 599) req.expect.status = v; else delete req.expect.status;
           pruneExpect(); scheduleSave();
         } }), h('span', { class: 'muted' }, 'checked on send and by the collection runner')),
+      networkSettings(),
       h('div', { class: 'label' }, 'Notes'),
       h('textarea', { class: 't notes', value: req.docs || '', oninput: (e) => { if (e.target.value) req.docs = e.target.value; else delete req.docs; scheduleSave(); } }));
+  }
+
+  // Per-request network settings (schema: settings.verifySsl / followRedirects / maxRedirects / timeoutMs).
+  // Only non-default values are stored.
+  function setSetting(k, v) {
+    req.settings = req.settings || {};
+    if (v === undefined) delete req.settings[k]; else req.settings[k] = v;
+    if (!Object.keys(req.settings).length) delete req.settings;
+    scheduleSave();
+  }
+  function intSetting(k, min, max) {
+    return (e) => {
+      const raw = e.target.value.trim();
+      const v = Number(raw);
+      if (raw === '') setSetting(k, undefined);
+      else if (Number.isInteger(v) && v >= min && v <= max) setSetting(k, v);
+    };
+  }
+  function networkSettings() {
+    const st = req.settings || {};
+    const tlsOff = st.verifySsl === false;
+    const follow = st.followRedirects !== false;
+    return h('div', { class: 'net-settings' },
+      h('div', { class: 'label' }, 'Network (this request only)'),
+      h('label', { class: 'row' }, h('input', { type: 'checkbox', checked: !tlsOff, onchange: (e) => { setSetting('verifySsl', e.target.checked ? undefined : false); renderRequest(); } }),
+        h('span', null, 'Verify TLS certificate'), h('span', { class: 'muted' }, 'on by default; the collection runner and CLI honour this too')),
+      tlsOff ? h('p', { class: 'banner warn tls-off', role: 'alert' }, '\u26a0 TLS certificate verification is OFF for this request. Anyone on the network path could read or change the traffic, including secrets. Use only for a local or test server you trust; it is saved in the request file, so reviewers see it.') : null,
+      h('label', { class: 'row' }, h('input', { type: 'checkbox', checked: follow, onchange: (e) => { setSetting('followRedirects', e.target.checked ? undefined : false); renderRequest(); } }),
+        h('span', null, 'Follow redirects'), h('span', { class: 'muted' }, 'off: the 3xx response is shown as-is')),
+      follow ? h('label', { class: 'row' }, h('span', { class: 'w' }, 'Max redirects'),
+        h('input', { type: 'number', class: 't num', min: '0', max: '50', placeholder: '10', value: st.maxRedirects !== undefined ? String(st.maxRedirects) : '', oninput: intSetting('maxRedirects', 0, 50) }),
+        h('span', { class: 'muted' }, '0 to 50')) : null,
+      h('label', { class: 'row' }, h('span', { class: 'w' }, 'Timeout (ms)'),
+        h('input', { type: 'number', class: 't num', min: '1', max: '3600000', placeholder: 'default', value: st.timeoutMs !== undefined ? String(st.timeoutMs) : '', oninput: intSetting('timeoutMs', 1, 3600000) }),
+        h('span', { class: 'muted' }, 'empty: the plainwire.timeoutMs setting (CLI: --timeout)')),
+      h('p', { class: 'muted' }, 'Host confirmation and redirect safety rules (no https to http, credentials dropped on cross-origin hops) apply whatever these settings are.'));
   }
 
   // ---------- tests (declarative assertions) ----------
@@ -510,7 +547,10 @@
       h('button', { class: 'btn2', title: 'Save now (saves automatically)', onclick: saveNow }, 'Save'));
     const sub = h('div', { class: 'subline' },
       h('a', { href: '#', class: 'filelink mono', title: 'Open the request file', onclick: (e) => { e.preventDefault(); vscode.postMessage({ type: 'openFile' }); } }, file),
-      h('span', { id: 'varline', class: 'err', hidden: !varLine }, varLine));
+      h('span', { id: 'varline', class: 'err', hidden: !varLine }, varLine),
+      req.settings && req.settings.verifySsl === false
+        ? h('a', { href: '#', class: 'warn tls-off', title: 'Per-request setting (Settings tab)', onclick: (e) => { e.preventDefault(); ui.activeTab = 'settings'; persist(); renderRequest(); } }, '\u26a0 TLS verification OFF')
+        : null);
 
     let pane;
     if (ui.activeTab === 'params') pane = kvTable(req.params, ['name', 'value']);
@@ -606,6 +646,7 @@
       lastEntry.tests ? h('span', { class: lastEntry.tests.passed ? 'ok' : 'err', title: 'Expected status and assertions' },
         lastEntry.tests.passed ? 'Tests passed' : 'Tests failed', ` ${testsPassedCount(lastEntry.tests)}/${lastEntry.tests.checks.length + 1}`) : null,
       missingVars.length ? h('span', { class: 'warn' }, 'sent with unresolved: ' + missingVars.join(', ')) : null,
+      lastEntry.tlsWarning ? h('span', { class: 'warn tls-off', title: lastEntry.tlsWarning }, '\u26a0 TLS verification was OFF') : null,
       h('span', { class: 'grow' }),
       h('button', { class: 'ib', title: 'Copy response body', onclick: () => vscode.postMessage({ type: 'copy', text: r.body }) }, 'Copy'));
     const tests = lastEntry.tests;

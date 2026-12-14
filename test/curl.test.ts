@@ -196,12 +196,21 @@ describe('parseCurl auth and flags', () => {
     const r = p('curl -sSL -v --compressed -i -o out.txt -m 5 --connect-timeout 3 --retry 2 -w "%{http_code}" http://x');
     expect(r.warnings).toEqual([]);
     expect(r.request.url).toBe('http://x');
+    expect(r.request.settings).toEqual({ timeoutMs: 5000 });
   });
 
   it('-k / --insecure produce a warning (also inside a cluster)', () => {
     expect(p('curl -k http://x').warnings[0]).toMatch(/certificate verification/);
     expect(p('curl --insecure http://x').warnings[0]).toMatch(/certificate verification/);
     expect(p('curl -sk http://x').warnings[0]).toMatch(/certificate verification/);
+    expect(p('curl -k http://x').request.settings).toEqual({ verifySsl: false });
+    expect(p('curl http://x').request.settings).toBeUndefined();
+  });
+
+  it('-m / --max-time map to settings.timeoutMs; settings export as --insecure / --max-time', () => {
+    expect(p('curl -m 2.5 http://x').request.settings).toEqual({ timeoutMs: 2500 });
+    const r = p('curl -k --max-time 3 http://x').request;
+    expect(toCurl(r)).toBe("curl --insecure --max-time 3 --url 'http://x'");
   });
 
   it('cluster with trailing arg option: -sXPOST, -su user:pw', () => {

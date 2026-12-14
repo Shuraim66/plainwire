@@ -6,7 +6,7 @@
  *   toCurl(req, maps?)    -> single POSIX-shell-safe command line
  */
 import { buildRequest } from './http/build';
-import { ApiRequest, HTTP_METHODS, HttpMethod, KeyValue, newRequest } from './model/schema';
+import { ApiRequest, HTTP_METHODS, HttpMethod, KeyValue, MAX_TIMEOUT_MS, newRequest } from './model/schema';
 import { substitute, VarMap } from './model/variables';
 
 export interface ParsedCurl {
@@ -140,7 +140,7 @@ export function tokenizeShell(input: string): string[] {
 
 type Handler =
   | 'method' | 'header' | 'data' | 'data-raw' | 'data-binary' | 'data-urlencode' | 'json' | 'user' | 'url'
-  | 'get' | 'form' | 'form-string' | 'head' | 'user-agent' | 'referer' | 'cookie' | 'insecure'
+  | 'get' | 'form' | 'form-string' | 'head' | 'user-agent' | 'referer' | 'cookie' | 'insecure' | 'max-time'
   | 'ignore' | 'ignore-arg' | 'warn-arg';
 
 interface Opt {
@@ -194,7 +194,7 @@ const LONG: Record<string, Opt> = {
   // Ignored, with an argument.
   output: { h: 'ignore-arg', arg: true },
   'connect-timeout': { h: 'ignore-arg', arg: true },
-  'max-time': { h: 'ignore-arg', arg: true },
+  'max-time': { h: 'max-time', arg: true },
   retry: { h: 'ignore-arg', arg: true },
   'retry-delay': { h: 'ignore-arg', arg: true },
   'retry-max-time': { h: 'ignore-arg', arg: true },
@@ -283,6 +283,8 @@ export function parseCurl(cmd: string): ParsedCurl {
   let getMode = false;
   let head = false;
   let endOfOpts = false;
+  let insecure = false;
+  let maxTimeMs: number | undefined;
 
   const apply = (name: string, opt: Opt, value: string | undefined, shown: string) => {
     const v = value ?? '';
@@ -374,8 +376,15 @@ export function parseCurl(cmd: string): ParsedCurl {
         else warn(`${shown} ${v}: reading cookies from a file is not supported; skipped.`);
         break;
       case 'insecure':
-        warn(`${shown}: TLS certificate verification was disabled in the curl command; this client always verifies certificates.`);
+        insecure = true;
+        warn(`${shown}: TLS certificate verification was disabled in the curl command; imported as settings.verifySsl = false (TLS verification OFF for this request, warned on every send). Turn it back on in the Settings tab if not needed.`);
         break;
+      case 'max-time': {
+        const sec = Number(v);
+        if (Number.isFinite(sec) && sec > 0 && sec * 1000 <= MAX_TIMEOUT_MS) maxTimeMs = Math.max(1, Math.round(sec * 1000));
+        else warn(`${shown} ${v}: not a usable timeout; ignored.`);
+        break;
+      }
       case 'ignore':
       case 'ignore-arg':
         break;
@@ -486,6 +495,11 @@ export function parseCurl(cmd: string): ParsedCurl {
 
   const req = newRequest(defaultName(method, baseUrl), method as HttpMethod, baseUrl);
   req.params = params;
+  if (insecure || maxTimeMs !== undefined) {
+    req.settings = {};
+    if (insecure) req.settings.verifySsl = false;
+    if (maxTimeMs !== undefined) req.settings.timeoutMs = maxTimeMs;
+  }
 
   // Auth: -u user:pass -> basic; "Authorization: Bearer x" -> bearer.
   if (user !== undefined) {
@@ -554,6 +568,10 @@ export function shellQuote(s: string): string {
 export function toCurl(req: ApiRequest, maps?: VarMap[]): string {
   const b = buildRequest(req, maps ?? []);
   const parts: string[] = ['curl'];
+  if (req.settings?.verifySsl === false) parts.push('--insecure');
+  // No --location: curl -L forwards custom headers (API keys) to other hosts on redirect, which
+  // Plainwire never does. The exported command does not follow redirects; add -L yourself if safe.
+  if (req.settings?.timeoutMs !== undefined) parts.push('--max-time', String(req.settings.timeoutMs / 1000));
   if (req.method === 'HEAD') parts.push('--head');
   else if (req.method !== 'GET') parts.push('-X', req.method);
   // buildRequest prefixes scheme-less URLs with http://; don't do that to an unresolved "{{base}}/..." URL.

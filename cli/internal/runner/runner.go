@@ -41,6 +41,8 @@ type Result struct {
 	Sent     bool          `json:"sent"`
 	Duration time.Duration `json:"-"`
 	Reason   string        `json:"reason,omitempty"`
+	// Warning is set whatever the outcome when TLS verification was off.
+	Warning string `json:"warning,omitempty"`
 	// Assertions holds every expect.assertions / maxTimeMs check (masked).
 	Assertions []assert.Check `json:"assertions,omitempty"`
 
@@ -75,7 +77,12 @@ type Options struct {
 	Tokens *oauth2.Cache
 	// Jar is an in-memory cookie jar shared by the run (--cookies). Nil: no cookies.
 	Jar http.CookieJar
+	// StrictTLS ignores settings.verifySsl = false (--strict-tls): verification always on.
+	StrictTLS bool
 }
+
+// TLSOffWarning is attached to every result sent with TLS verification off.
+const TLSOffWarning = "TLS certificate verification was OFF for this request (settings.verifySsl = false)"
 
 // CheckStatus: expect.status if set, else any 2xx. Errors always fail.
 func CheckStatus(req *model.Request, status int, sendErr bool) (passed bool, expected string) {
@@ -188,8 +195,17 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 	}
 
 	send := func() (*httpx.Response, error) {
-		return httpx.Send(ctx, b, httpx.Options{Timeout: o.Timeout, CheckHost: checkHost, Transport: o.Transport, UserAgent: o.UserAgent,
-			KeepBody: len(it.Request.Assertions) > 0, Jar: o.Jar})
+		st := it.Request.Settings
+		ho := httpx.Options{Timeout: o.Timeout, CheckHost: checkHost, Transport: o.Transport, UserAgent: o.UserAgent,
+			KeepBody: len(it.Request.Assertions) > 0, Jar: o.Jar, NoRedirects: st.NoRedirects, MaxRedirects: st.MaxRedirects}
+		if st.TimeoutMs > 0 {
+			ho.Timeout = time.Duration(st.TimeoutMs) * time.Millisecond
+		}
+		if st.SkipTLSVerify && !o.StrictTLS {
+			ho.InsecureSkipVerify = true
+			r.Warning = TLSOffWarning
+		}
+		return httpx.Send(ctx, b, ho)
 	}
 	var res *httpx.Response
 	var err error

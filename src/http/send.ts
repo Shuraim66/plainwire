@@ -30,6 +30,13 @@ export interface SendOptions {
   cookieJar?: CookieJar;
   /** Called after Set-Cookie changed the jar (persist it). */
   onCookiesChanged?: () => void;
+  /** Maximum redirect hops followed. Default 10. */
+  maxRedirects?: number;
+  /**
+   * false: TLS certificate verification is OFF for this send only (explicit
+   * per-request setting; callers must surface a warning). Default true.
+   */
+  verifyTls?: boolean;
 }
 
 export type Sender = (req: BuiltRequest, opts?: SendOptions) => Promise<ResponseData>;
@@ -87,6 +94,27 @@ async function readCapped(res: Response, cap: number): Promise<{ buf: Buffer; ca
   return { buf: Buffer.concat(chunks), capped: false };
 }
 
+const GLOBAL_DISPATCHER = Symbol.for('undici.globalDispatcher.1');
+let insecureDispatcher: unknown;
+
+/**
+ * An undici Agent with certificate verification off, built from the class of
+ * Node's own global fetch dispatcher (no extra dependency). Only used when a
+ * request explicitly sets settings.verifySsl = false. Throws (fail closed:
+ * nothing is sent) when the runtime does not expose it.
+ */
+export async function getInsecureDispatcher(): Promise<unknown> {
+  if (insecureDispatcher) return insecureDispatcher;
+  const g = globalThis as Record<symbol, unknown>;
+  if (!g[GLOBAL_DISPATCHER]) await fetch('data:,').catch(() => undefined); // initialises the default Agent
+  const d = g[GLOBAL_DISPATCHER] as { constructor?: new (o: unknown) => unknown } | undefined;
+  if (!d || typeof d.constructor !== 'function' || d.constructor.name !== 'Agent') {
+    throw new Error('TLS verification could not be turned off in this runtime; the request was not sent. Turn "Verify TLS certificate" back on.');
+  }
+  insecureDispatcher = new d.constructor({ connect: { rejectUnauthorized: false } });
+  return insecureDispatcher;
+}
+
 export const sendRequest: Sender = async (req, opts = {}) => {
   const started = performance.now();
   const ctrl = new AbortController();
@@ -99,14 +127,16 @@ export const sendRequest: Sender = async (req, opts = {}) => {
     let hdrs: [string, string][] = req.headers.slice();
     let body = req.body;
     let res: Response;
+    const maxRedirects = opts.maxRedirects ?? MAX_REDIRECTS;
+    const extra: Record<string, unknown> = opts.verifyTls === false ? { dispatcher: await getInsecureDispatcher() } : {};
     for (let hop = 0; ; hop++) {
       const jar = opts.cookieJar;
       const sendHeaders = jar ? mergeCookieHeader(hdrs, jar.header(url)) : hdrs;
-      res = await fetch(url, { method, headers: sendHeaders, body, redirect: 'manual', signal: ctrl.signal });
+      res = await fetch(url, { method, headers: sendHeaders, body, redirect: 'manual', signal: ctrl.signal, ...extra } as RequestInit);
       if (jar && jar.store(url, res.headers.getSetCookie())) opts.onCookiesChanged?.();
       const loc = res.headers.get('location');
       if (res.status < 300 || res.status > 399 || res.status === 304 || !loc || opts.followRedirects === false) break;
-      if (hop >= MAX_REDIRECTS) throw new Error(`Too many redirects (>${MAX_REDIRECTS})`);
+      if (hop >= maxRedirects) throw new Error(`Too many redirects (more than ${maxRedirects}; per-request limit in Settings)`);
       await res.body?.cancel().catch(() => undefined);
       ({ url, method, headers: hdrs, body } = redirectHop(url, loc, res.status, method, hdrs, body));
     }
@@ -167,7 +197,7 @@ export function friendlyNetworkError(e: Error): string {
   else if (code === 'UND_ERR_CONNECT_TIMEOUT' || code === 'ETIMEDOUT' || /connect timeout/i.test(raw)) head = `Connection timed out${at ? ' reaching' + at : ''}. The server did not answer.`;
   else if (code === 'ECONNRESET' || code === 'UND_ERR_SOCKET') head = 'The connection was closed by the server before a response arrived.';
   else if (code === 'EHOSTUNREACH' || code === 'ENETUNREACH') head = `Network unreachable${at ? ' for' + at : ''}. Check your connection or VPN.`;
-  else if (/CERT|SSL|TLS|SELF_SIGNED|UNABLE_TO_VERIFY/.test(code) || /certificate|ssl|tls/i.test(raw)) head = 'TLS/certificate check failed: the server certificate is not trusted for this host. Verification stays on; fix the certificate or use plain http for local servers.';
+  else if (/CERT|SSL|TLS|SELF_SIGNED|UNABLE_TO_VERIFY/.test(code) || /certificate|ssl|tls/i.test(raw)) head = 'TLS/certificate check failed: the server certificate is not trusted for this host. Verification stays on; fix the certificate, or for a test server you trust turn off "Verify TLS certificate" for this request only (Settings tab).';
   if (!head) return raw;
   return `${head} Detail: ${raw}`;
 }

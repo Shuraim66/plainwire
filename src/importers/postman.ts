@@ -2,7 +2,7 @@
  * Postman Collection v2.1 (and v2.0) importer, plus Postman environment files.
  * Read-only. Folder/collection auth is inherited the way Postman does it.
  */
-import { ApiRequest, HTTP_METHODS, HttpMethod, KeyValue, newRequest, OAuth2Auth, RequestAuth } from '../model/schema';
+import { ApiRequest, HTTP_METHODS, HttpMethod, KeyValue, MAX_REDIRECTS_LIMIT, newRequest, OAuth2Auth, RequestAuth, RequestSettings } from '../model/schema';
 import { convertPostmanTestScript, ExpectBuilder } from './assertions';
 import { emptyResult, ImportEnvironment, ImportFolder, ImportResult } from './types';
 
@@ -151,6 +151,26 @@ function parseUrl(u: Any): { url: string; params: KeyValue[]; pathVars: KeyValue
   return { url, params, pathVars };
 }
 
+/**
+ * Postman item.protocolProfileBehavior -> settings. strictSSL false keeps
+ * verification OFF (imported as-is, warned loudly so it is a visible choice).
+ */
+function convertProtocolBehavior(p: Any, warn: (m: string) => void, name: string): RequestSettings | undefined {
+  if (!p || typeof p !== 'object') return undefined;
+  const st: RequestSettings = {};
+  if (p.strictSSL === false) {
+    st.verifySsl = false;
+    warn(`"${name}": Postman "SSL certificate verification" is off for this request; imported as settings.verifySsl = false (TLS verification OFF, shown as a warning on every send). Turn it back on in the Settings tab if not needed.`);
+  }
+  if (p.followRedirects === false) st.followRedirects = false;
+  if (typeof p.maxRedirects === 'number' && Number.isInteger(p.maxRedirects)) {
+    const n = p.maxRedirects;
+    if (n >= 0 && n <= MAX_REDIRECTS_LIMIT) { if (n !== 10) st.maxRedirects = n; }
+    else warn(`"${name}": maxRedirects ${n} is outside 0..${MAX_REDIRECTS_LIMIT}; not imported.`);
+  }
+  return Object.keys(st).length ? st : undefined;
+}
+
 export function convertPostmanRequest(item: Any, inherited: RequestAuth, warn: (m: string) => void): ApiRequest {
   const name = s(item.name) || 'Untitled';
   const r = typeof item.request === 'string' ? { url: item.request, method: 'GET' } : item.request ?? {};
@@ -232,6 +252,8 @@ export function convertPostmanRequest(item: Any, inherited: RequestAuth, warn: (
       warn(`"${name}": ${scripts.length} script(s) (pre-request/test) not supported (scripts are never run); ${converted ? `${converted} check(s) converted to expect; ` : ''}${problems.join('; ')}.`);
     }
   }
+  const settings = convertProtocolBehavior(item.protocolProfileBehavior, warn, name);
+  if (settings) req.settings = settings;
   const examples = Array.isArray(item.response) ? item.response.length : 0;
   if (examples) warn(`"${name}": ${examples} saved example response(s) not imported.`);
   const desc = typeof r.description === 'string' ? r.description : s(r.description?.content);

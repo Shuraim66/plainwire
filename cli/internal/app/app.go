@@ -89,6 +89,7 @@ type config struct {
 	path, root, envName, envFile      string
 	vars, osVars, allowHosts          multi
 	allowUnresolved, verbose, cookies bool
+	strictTLS                         bool
 	reporter, output                  string
 	timeout                           time.Duration
 }
@@ -108,6 +109,7 @@ func runCmd(args []string, env Env) int {
 	fs.StringVar(&c.output, "output", "", "write the json/junit report to `file` (default: stdout)")
 	fs.DurationVar(&c.timeout, "timeout", 30*time.Second, "per-request `timeout`")
 	fs.BoolVar(&c.cookies, "cookies", false, "keep cookies from Set-Cookie for the rest of the run, in memory only (never written to disk)")
+	fs.BoolVar(&c.strictTLS, "strict-tls", false, "always verify TLS certificates, ignoring \"verifySsl\": false in request files (recommended in CI)")
 	fs.BoolVar(&c.verbose, "verbose", false, "show masked request/response summaries")
 	fs.Usage = func() {
 		w := fs.Output()
@@ -191,10 +193,23 @@ Flags:
 	if !hosts.Pinned() {
 		fmt.Fprintln(env.Stderr, "plainwire: note: no --allow-host given, requests may go to any host. Pin hosts in CI.")
 	}
+	var tlsOff []string
+	for _, it := range items {
+		if it.Request != nil && it.Request.Settings.SkipTLSVerify {
+			tlsOff = append(tlsOff, it.Label)
+		}
+	}
+	if len(tlsOff) > 0 {
+		if c.strictTLS {
+			fmt.Fprintf(env.Stderr, "plainwire: note: --strict-tls: verifying TLS certificates for %d request(s) that turn verification off: %s\n", len(tlsOff), strings.Join(tlsOff, ", "))
+		} else {
+			fmt.Fprintf(env.Stderr, "plainwire: WARNING: TLS certificate verification is OFF for %d request(s) (settings.verifySsl = false): %s. Use --strict-tls to force it on.\n", len(tlsOff), strings.Join(tlsOff, ", "))
+		}
+	}
 	// Label request files relative to the run folder's parent for readability.
 	opts := runner.Options{
 		Maps: maps, Redactor: red, Timeout: c.timeout, AllowUnresolved: c.allowUnresolved,
-		Hosts: hosts, UserAgent: "plainwire-cli/" + Version,
+		Hosts: hosts, UserAgent: "plainwire-cli/" + Version, StrictTLS: c.strictTLS,
 	}
 	if c.cookies {
 		jar, _ := cookiejar.New(nil) // error is always nil with nil options

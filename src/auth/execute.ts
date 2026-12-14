@@ -39,7 +39,11 @@ export interface ExecuteResult {
   expect: ExpectResult;
   /** True when nothing was sent (unresolved OAuth2 settings or token failure). */
   notSent: boolean;
+  /** Set when TLS verification was off for this request (settings.verifySsl false). Always shown. */
+  tlsWarning?: string;
 }
+
+export const TLS_OFF_WARNING = 'TLS certificate verification is OFF for this request (settings.verifySsl = false). Anyone on the network path could read or change this traffic.';
 
 export function errorResponse(error: string, timeMs = 0): ResponseData {
   return { ok: false, status: 0, statusText: 'Error', timeMs, sizeBytes: 0, headers: [], contentType: '', body: '', binary: false, truncated: false, error };
@@ -64,13 +68,24 @@ function redactResponse(r: ResponseData, redact: (s: string) => string): Respons
 
 export async function executeRequest(req: ApiRequest, maps: VarMap[], send: Sender, opts: ExecuteOptions): Promise<ExecuteResult> {
   const { redactor, cache } = opts;
-  const sendOpts: SendOptions = { timeoutMs: opts.timeoutMs, signal: opts.signal, cookieJar: opts.cookieJar, onCookiesChanged: opts.onCookiesChanged };
+  const st = req.settings ?? {};
+  const sendOpts: SendOptions = {
+    timeoutMs: st.timeoutMs ?? opts.timeoutMs,
+    signal: opts.signal,
+    cookieJar: opts.cookieJar,
+    onCookiesChanged: opts.onCookiesChanged,
+    followRedirects: st.followRedirects !== false,
+    maxRedirects: st.maxRedirects,
+    verifyTls: st.verifySsl !== false,
+  };
   const built = buildRequest(req, maps);
   const missing = [...built.missingVars];
   const finish = (raw: ResponseData, notSent: boolean): ExecuteResult => {
     // Evaluate on the raw response, then redact the outputs (contract section 2).
     const expect = evaluateExpect(req.expect, { status: raw.status, headers: raw.headers, bodyText: raw.body, timeMs: raw.timeMs, error: raw.error }, maps, redactor.redact);
-    return { method: built.method, url: redactor.redact(built.url), missingVars: missing, response: redactResponse(raw, redactor.redact), expect, notSent };
+    const r: ExecuteResult = { method: built.method, url: redactor.redact(built.url), missingVars: missing, response: redactResponse(raw, redactor.redact), expect, notSent };
+    if (st.verifySsl === false) r.tlsWarning = TLS_OFF_WARNING;
+    return r;
   };
 
   if (missing.length && !opts.allowUnresolved) return finish(errorResponse(unresolvedMessage(missing, ...maps)), true);

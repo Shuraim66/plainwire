@@ -165,6 +165,58 @@ function serializeExpect(e: RequestExpect | undefined): Record<string, unknown> 
   return Object.keys(out).length ? out : undefined;
 }
 
+/**
+ * Per-request network settings (additive, all optional). Only non-default
+ * values are written: verifySsl and followRedirects default to true,
+ * maxRedirects to 10, timeoutMs to the plainwire.timeoutMs setting (CLI: --timeout).
+ */
+export interface RequestSettings {
+  /** false turns TLS certificate verification off for this request only. Loud warning in editor and runner. */
+  verifySsl?: boolean;
+  followRedirects?: boolean;
+  /** 0..50. */
+  maxRedirects?: number;
+  /** 1..3600000 ms. */
+  timeoutMs?: number;
+}
+
+export const MAX_REDIRECTS_LIMIT = 50;
+export const MAX_TIMEOUT_MS = 3_600_000;
+
+/** Parse "settings". Throws FormatError. Returns undefined when everything is default. */
+export function parseSettings(v: unknown): RequestSettings | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'object' || Array.isArray(v)) throw new FormatError('"settings" must be an object');
+  const o = v as Record<string, unknown>;
+  const s: RequestSettings = {};
+  for (const k of ['verifySsl', 'followRedirects'] as const) {
+    if (o[k] === undefined) continue;
+    if (typeof o[k] !== 'boolean') throw new FormatError(`"settings.${k}" must be true or false`);
+    if (o[k] === false) s[k] = false;
+  }
+  if (o.maxRedirects !== undefined) {
+    const n = o.maxRedirects;
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > MAX_REDIRECTS_LIMIT) throw new FormatError(`"settings.maxRedirects" must be an integer from 0 to ${MAX_REDIRECTS_LIMIT}`);
+    if (n !== 10) s.maxRedirects = n;
+  }
+  if (o.timeoutMs !== undefined) {
+    const n = o.timeoutMs;
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > MAX_TIMEOUT_MS) throw new FormatError(`"settings.timeoutMs" must be an integer from 1 to ${MAX_TIMEOUT_MS}`);
+    s.timeoutMs = n;
+  }
+  return Object.keys(s).length ? s : undefined;
+}
+
+function serializeSettings(s: RequestSettings | undefined): Record<string, unknown> | undefined {
+  if (!s) return undefined;
+  const out: Record<string, unknown> = {};
+  if (s.verifySsl === false) out.verifySsl = false;
+  if (s.followRedirects === false) out.followRedirects = false;
+  if (s.maxRedirects !== undefined && s.maxRedirects !== 10) out.maxRedirects = s.maxRedirects;
+  if (s.timeoutMs !== undefined) out.timeoutMs = s.timeoutMs;
+  return Object.keys(out).length ? out : undefined;
+}
+
 export interface ApiRequest {
   kind: 'request';
   version: number;
@@ -178,6 +230,7 @@ export interface ApiRequest {
   body: RequestBody;
   auth: RequestAuth;
   expect?: RequestExpect;
+  settings?: RequestSettings;
   /** Free-form notes. */
   docs?: string;
 }
@@ -309,6 +362,8 @@ export function normalizeRequest(raw: unknown): ApiRequest {
   if (typeof o.seq === 'number') req.seq = o.seq;
   const expect = parseExpect(o.expect);
   if (expect) req.expect = expect;
+  const settings = parseSettings(o.settings);
+  if (settings) req.settings = settings;
   if (typeof o.docs === 'string' && o.docs) req.docs = o.docs;
   return req;
 }
@@ -355,6 +410,8 @@ export function serializeRequest(req: ApiRequest): string {
   out.auth = auth;
   const expect = serializeExpect(req.expect);
   if (expect) out.expect = expect;
+  const settings = serializeSettings(req.settings);
+  if (settings) out.settings = settings;
   if (req.docs) out.docs = req.docs;
   return JSON.stringify(out, null, 2) + '\n';
 }

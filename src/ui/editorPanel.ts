@@ -28,6 +28,8 @@ interface HistoryEntry {
   response: ResponseData;
   /** null when the request has no expectations. */
   tests: { passed: boolean; statusPassed: boolean; expectedStatus: string; checks: AssertionCheck[] } | null;
+  /** Present when TLS verification was off for this send. */
+  tlsWarning?: string;
 }
 
 /** One webview editor per request file. History lives in memory only. */
@@ -216,6 +218,7 @@ export class RequestPanel {
         ? { passed: x.expect.passed, statusPassed: x.expect.statusPassed, expectedStatus: req.expect?.status !== undefined ? String(req.expect.status) : '2xx', checks: x.expect.checks }
         : null,
     };
+    if (x.tlsWarning) entry.tlsWarning = x.tlsWarning;
     const max = Math.max(1, vscode.workspace.getConfiguration('plainwire').get<number>('historySize', 20));
     this.history.unshift(entry);
     this.history.length = Math.min(this.history.length, max);

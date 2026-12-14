@@ -150,3 +150,25 @@ func TestEnvDotenvCaseMatchesImporter(t *testing.T) {
 		t.Fatalf("slug mismatch: %q", envSlug("My Env 2"))
 	}
 }
+
+func TestTLSOffWarningAndStrictTLS(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "api", "insecure.json"), `{"kind":"request","version":1,"name":"insecure","method":"GET","url":"https://localhost/","settings":{"verifySsl":false}}`)
+	_, code, out := capture(t, dir, func(string) string { return "" }, "run")
+	if code != 0 || !strings.Contains(out, "WARNING: TLS certificate verification is OFF for 1 request(s)") || !strings.Contains(out, "insecure") {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	var strict bool
+	var stderr bytes.Buffer
+	Main([]string{"run", "--strict-tls"}, Env{
+		Stdout: &bytes.Buffer{}, Stderr: &stderr, Getenv: func(string) string { return "" },
+		Getwd: func() (string, error) { return dir, nil },
+		Run: func(_ context.Context, _ []discover.Item, o runner.Options) runner.Summary {
+			strict = o.StrictTLS
+			return runner.Summary{Results: []runner.Result{{Passed: true}}, Passed: 1}
+		},
+	})
+	if !strict || !strings.Contains(stderr.String(), "--strict-tls: verifying TLS certificates") {
+		t.Fatalf("strict not applied: %s", stderr.String())
+	}
+}

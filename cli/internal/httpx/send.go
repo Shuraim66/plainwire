@@ -1,7 +1,8 @@
 // Package httpx sends built requests with the standard library, mirroring the
 // extension's hardened sender (src/http/send.ts): manual redirects (max 10),
 // cross-origin redirects keep only safe headers, https->http downgrades are
-// refused, only http/https, 50 MB decoded body cap, TLS verification always on.
+// refused, only http/https, 50 MB decoded body cap, TLS verification on unless
+// a request explicitly sets settings.verifySsl = false (Options.InsecureSkipVerify).
 package httpx
 
 import (
@@ -53,8 +54,13 @@ type Options struct {
 	// a non-nil error aborts before anything is sent to that origin.
 	CheckHost func(u *url.URL) error
 	// Transport overrides the round tripper (tests). Nil uses a clone of
-	// http.DefaultTransport. TLS verification is never disabled by this package.
+	// http.DefaultTransport.
 	Transport http.RoundTripper
+	// InsecureSkipVerify turns TLS certificate verification off for this send
+	// only (per-request settings.verifySsl = false). Callers must warn.
+	InsecureSkipVerify bool
+	// MaxRedirects overrides MaxRedirects when non-nil.
+	MaxRedirects *int
 	UserAgent string
 	// NoRedirects returns a 3xx response as-is instead of following it
 	// (used for the OAuth2 token endpoint).
@@ -153,7 +159,30 @@ func Send(ctx context.Context, b *build.Built, opts Options) (*Response, error) 
 	if rt == nil {
 		t := http.DefaultTransport.(*http.Transport).Clone()
 		t.Proxy = http.ProxyFromEnvironment
+		if opts.InsecureSkipVerify {
+			cfg := &tls.Config{}
+			if t.TLSClientConfig != nil {
+				cfg = t.TLSClientConfig.Clone()
+			}
+			cfg.InsecureSkipVerify = true // #nosec G402 -- explicit per-request opt-in, warned loudly
+			t.TLSClientConfig = cfg
+		}
 		rt = t
+	} else if opts.InsecureSkipVerify {
+		if t, ok := rt.(*http.Transport); ok {
+			t = t.Clone()
+			cfg := &tls.Config{}
+			if t.TLSClientConfig != nil {
+				cfg = t.TLSClientConfig.Clone()
+			}
+			cfg.InsecureSkipVerify = true // #nosec G402 -- explicit per-request opt-in, warned loudly
+			t.TLSClientConfig = cfg
+			rt = t
+		}
+	}
+	maxRedirects := MaxRedirects
+	if opts.MaxRedirects != nil {
+		maxRedirects = *opts.MaxRedirects
 	}
 	client := &http.Client{
 		Transport:     rt,
@@ -213,8 +242,8 @@ func Send(ctx context.Context, b *build.Built, opts Options) (*Response, error) 
 		}
 		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64*1024))
 		res.Body.Close()
-		if hop >= MaxRedirects {
-			return nil, fmt.Errorf("too many redirects (>%d)", MaxRedirects)
+		if hop >= maxRedirects {
+			return nil, fmt.Errorf("too many redirects (more than %d)", maxRedirects)
 		}
 		next, err := RedirectHop(u, loc, res.StatusCode, method, headers, body, hasBody)
 		if err != nil {

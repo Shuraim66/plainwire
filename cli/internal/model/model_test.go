@@ -156,3 +156,23 @@ func TestParseOAuth2AndAssertions(t *testing.T) {
 		}
 	}
 }
+
+func TestParseSettings(t *testing.T) {
+	r, err := ParseRequest([]byte(`{"kind":"request","settings":{"verifySsl":false,"followRedirects":false,"maxRedirects":3,"timeoutMs":500}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := r.Settings
+	if !s.SkipTLSVerify || !s.NoRedirects || s.MaxRedirects == nil || *s.MaxRedirects != 3 || s.TimeoutMs != 500 {
+		t.Fatalf("%+v", s)
+	}
+	r, _ = ParseRequest([]byte(`{"kind":"request"}`))
+	if r.Settings.SkipTLSVerify || r.Settings.NoRedirects || r.Settings.MaxRedirects != nil || r.Settings.TimeoutMs != 0 {
+		t.Fatalf("defaults: %+v", r.Settings)
+	}
+	for _, bad := range []string{`{"verifySsl":"no"}`, `{"maxRedirects":51}`, `{"maxRedirects":1.5}`, `{"timeoutMs":0}`, `[]`} {
+		if _, err := ParseRequest([]byte(`{"kind":"request","settings":` + bad + `}`)); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}

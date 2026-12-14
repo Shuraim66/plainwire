@@ -72,6 +72,63 @@ type Request struct {
 	// MaxTimeMs and Assertions come from expect (0 / nil when absent).
 	MaxTimeMs  int
 	Assertions []Assertion
+	Settings   Settings
+}
+
+// Settings mirrors the optional per-request "settings" object (src/model/schema.ts
+// RequestSettings). The zero value is the safe default: verification on,
+// redirects followed (max 10), --timeout.
+type Settings struct {
+	// SkipTLSVerify is true when the file says "verifySsl": false.
+	SkipTLSVerify bool
+	// NoRedirects is true when the file says "followRedirects": false.
+	NoRedirects bool
+	// MaxRedirects is nil when unset (default 10).
+	MaxRedirects *int
+	// TimeoutMs is 0 when unset (use --timeout).
+	TimeoutMs int
+}
+
+func parseSettings(v any) (Settings, error) {
+	var s Settings
+	if v == nil {
+		return s, nil
+	}
+	o, ok := v.(map[string]any)
+	if !ok {
+		return s, ferr("\"settings\" must be an object")
+	}
+	for _, k := range []string{"verifySsl", "followRedirects"} {
+		x, present := o[k]
+		if !present {
+			continue
+		}
+		b, ok := x.(bool)
+		if !ok {
+			return s, ferr("\"settings.%s\" must be true or false", k)
+		}
+		if k == "verifySsl" {
+			s.SkipTLSVerify = !b
+		} else {
+			s.NoRedirects = !b
+		}
+	}
+	if x, present := o["maxRedirects"]; present {
+		n, ok := x.(float64)
+		if !ok || n != float64(int(n)) || n < 0 || n > 50 {
+			return s, ferr("\"settings.maxRedirects\" must be an integer from 0 to 50")
+		}
+		m := int(n)
+		s.MaxRedirects = &m
+	}
+	if x, present := o["timeoutMs"]; present {
+		n, ok := x.(float64)
+		if !ok || n != float64(int(n)) || n < 1 || n > 3600000 {
+			return s, ferr("\"settings.timeoutMs\" must be an integer from 1 to 3600000")
+		}
+		s.TimeoutMs = int(n)
+	}
+	return s, nil
 }
 
 // FormatError reports an invalid request or environments file.
@@ -318,6 +375,9 @@ func NormalizeRequest(raw any) (*Request, error) {
 	}
 	if s, ok := o["seq"].(float64); ok {
 		r.Seq = &s
+	}
+	if r.Settings, err = parseSettings(o["settings"]); err != nil {
+		return nil, err
 	}
 	e, err := ParseExpect(o["expect"])
 	if err != nil {
