@@ -39,6 +39,8 @@ type Response struct {
 	Duration    time.Duration
 	FinalURL    string
 	Hops        int
+	// Body is the decoded body (up to MaxBodyBytes), only when Options.KeepBody.
+	Body []byte
 }
 
 // Options controls a send.
@@ -51,6 +53,11 @@ type Options struct {
 	// http.DefaultTransport. TLS verification is never disabled by this package.
 	Transport http.RoundTripper
 	UserAgent string
+	// NoRedirects returns a 3xx response as-is instead of following it
+	// (used for the OAuth2 token endpoint).
+	NoRedirects bool
+	// KeepBody keeps the response body in Response.Body.
+	KeepBody bool
 }
 
 // CheckScheme allows only http and https.
@@ -185,8 +192,8 @@ func Send(ctx context.Context, b *build.Built, opts Options) (*Response, error) 
 			return nil, netReason(ctx, err, opts.Timeout)
 		}
 		loc := res.Header.Get("Location")
-		if res.StatusCode < 300 || res.StatusCode > 399 || res.StatusCode == 304 || loc == "" {
-			return finish(ctx, res, started, u, hop, opts.Timeout)
+		if opts.NoRedirects || res.StatusCode < 300 || res.StatusCode > 399 || res.StatusCode == 304 || loc == "" {
+			return finish(ctx, res, started, u, hop, opts)
 		}
 		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64*1024))
 		res.Body.Close()
@@ -201,14 +208,23 @@ func Send(ctx context.Context, b *build.Built, opts Options) (*Response, error) 
 	}
 }
 
-func finish(ctx context.Context, res *http.Response, started time.Time, u *url.URL, hops int, timeout time.Duration) (*Response, error) {
+func finish(ctx context.Context, res *http.Response, started time.Time, u *url.URL, hops int, opts Options) (*Response, error) {
 	defer res.Body.Close()
+	timeout := opts.Timeout
 	// Go's transport transparently gunzips when it added Accept-Encoding
 	// itself, so counting here counts decoded bytes, like the extension.
-	n, err := io.Copy(io.Discard, io.LimitReader(res.Body, MaxBodyBytes+1))
+	var sink io.Writer = io.Discard
+	var kept bytes.Buffer
+	if opts.KeepBody {
+		sink = &kept
+	}
+	n, err := io.Copy(sink, io.LimitReader(res.Body, MaxBodyBytes+1))
 	truncated := n > MaxBodyBytes
 	if truncated {
 		n = MaxBodyBytes
+		if opts.KeepBody {
+			kept.Truncate(MaxBodyBytes)
+		}
 	} else if err != nil {
 		return nil, netReason(ctx, err, timeout)
 	}
@@ -221,6 +237,7 @@ func finish(ctx context.Context, res *http.Response, started time.Time, u *url.U
 		Duration:    time.Since(started),
 		FinalURL:    u.String(),
 		Hops:        hops,
+		Body:        kept.Bytes(),
 	}, nil
 }
 

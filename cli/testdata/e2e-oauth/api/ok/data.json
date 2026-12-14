@@ -1,0 +1,30 @@
+{
+  "kind": "request",
+  "version": 1,
+  "name": "Data",
+  "method": "GET",
+  "url": "{{baseUrl}}/data",
+  "seq": 1,
+  "headers": [{ "name": "Authorization", "value": "Bearer user-header-is-replaced" }],
+  "auth": {
+    "type": "oauth2",
+    "grant": "client_credentials",
+    "tokenUrl": "{{idpUrl}}/token",
+    "clientId": "cli-app",
+    "clientSecret": "{{CLIENT_SECRET}}",
+    "scope": "read",
+    "clientAuth": "basic",
+    "extraParams": [{ "name": "resource", "value": "api" }]
+  },
+  "expect": {
+    "status": 200,
+    "maxTimeMs": 10000,
+    "assertions": [
+      { "source": "json", "path": "$.items", "op": "type", "value": "array" },
+      { "source": "json", "path": "$.items[0].id", "op": "equals", "value": 1 },
+      { "source": "json", "path": "$.items", "op": "contains", "value": { "id": 2, "name": "b" } },
+      { "source": "header", "name": "content-type", "op": "contains", "value": "json" },
+      { "source": "body", "op": "notContains", "value": "error" }
+    ]
+  }
+}

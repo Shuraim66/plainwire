@@ -7,6 +7,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/shuraim/plainwire/cli/internal/assert"
 	"github.com/shuraim/plainwire/cli/internal/runner"
 )
 
@@ -28,7 +29,7 @@ func writeTable(w io.Writer, s runner.Summary, verbose bool) error {
 		if r.Passed {
 			res = "PASS"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", cell(r.Label), cell(r.Method), status, tm, res, cell(r.Reason))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", cell(r.Label), cell(r.Method), status, tm, res, cell(tableReason(r)))
 	}
 	if err := tw.Flush(); err != nil {
 		return err
@@ -39,6 +40,9 @@ func writeTable(w io.Writer, s runner.Summary, verbose bool) error {
 	}
 	for i, r := range s.Results {
 		if _, err := io.WriteString(w, lines[i+1]); err != nil {
+			return err
+		}
+		if err := writeChecks(w, r); err != nil {
 			return err
 		}
 		if verbose {
@@ -89,4 +93,37 @@ func cell(s string) string {
 		}
 		return r
 	}, s)
+}
+
+// tableReason keeps the REASON column short: failing assertion details move
+// to their own lines under the row (see writeChecks).
+func tableReason(r runner.Result) string {
+	msg := assert.FailingMessage(r.Assertions)
+	if msg == "" {
+		return r.Reason
+	}
+	reason := strings.TrimSuffix(strings.TrimSuffix(r.Reason, msg), "; ")
+	failed := 0
+	for _, c := range r.Assertions {
+		if !c.Passed {
+			failed++
+		}
+	}
+	summary := fmt.Sprintf("%d of %d checks failed", failed, len(r.Assertions))
+	if reason == "" {
+		return summary
+	}
+	return reason + "; " + summary
+}
+
+// writeChecks prints one line per failing check with expected vs received.
+func writeChecks(w io.Writer, r runner.Result) error {
+	var b strings.Builder
+	for _, c := range r.Assertions {
+		if !c.Passed {
+			fmt.Fprintf(&b, "    x %s: expected %s, received %s\n", cell(c.Label), cell(c.Expected), cell(c.Received))
+		}
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
 }

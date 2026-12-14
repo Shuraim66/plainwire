@@ -1,0 +1,16 @@
+{
+  "kind": "request",
+  "version": 1,
+  "name": "Data again",
+  "method": "GET",
+  "url": "{{baseUrl}}/data",
+  "seq": 2,
+  "auth": {
+    "type": "oauth2",
+    "tokenUrl": "{{idpUrl}}/token",
+    "clientId": "cli-app",
+    "clientSecret": "{{CLIENT_SECRET}}",
+    "scope": "read",
+    "extraParams": [{ "name": "resource", "value": "api" }]
+  }
+}

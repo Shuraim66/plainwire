@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shuraim/plainwire/cli/internal/assert"
 	"github.com/shuraim/plainwire/cli/internal/runner"
 )
 
@@ -204,5 +205,38 @@ func TestSecretNotInvented(t *testing.T) {
 	}
 	if !strings.Contains(all.String(), "Bearer ****") {
 		t.Error("masked header value not printed")
+	}
+}
+
+func TestAssertionFailures(t *testing.T) {
+	checks := []assert.Check{
+		{Label: "json $.id equals", Passed: false, Expected: "42", Received: "41"},
+		{Label: "header x-api-key exists", Passed: true, Expected: "<masked>", Received: "<masked>"},
+	}
+	s := runner.Summary{Results: []runner.Result{{Label: "a", Method: "GET", URL: "http://x/", Status: 200, Expected: "2xx", Sent: true,
+		Reason: "json $.id equals: expected 42, received 41", Assertions: checks}}, Failed: 1}
+	var b bytes.Buffer
+	_ = Table(&b, s, false)
+	if !strings.Contains(b.String(), "1 of 2 checks failed") || !strings.Contains(b.String(), "    x json $.id equals: expected 42, received 41") {
+		t.Errorf("table:\n%s", b.String())
+	}
+	b.Reset()
+	_ = JSON(&b, s, meta)
+	var got struct {
+		Results []struct{ Assertions []assert.Check }
+	}
+	if err := json.Unmarshal(b.Bytes(), &got); err != nil || len(got.Results[0].Assertions) != 2 || got.Results[0].Assertions[0] != checks[0] {
+		t.Errorf("json: %v %s", err, b.String())
+	}
+	x, _ := parseJUnit(t, s)
+	f := x.Suites[0].Cases[0].Failure
+	if f == nil || f.Type != "assertion" || !strings.Contains(f.Text, "json $.id equals: expected 42, received 41") {
+		t.Errorf("junit: %+v", f)
+	}
+	// No assertions: the JSON key is omitted.
+	b.Reset()
+	_ = JSON(&b, sample(), meta)
+	if strings.Contains(b.String(), `"assertions"`) {
+		t.Error("assertions key should be omitted when empty")
 	}
 }

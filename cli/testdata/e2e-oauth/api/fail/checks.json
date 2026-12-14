@@ -1,0 +1,24 @@
+{
+  "kind": "request",
+  "version": 1,
+  "name": "Checks",
+  "method": "GET",
+  "url": "{{baseUrl}}/data",
+  "auth": {
+    "type": "oauth2",
+    "tokenUrl": "{{idpUrl}}/token",
+    "clientId": "cli-app",
+    "clientSecret": "{{CLIENT_SECRET}}",
+    "clientAuth": "body"
+  },
+  "expect": {
+    "assertions": [
+      { "source": "json", "path": "$.items[0].id", "op": "equals", "value": 99 },
+      { "source": "json", "path": "$.echo", "op": "equals", "value": "nope" },
+      { "source": "json", "path": "$.access_token", "op": "exists" },
+      { "source": "header", "name": "x-missing", "op": "exists" },
+      { "source": "body", "op": "contains", "value": "{{NOT_SET}}" },
+      { "source": "json", "path": "$.items", "op": "type", "value": "array" }
+    ]
+  }
+}

@@ -127,7 +127,7 @@ func readItem(file, rel string) (Item, bool) {
 	if o, ok := raw.(map[string]any); !ok || o["kind"] != "request" {
 		return it, false
 	}
-	req, err := model.NormalizeRequest(raw)
+	req, err := model.ParseRequest(data)
 	if err != nil {
 		it.LoadError = err.Error()
 		it.Label = joinRel(rel, base)

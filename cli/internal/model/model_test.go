@@ -54,7 +54,7 @@ func TestParseRequestRefused(t *testing.T) {
 		"newer":     `{"kind":"request","version":2}`,
 		"method":    `{"kind":"request","method":"TRACE"}`,
 		"body":      `{"kind":"request","body":{"type":"binary"}}`,
-		"auth":      `{"kind":"request","auth":{"type":"oauth2"}}`,
+		"auth":      `{"kind":"request","auth":{"type":"ntlm"}}`,
 		"notreq":    `{"kind":"other"}`,
 		"badjson":   `{"kind":`,
 		"params":    `{"kind":"request","params":{}}`,
@@ -121,6 +121,38 @@ func TestLooksSecret(t *testing.T) {
 	for _, s := range []string{"baseUrl", "id", "name"} {
 		if LooksSecret(s) {
 			t.Errorf("%s should not be secret", s)
+		}
+	}
+}
+
+func TestParseOAuth2AndAssertions(t *testing.T) {
+	r, err := ParseRequest([]byte(`{"kind":"request","auth":{"type":"oauth2","tokenUrl":"https://a/t","clientId":"c","clientSecret":"s","scope":"","extraParams":[{"name":"x","value":"1","enabled":false}]},
+		"expect":{"status":201,"maxTimeMs":500,"assertions":[{"source":"json","path":"$.a","op":"equals","value":{"z":1,"a":[true]}}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := r.Auth.OAuth2
+	if r.Auth.Type != "oauth2" || o == nil || o.Grant != "client_credentials" || o.ClientAuth != "basic" || o.Scope != "" || len(o.ExtraParams) != 1 || o.ExtraParams[0].Enabled {
+		t.Fatalf("oauth2: %+v", o)
+	}
+	if !r.ExpectSet || r.Expect != 201 || r.MaxTimeMs != 500 || len(r.Assertions) != 1 {
+		t.Fatalf("expect: %+v", r)
+	}
+	if got := CompactJSON(r.Assertions[0].Value); got != `{"z":1,"a":[true]}` {
+		t.Errorf("assertion value order: %s", got)
+	}
+	// Newer versions are still refused before oauth2/expect validation.
+	if _, err := ParseRequest([]byte(`{"kind":"request","version":2,"auth":{"type":"oauth2","grant":"password"}}`)); err == nil || !strings.Contains(err.Error(), "newer") {
+		t.Errorf("version: %v", err)
+	}
+	for _, src := range []string{
+		`{"kind":"request","expect":[]}`,
+		`{"kind":"request","expect":{"assertions":{}}}`,
+		`{"kind":"request","expect":{"maxTimeMs":1.5}}`,
+		`{"kind":"request","expect":{"assertions":[{"source":"header","name":"a","op":"notContains","value":"x"}]}}`,
+	} {
+		if _, err := ParseRequest([]byte(src)); err == nil {
+			t.Errorf("%s: expected error", src)
 		}
 	}
 }

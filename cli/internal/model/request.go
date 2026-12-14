@@ -34,7 +34,7 @@ type Body struct {
 	Form      []KeyValue
 }
 
-// Auth settings. Type is none, basic or bearer.
+// Auth settings. Type is none, basic, bearer or oauth2.
 type Auth struct {
 	Type      string
 	Username  string
@@ -42,6 +42,19 @@ type Auth struct {
 	Token     string
 	Prefix    string
 	HasPrefix bool
+	OAuth2    *OAuth2
+}
+
+// OAuth2 client credentials settings (docs/SCHEMA_PRELAUNCH.md section 1).
+type OAuth2 struct {
+	Grant        string // always client_credentials
+	TokenURL     string
+	ClientID     string
+	ClientSecret string
+	Scope        string
+	Audience     string
+	ClientAuth   string // basic or body
+	ExtraParams  []KeyValue
 }
 
 // Request is a normalized request file.
@@ -56,6 +69,9 @@ type Request struct {
 	Auth      Auth
 	ExpectSet bool
 	Expect    int
+	// MaxTimeMs and Assertions come from expect (0 / nil when absent).
+	MaxTimeMs  int
+	Assertions []Assertion
 }
 
 // FormatError reports an invalid request or environments file.
@@ -91,7 +107,32 @@ func ParseRequest(data []byte) (*Request, error) {
 	if err != nil {
 		return nil, ferr("invalid JSON: %v", err)
 	}
-	return NormalizeRequest(raw)
+	r, err := NormalizeRequest(raw)
+	if err != nil {
+		return nil, err
+	}
+	// Re-read expect with key order preserved, so assertion values print
+	// exactly like JSON.stringify in the extension.
+	if ord, err := DecodeOrdered(data); err == nil {
+		if o, ok := ord.(*Object); ok {
+			if e, err := ParseExpect(o.M["expect"]); err == nil {
+				r.applyExpect(e)
+			}
+		}
+	}
+	return r, nil
+}
+
+func (r *Request) applyExpect(e *Expect) {
+	r.ExpectSet, r.Expect, r.MaxTimeMs, r.Assertions = false, 0, 0, nil
+	if e == nil {
+		return
+	}
+	r.ExpectSet, r.Expect = e.StatusSet, e.Status
+	if e.MaxTimeSet {
+		r.MaxTimeMs = e.MaxTimeMs
+	}
+	r.Assertions = e.Assertions
 }
 
 // jsString mirrors String(v) for the scalar values request files contain.
@@ -108,6 +149,8 @@ func jsString(v any, def string) string {
 		return "false"
 	case float64:
 		return formatNumber(t)
+	case *Object:
+		return "[object Object]"
 	default:
 		b, _ := json.Marshal(t)
 		if _, isMap := t.(map[string]any); isMap {
@@ -115,6 +158,21 @@ func jsString(v any, def string) string {
 		}
 		return string(b)
 	}
+}
+
+// truthy mirrors JavaScript truthiness for decoded JSON values.
+func truthy(v any) bool {
+	switch t := v.(type) {
+	case nil:
+		return false
+	case bool:
+		return t
+	case string:
+		return t != ""
+	case float64:
+		return t != 0 && t == t
+	}
+	return true
 }
 
 func formatNumber(f float64) string {
@@ -197,6 +255,31 @@ func parseAuth(v any) (Auth, error) {
 			a.Prefix, a.HasPrefix = jsString(p, ""), true
 		}
 		return a, nil
+	case "oauth2":
+		grant := jsString(o["grant"], "client_credentials")
+		if grant != "client_credentials" {
+			return Auth{}, ferr("unsupported oauth2 grant \"%s\"", grant)
+		}
+		clientAuth := jsString(o["clientAuth"], "basic")
+		if clientAuth != "basic" && clientAuth != "body" {
+			return Auth{}, ferr("unsupported oauth2 clientAuth \"%s\"", clientAuth)
+		}
+		a := &OAuth2{Grant: grant, TokenURL: jsString(o["tokenUrl"], ""), ClientID: jsString(o["clientId"], ""),
+			ClientSecret: jsString(o["clientSecret"], ""), ClientAuth: clientAuth}
+		if truthy(o["scope"]) {
+			a.Scope = jsString(o["scope"], "")
+		}
+		if truthy(o["audience"]) {
+			a.Audience = jsString(o["audience"], "")
+		}
+		if ep, ok := o["extraParams"]; ok {
+			list, err := kvList(ep, "auth.extraParams")
+			if err != nil {
+				return Auth{}, err
+			}
+			a.ExtraParams = list
+		}
+		return Auth{Type: "oauth2", OAuth2: a}, nil
 	default:
 		return Auth{}, ferr("unknown auth type %q", jsString(t, ""))
 	}
@@ -236,10 +319,10 @@ func NormalizeRequest(raw any) (*Request, error) {
 	if s, ok := o["seq"].(float64); ok {
 		r.Seq = &s
 	}
-	if e, ok := o["expect"].(map[string]any); ok {
-		if s, ok := e["status"].(float64); ok {
-			r.ExpectSet, r.Expect = true, int(s)
-		}
+	e, err := ParseExpect(o["expect"])
+	if err != nil {
+		return nil, err
 	}
+	r.applyExpect(e)
 	return r, nil
 }

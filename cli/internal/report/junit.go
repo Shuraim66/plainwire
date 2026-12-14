@@ -63,9 +63,17 @@ func writeJUnit(w io.Writer, s runner.Summary, m Meta) error {
 			text := r.Method + " " + r.URL + " -> "
 			if r.Sent {
 				typ = "status"
+				if r.Expected == "2xx" && r.Status >= 200 && r.Status < 300 || r.Expected == fmt.Sprint(r.Status) {
+					typ = "assertion"
+				}
 				text += fmt.Sprint(r.Status)
 			} else {
 				text += "not sent"
+			}
+			for _, ch := range r.Assertions {
+				if !ch.Passed {
+					text += "\n" + ch.Label + ": expected " + ch.Expected + ", received " + ch.Received
+				}
 			}
 			c.Failure = &junitFailure{Message: xmlSafe(msg), Type: typ, Text: xmlSafe(text)}
 		}

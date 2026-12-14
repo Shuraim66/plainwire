@@ -1,0 +1,1 @@
+CLIENT_SECRET='e2e-client-s3cret!&='

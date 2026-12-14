@@ -13,10 +13,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shuraim/plainwire/cli/internal/assert"
 	"github.com/shuraim/plainwire/cli/internal/build"
 	"github.com/shuraim/plainwire/cli/internal/discover"
 	"github.com/shuraim/plainwire/cli/internal/httpx"
 	"github.com/shuraim/plainwire/cli/internal/model"
+	"github.com/shuraim/plainwire/cli/internal/oauth2"
 )
 
 // Header is a masked header pair for verbose output.
@@ -39,6 +41,8 @@ type Result struct {
 	Sent     bool          `json:"sent"`
 	Duration time.Duration `json:"-"`
 	Reason   string        `json:"reason,omitempty"`
+	// Assertions holds every expect.assertions / maxTimeMs check (masked).
+	Assertions []assert.Check `json:"assertions,omitempty"`
 
 	// Verbose details (masked).
 	RequestHeaders  []Header `json:"requestHeaders,omitempty"`
@@ -67,6 +71,8 @@ type Options struct {
 	Transport       http.RoundTripper
 	UserAgent       string
 	OnResult        func(r Result, index int)
+	// Tokens is the per-run OAuth2 token cache (memory only). Nil creates one.
+	Tokens *oauth2.Cache
 }
 
 // CheckStatus: expect.status if set, else any 2xx. Errors always fail.
@@ -90,6 +96,9 @@ func Run(ctx context.Context, items []discover.Item, o Options) Summary {
 	if o.Redactor == nil {
 		o.Redactor = NewRedactor()
 	}
+	if o.Tokens == nil {
+		o.Tokens = oauth2.NewCache()
+	}
 	red := o.Redactor.Redact
 	started := time.Now()
 	var s Summary
@@ -97,6 +106,10 @@ func Run(ctx context.Context, items []discover.Item, o Options) Summary {
 		r := runOne(ctx, it, o)
 		r.Label, r.Name, r.Folder = red(r.Label), red(r.Name), red(r.Folder)
 		r.URL, r.Reason = MaskURL(r.URL, o.Redactor), red(r.Reason)
+		for i := range r.Assertions {
+			c := &r.Assertions[i]
+			c.Label, c.Expected, c.Received = red(c.Label), red(c.Expected), red(c.Received)
+		}
 		s.Results = append(s.Results, r)
 		if r.Passed {
 			s.Passed++
@@ -123,29 +136,104 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 	b := build.Build(it.Request, o.Maps)
 	r.Method, r.URL = b.Method, b.URL
 	_, r.Expected = CheckStatus(it.Request, 0, true)
-	for _, h := range b.Headers {
-		r.RequestHeaders = append(r.RequestHeaders, Header{h.Name, MaskHeader(h.Name, h.Value, o.Redactor)})
-	}
-	var notes []string
-	if len(b.MissingVars) > 0 {
-		names := make([]string, len(b.MissingVars))
-		for i, v := range b.MissingVars {
-			names[i] = "{{" + v + "}}"
-		}
-		msg := "unresolved: " + strings.Join(names, ", ")
-		if !o.AllowUnresolved {
-			r.Reason = msg + " (not sent; use --allow-unresolved to send literally)"
-			return r
-		}
-		notes = append(notes, msg)
-	}
+
 	var checkHost func(*url.URL) error
 	if o.Hosts != nil {
 		checkHost = o.Hosts.Check
 	}
-	res, err := httpx.Send(ctx, b, httpx.Options{Timeout: o.Timeout, CheckHost: checkHost, Transport: o.Transport, UserAgent: o.UserAgent})
+	var tr *oauth2.TokenRequest
+	fetcher := &oauth2.Fetcher{Timeout: o.Timeout, CheckHost: checkHost, Transport: o.Transport, UserAgent: o.UserAgent,
+		AddSecret: o.Redactor.Add, Redact: o.Redactor.Redact}
+	if it.Request.Auth.Type == "oauth2" && it.Request.Auth.OAuth2 != nil {
+		tr = oauth2.BuildTokenRequest(it.Request.Auth.OAuth2, o.Maps)
+		// Register the client secret before anything can be printed.
+		fetcher.RegisterSecrets(tr)
+	}
+	setHeaders := func() {
+		r.RequestHeaders = r.RequestHeaders[:0]
+		for _, h := range b.Headers {
+			r.RequestHeaders = append(r.RequestHeaders, Header{h.Name, MaskHeader(h.Name, h.Value, o.Redactor)})
+		}
+	}
+	setHeaders()
+
+	var notes []string
+	if len(b.MissingVars) > 0 || (tr != nil && len(tr.MissingVars) > 0) {
+		var names []string
+		seen := map[string]bool{}
+		var all []string
+		all = append(all, b.MissingVars...)
+		if tr != nil {
+			all = append(all, tr.MissingVars...)
+		}
+		for _, v := range all {
+			if !seen[v] {
+				seen[v] = true
+				names = append(names, "{{"+v+"}}")
+			}
+		}
+		msg := "unresolved: " + strings.Join(names, ", ")
+		// OAuth2 settings with unresolved variables are never sent, even with
+		// --allow-unresolved: a literal {{secret}} must not reach a token endpoint.
+		if !o.AllowUnresolved || (tr != nil && len(tr.MissingVars) > 0) {
+			r.Reason = msg + " (not sent; use --allow-unresolved to send literally)"
+			if tr != nil && len(tr.MissingVars) > 0 {
+				r.Reason = msg + " (not sent; oauth2 settings must resolve)"
+			}
+			return r
+		}
+		notes = append(notes, msg)
+	}
+
+	send := func() (*httpx.Response, error) {
+		return httpx.Send(ctx, b, httpx.Options{Timeout: o.Timeout, CheckHost: checkHost, Transport: o.Transport, UserAgent: o.UserAgent,
+			KeepBody: len(it.Request.Assertions) > 0})
+	}
+	var res *httpx.Response
+	var err error
+	if tr != nil {
+		// Check the request host first so no token is fetched for a request
+		// that would be blocked anyway.
+		if u, perr := url.Parse(b.URL); perr == nil && checkHost != nil {
+			if herr := checkHost(u); herr != nil {
+				r.Reason = herr.Error()
+				return r
+			}
+		}
+		key := oauth2.CacheKey(tr)
+		token := func(force bool) error {
+			if !force {
+				if t, ok := o.Tokens.Get(key); ok {
+					applyBearer(b, t)
+					return nil
+				}
+			}
+			t, exp, ferr := fetcher.Fetch(ctx, tr)
+			if ferr != nil {
+				return ferr
+			}
+			o.Tokens.Set(key, t, exp)
+			applyBearer(b, t)
+			return nil
+		}
+		if err = token(false); err == nil {
+			res, err = send()
+			if err == nil && res.Status == http.StatusUnauthorized {
+				// Drop the token, fetch a fresh one and retry once.
+				o.Tokens.Delete(key)
+				if err = token(true); err == nil {
+					res, err = send()
+					notes = append(notes, "retried once after 401 with a new oauth2 token")
+				}
+			}
+		}
+		setHeaders()
+	} else {
+		res, err = send()
+	}
 	if err != nil {
 		r.Reason = strings.Join(append([]string{err.Error()}, notes...), "; ")
+		r.Assertions = evaluate(it.Request, nil, err, o)
 		return r
 	}
 	r.Sent = true
@@ -161,15 +249,59 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 			r.ResponseHeaders = append(r.ResponseHeaders, Header{k, MaskHeader(k, v, o.Redactor)})
 		}
 	}
-	r.Passed, _ = CheckStatus(it.Request, res.Status, false)
-	if !r.Passed {
+	statusPassed, _ := CheckStatus(it.Request, res.Status, false)
+	r.Assertions = evaluate(it.Request, res, nil, o)
+	r.Passed = statusPassed
+	for _, c := range r.Assertions {
+		r.Passed = r.Passed && c.Passed
+	}
+	if !statusPassed {
 		notes = append([]string{fmt.Sprintf("expected %s, got %d", r.Expected, res.Status)}, notes...)
 	}
 	if res.Truncated {
 		notes = append(notes, "response body exceeded 50 MB and was truncated")
 	}
+	if msg := assert.FailingMessage(r.Assertions); msg != "" {
+		notes = append(notes, msg)
+	}
 	r.Reason = strings.Join(notes, "; ")
 	return r
+}
+
+// applyBearer sets Authorization: Bearer <token>, replacing any user Authorization header.
+func applyBearer(b *build.Built, token string) {
+	kept := b.Headers[:0:0]
+	for _, h := range b.Headers {
+		if !strings.EqualFold(h.Name, "authorization") {
+			kept = append(kept, h)
+		}
+	}
+	b.Headers = append(kept, build.Header{Name: "Authorization", Value: "Bearer " + token})
+}
+
+// evaluate runs expect.assertions / maxTimeMs; nil when the request has none.
+func evaluate(req *model.Request, res *httpx.Response, sendErr error, o Options) []assert.Check {
+	if len(req.Assertions) == 0 && req.MaxTimeMs == 0 {
+		return nil
+	}
+	ar := assert.Response{}
+	if sendErr != nil {
+		ar.Error = sendErr.Error()
+	} else {
+		ar.Status, ar.Body = res.Status, string(res.Body)
+		ar.TimeMs = float64(res.Duration) / float64(time.Millisecond)
+		keys := make([]string, 0, len(res.Headers))
+		for k := range res.Headers {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			for _, v := range res.Headers[k] {
+				ar.Headers = append(ar.Headers, [2]string{k, v})
+			}
+		}
+	}
+	return assert.Evaluate(req, ar, o.Maps, o.Redactor.Redact).Checks
 }
 
 // HostPolicy pins requests to a set of origins. With no origins configured,
