@@ -18,7 +18,7 @@
 - [ ] GUI screenshots for README (needs a display; placeholder section removed until they exist).
 - [ ] Manual GUI check of launch polish 2: body editor (highlighting, line numbers, validation line, Format, Content-Type line, mode switching, theme colours light/dark, Ctrl+Enter sends from inside the editor), Cookies button / Manage Cookies quick pick (reveal, edit, delete, clear all), SecretStorage persistence across a VS Code restart.
 - [ ] Manual GUI check of launch polish 1: Send-anyway modal, Copy as cURL button, guided environment creation.
-- [ ] CLI: plain-language network error headlines (extension has them; CLI still prints Go error text).
+- [x] CLI: plain-language network error headlines (launch polish 3).
 - [ ] macOS / Windows binary smoke tests for the CLI.
 
 ## Release (Shuraim)

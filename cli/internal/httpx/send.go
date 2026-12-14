@@ -7,6 +7,8 @@ package httpx
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Shuraim66/plainwire/cli/internal/build"
@@ -259,14 +262,68 @@ func netReason(ctx context.Context, err error, timeout time.Duration) error {
 		return fmt.Errorf("timed out after %s", timeout)
 	}
 	var ue *url.Error
+	host := ""
 	if errors.As(err, &ue) {
+		if u, perr := url.Parse(ue.URL); perr == nil {
+			host = u.Hostname()
+		}
 		err = ue.Err
 	}
+	detail := err.Error()
 	var oe *net.OpError
 	if errors.As(err, &oe) && oe.Err != nil {
-		return fmt.Errorf("%s: %v", oe.Op, oe.Err)
+		detail = fmt.Sprintf("%s: %v", oe.Op, oe.Err)
 	}
-	return err
+	if head := friendlyHeadline(err, host); head != "" {
+		return fmt.Errorf("%s Detail: %s", head, detail)
+	}
+	return errors.New(detail)
+}
+
+// friendlyHeadline mirrors friendlyNetworkError in src/http/send.ts: a plain
+// language first sentence, the Go error text kept as detail.
+func friendlyHeadline(err error, host string) string {
+	at := ""
+	if host != "" {
+		at = " " + host
+	}
+	var dnsErr *net.DNSError
+	var unknownCA x509.UnknownAuthorityError
+	var hostErr x509.HostnameError
+	var invalid x509.CertificateInvalidError
+	var tlsVerify *tls.CertificateVerificationError
+	var recHdr tls.RecordHeaderError
+	switch {
+	case errors.As(err, &dnsErr):
+		return "Could not find host" + at + " (DNS lookup failed). Check the URL or your network."
+	case errors.Is(err, syscall.ECONNREFUSED):
+		if at != "" {
+			return "Connection refused by" + at + ". Is the server running on that port?"
+		}
+		return "Connection refused. Is the server running on that port?"
+	case errors.Is(err, syscall.ETIMEDOUT) || isTimeout(err):
+		if at != "" {
+			return "Connection timed out reaching" + at + ". The server did not answer."
+		}
+		return "Connection timed out. The server did not answer."
+	case errors.Is(err, syscall.ECONNRESET) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF):
+		return "The connection was closed by the server before a response arrived."
+	case errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.ENETUNREACH):
+		if at != "" {
+			return "Network unreachable for" + at + ". Check your connection or VPN."
+		}
+		return "Network unreachable. Check your connection or VPN."
+	case errors.As(err, &unknownCA), errors.As(err, &hostErr), errors.As(err, &invalid), errors.As(err, &tlsVerify):
+		return "TLS/certificate check failed: the server certificate is not trusted for this host. Verification stays on; fix the certificate, or turn verification off for this request only if you trust the network."
+	case errors.As(err, &recHdr):
+		return "TLS handshake failed: the server did not answer with TLS. Is it plain http?"
+	}
+	return ""
+}
+
+func isTimeout(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
 }
 
 // MergeCookies adds jar cookies to h. A manual Cookie header wins per cookie

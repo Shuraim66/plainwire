@@ -385,7 +385,7 @@ Plainwire is deliberately small: no scripting, OAuth2 client credentials only (n
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `plainwire.folder` | `api` | Workspace-relative folder holding request files. |
+| `plainwire.requestsFolder` | `plainwire/` | Workspace-relative folder holding request files. Workspaces still using a legacy `api/` folder are offered a one-time move. (`plainwire.folder` is deprecated and only read as a fallback.) |
 | `plainwire.timeoutMs` | `30000` | Request timeout in milliseconds. |
 | `plainwire.historySize` | `20` | Responses kept in memory per editor. |
 | `plainwire.cookies.enabled` | `true` | Store cookies from responses per environment (SecretStorage) and send matching cookies. |

@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -297,5 +298,34 @@ func TestSendPostBodyAndUserAgent(t *testing.T) {
 	res, err := Send(context.Background(), &build.Built{Method: "POST", URL: srv.URL, Body: []byte("hi"), HasBody: true}, Options{Timeout: 5 * time.Second, UserAgent: "plainwire-test"})
 	if err != nil || res.Status != 201 || gotBody != "hi" || gotUA != "plainwire-test" || gotMethod != "POST" {
 		t.Fatalf("%v %+v %q %q", err, res, gotBody, gotUA)
+	}
+}
+
+func TestNetworkErrorHeadlines(t *testing.T) {
+	// Connection refused: a port nothing listens on.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+	b := &build.Built{Method: "GET", URL: "http://" + addr + "/"}
+	_, err = Send(context.Background(), b, Options{Timeout: 5 * time.Second})
+	if err == nil || !strings.HasPrefix(err.Error(), "Connection refused by 127.0.0.1.") || !strings.Contains(err.Error(), "Detail: ") {
+		t.Fatalf("refused headline: %v", err)
+	}
+	// DNS: .invalid never resolves (RFC 2606).
+	b = &build.Built{Method: "GET", URL: "http://no-such-host.invalid/"}
+	_, err = Send(context.Background(), b, Options{Timeout: 10 * time.Second})
+	if err == nil || !strings.HasPrefix(err.Error(), "Could not find host no-such-host.invalid (DNS lookup failed).") {
+		t.Fatalf("dns headline: %v", err)
+	}
+	// TLS: self-signed test server, verification on.
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer srv.Close()
+	b = &build.Built{Method: "GET", URL: srv.URL}
+	_, err = Send(context.Background(), b, Options{Timeout: 5 * time.Second})
+	if err == nil || !strings.HasPrefix(err.Error(), "TLS/certificate check failed") {
+		t.Fatalf("tls headline: %v", err)
 	}
 }
