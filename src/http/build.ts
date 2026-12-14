@@ -1,6 +1,7 @@
 /** Turn an ApiRequest + variables into a concrete HTTP request. Pure. */
 import { ApiRequest, KeyValue } from '../model/schema';
 import { substitute, VarMap } from '../model/variables';
+import { contentTypeFor } from '../model/bodyFormat';
 
 export interface BuiltRequest {
   method: string;
@@ -56,15 +57,15 @@ export function buildRequest(req: ApiRequest, maps: VarMap[]): BuiltRequest {
     switch (b.type) {
       case 'json':
         body = sub(b.content ?? '');
-        if (!hasHeader('content-type')) headers.push(['Content-Type', 'application/json']);
+        if (!hasHeader('content-type')) headers.push(['Content-Type', contentTypeFor(b.type) as string]);
         break;
       case 'text':
         body = sub(b.content ?? '');
-        if (!hasHeader('content-type')) headers.push(['Content-Type', 'text/plain']);
+        if (!hasHeader('content-type')) headers.push(['Content-Type', contentTypeFor(b.type) as string]);
         break;
       case 'xml':
         body = sub(b.content ?? '');
-        if (!hasHeader('content-type')) headers.push(['Content-Type', 'application/xml']);
+        if (!hasHeader('content-type')) headers.push(['Content-Type', contentTypeFor(b.type) as string]);
         break;
       case 'graphql': {
         let variables: unknown = undefined;
@@ -77,7 +78,7 @@ export function buildRequest(req: ApiRequest, maps: VarMap[]): BuiltRequest {
           }
         }
         body = JSON.stringify(variables === undefined ? { query: sub(b.content ?? '') } : { query: sub(b.content ?? ''), variables });
-        if (!hasHeader('content-type')) headers.push(['Content-Type', 'application/json']);
+        if (!hasHeader('content-type')) headers.push(['Content-Type', contentTypeFor(b.type) as string]);
         break;
       }
       case 'form-urlencoded': {

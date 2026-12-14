@@ -236,6 +236,47 @@
     return h('textarea', { class: 't code ' + (cls || ''), spellcheck: 'false', value: value || '', oninput: (e) => { onInput(e.target.value); scheduleSave(); } });
   }
 
+  // Body editors: CodeMirror 6 from dist/bodyEditor.js (bundled, offline).
+  // Falls back to a plain textarea if the bundle failed to load.
+  const CM = window.PlainwireBodyEditor;
+  let liveViews = [];
+  function destroyViews() { for (const v of liveViews) v.destroy(); liveViews = []; }
+  function codeEditor(value, mode, label, onText) {
+    if (!CM) return codeArea(value, onText);
+    const host = h('div', { class: 'cm-host' });
+    liveViews.push(CM.create(host, { doc: value || '', mode, label, onChange: (v) => { onText(v); scheduleSave(); } }));
+    return host;
+  }
+  function explicitContentType() {
+    const hdr = enabled(req.headers).find((kv) => (kv.name || '').trim().toLowerCase() === 'content-type');
+    return hdr ? hdr.value : undefined;
+  }
+  function problemFor(mode, text) {
+    if (!CM) return undefined;
+    if (mode === 'json') return CM.validateJson(text || '');
+    if (mode === 'xml') return CM.validateXml(text || '');
+    return undefined;
+  }
+  function statusLine(mode, getText) {
+    const el = h('div', { class: 'body-status', role: 'status' });
+    const paint = () => {
+      const p = problemFor(mode, getText());
+      if (p) { el.className = 'body-status bad'; el.textContent = `Invalid ${mode.toUpperCase()} at line ${p.line}, column ${p.column}: ${p.message}`; }
+      else if ((mode === 'json' || mode === 'xml') && (getText() || '').trim()) { el.className = 'body-status ok'; el.textContent = `Valid ${mode.toUpperCase()}` + (mode === 'json' && /\{\{/.test(getText()) ? ' ({{variables}} are substituted before sending)' : ''); }
+      else { el.className = 'body-status'; el.textContent = ''; }
+    };
+    paint();
+    return { el, paint };
+  }
+  function contentTypeLine(mode) {
+    const own = explicitContentType();
+    const auto = CM ? CM.contentTypeFor(mode) : undefined;
+    if (mode === 'none') return null;
+    return h('div', { class: 'muted ctype' }, 'Content-Type sent: ',
+      h('code', null, own !== undefined ? own : (auto || '(none)')),
+      own !== undefined ? ' (from your Headers tab, overrides the body type)' : ' (from body type; add a Content-Type header to override)');
+  }
+
   function bodyEditor() {
     const b = req.body;
     const out = h('div', { class: 'pane-body' }, seg(BODY_TYPES, b.type, (t) => {
@@ -243,20 +284,27 @@
       if ((t === 'form-urlencoded' || t === 'form-data') && !b.form) b.form = [];
       scheduleSave(); renderRequest();
     }, 'Body type'));
+    const ct = contentTypeLine(b.type);
+    if (ct) out.append(ct);
     if (b.type === 'json' || b.type === 'text' || b.type === 'xml') {
-      out.append(codeArea(b.content, (v) => { b.content = v; }));
-      if (b.type === 'json') {
+      const st = statusLine(b.type, () => b.content);
+      out.append(codeEditor(b.content, b.type, `${b.type.toUpperCase()} body`, (v) => { b.content = v; st.paint(); }), st.el);
+      if (CM && (b.type === 'json' || b.type === 'xml')) {
         out.append(h('div', { class: 'row' }, h('button', { class: 'btn2', onclick: () => {
-          try { b.content = JSON.stringify(JSON.parse(b.content || ''), null, 2); scheduleSave(); renderRequest(); } catch (err) { showError('Body is not valid JSON (variables like {{x}} must be inside quotes to format).'); }
-        } }, 'Format JSON')));
+          try {
+            b.content = b.type === 'json' ? CM.formatJson(b.content || '') : CM.formatXml(b.content || '');
+            scheduleSave(); renderRequest();
+          } catch (err) { showError('Body is not valid JSON, so it cannot be formatted (variables like {{x}} must be inside quotes to format).'); }
+        } }, b.type === 'json' ? 'Format JSON' : 'Format XML')));
       }
     } else if (b.type === 'form-urlencoded' || b.type === 'form-data') {
       b.form = b.form || [];
       out.append(kvTable(b.form, ['field', 'value']));
     } else if (b.type === 'graphql') {
+      const st = statusLine('json', () => b.variables);
       out.append(h('div', { class: 'gql' },
-        h('div', null, h('div', { class: 'label' }, 'Query'), codeArea(b.content, (v) => { b.content = v; })),
-        h('div', null, h('div', { class: 'label' }, 'Variables (JSON)'), codeArea(b.variables, (v) => { b.variables = v; }))));
+        h('div', null, h('div', { class: 'label' }, 'Query'), codeEditor(b.content, 'graphql', 'GraphQL query', (v) => { b.content = v; })),
+        h('div', null, h('div', { class: 'label' }, 'Variables (JSON)'), codeEditor(b.variables, 'json', 'GraphQL variables', (v) => { b.variables = v; st.paint(); }), st.el)));
     } else {
       out.append(h('p', { class: 'muted' }, 'This request has no body.'));
     }
@@ -438,6 +486,7 @@
 
   function renderRequest() {
     const sec = document.getElementById('req');
+    destroyViews();
     if (!req) { sec.replaceChildren(h('p', { class: 'muted pad' }, 'Loading...')); return; }
     const methodSel = h('select', { class: 't method m ' + req.method, 'aria-label': 'Method', onchange: (e) => { req.method = e.target.value; scheduleSave(); methodSel.className = 't method m ' + req.method; } },
       METHODS.map((m) => h('option', { value: m, class: 'm ' + m }, m)));

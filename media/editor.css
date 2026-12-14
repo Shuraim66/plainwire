@@ -87,3 +87,11 @@ table.asserts select.t { width: 100%; }
 table.asserts td.note { font-size: 11px; white-space: nowrap; }
 table.grid.tests td.mk, table.grid.tests th.mk { width: 22px; text-align: center; }
 table.grid.tests td { vertical-align: top; }
+
+/* Body code editor (CodeMirror 6, dist/bodyEditor.js) */
+.cm-host { margin-top: 8px; }
+.cm-host .cm-editor { max-height: 60vh; }
+.body-status { font-size: 12px; min-height: 1.4em; margin-top: 4px; }
+.body-status.bad { color: var(--vscode-errorForeground); }
+.body-status.ok { color: var(--vscode-descriptionForeground); }
+.ctype { font-size: 12px; margin-top: 6px; }

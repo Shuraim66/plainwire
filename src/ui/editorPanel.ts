@@ -277,6 +277,7 @@ export class RequestPanel {
     const w = this.panel.webview;
     const n = nonce();
     const js = w.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'editor.js'));
+    const cm = w.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'dist', 'bodyEditor.js'));
     const base = w.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'base.css'));
     const css = w.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'editor.css'));
     return `<!DOCTYPE html>
@@ -287,6 +288,7 @@ export class RequestPanel {
 <link rel="stylesheet" href="${css}"><title>Request</title></head>
 <body>
 <div id="app"></div>
+<script nonce="${n}" src="${cm}"></script>
 <script nonce="${n}" src="${js}"></script>
 </body></html>`;
   }

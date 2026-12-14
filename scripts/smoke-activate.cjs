@@ -30,7 +30,7 @@ const vscodeStub = {
   },
   workspace: {
     workspaceFolders: [{ uri: { fsPath: ws }, name: 'ws', index: 0 }],
-    getConfiguration: () => ({ get: (_k, d) => d }),
+    getConfiguration: () => ({ get: (_k, d) => d, inspect: () => undefined }),
     createFileSystemWatcher: () => ({ onDidCreate: noop, onDidDelete: noop, onDidChange: noop, dispose: noop }),
     onDidChangeConfiguration: () => disposable,
     onDidChangeWorkspaceFolders: () => disposable,

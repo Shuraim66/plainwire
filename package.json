@@ -325,7 +325,14 @@
     "smoke": "node esbuild.mjs && node scripts/smoke-activate.cjs"
   },
   "devDependencies": {
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/lang-json": "6.0.2",
+    "@codemirror/lang-xml": "6.1.0",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.3",
     "@eslint/js": "^10.0.1",
+    "@lezer/highlight": "1.2.5",
     "@types/node": "^20.19.43",
     "@types/vscode": "^1.85.0",
     "@vscode/vsce": "^3.9.2",
