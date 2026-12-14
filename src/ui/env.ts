@@ -21,6 +21,11 @@ export class EnvManager implements vscode.Disposable {
     this.refreshStatus();
     this.status.show();
   }
+  /** Workspace folder root (where .env lives); file upload paths are relative to it. */
+  get root(): string | undefined {
+    return this.paths()?.root;
+  }
+
 
   get active(): string | undefined {
     return this.ctx.workspaceState.get<string>(ACTIVE_KEY);

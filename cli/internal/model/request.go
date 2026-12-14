@@ -17,13 +17,18 @@ const FormatVersion = 1
 var Methods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
 
 // BodyTypes supported by the format.
-var BodyTypes = []string{"none", "json", "text", "xml", "form-urlencoded", "form-data", "graphql"}
+var BodyTypes = []string{"none", "json", "text", "xml", "form-urlencoded", "form-data", "graphql", "binary"}
 
 // KeyValue is a param, header or form field. Enabled defaults to true.
+// File, ContentType and FileName are only used by form-data file fields
+// (Value is then the file path).
 type KeyValue struct {
-	Name    string
-	Value   string
-	Enabled bool
+	Name        string
+	Value       string
+	Enabled     bool
+	File        bool
+	ContentType string
+	FileName    string
 }
 
 // Body of a request.
@@ -32,6 +37,8 @@ type Body struct {
 	Content   string
 	Variables string
 	Form      []KeyValue
+	// File is the binary body's file path.
+	File string
 }
 
 // Auth settings. Type is none, basic, bearer or oauth2.
@@ -288,7 +295,30 @@ func parseBody(v any) (Body, error) {
 		if err != nil {
 			return Body{}, err
 		}
+		arr := f.([]any)
+		for i := range form {
+			fo := arr[i].(map[string]any)
+			switch t := fo["type"]; t {
+			case nil, "text":
+			case "file":
+				if b.Type != "form-data" {
+					return Body{}, ferr("\"body.form[%d]\": file fields are only allowed in form-data bodies", i)
+				}
+				form[i].File = true
+				if s, ok := fo["contentType"].(string); ok {
+					form[i].ContentType = s
+				}
+				if s, ok := fo["fileName"].(string); ok {
+					form[i].FileName = s
+				}
+			default:
+				return Body{}, ferr("\"body.form[%d].type\" must be \"text\" or \"file\"", i)
+			}
+		}
 		b.Form = form
+	}
+	if f, ok := o["file"]; ok {
+		b.File = jsString(f, "")
 	}
 	return b, nil
 }

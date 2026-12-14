@@ -2,19 +2,38 @@
 import { ApiRequest, KeyValue } from '../model/schema';
 import { substitute, VarMap } from '../model/variables';
 import { contentTypeFor } from '../model/bodyFormat';
+import type { FileReader } from './files';
+import { guessContentType } from './files';
 
 export interface BuiltRequest {
   method: string;
   url: string;
   headers: [string, string][];
-  body?: string | URLSearchParams | FormData;
+  body?: string | URLSearchParams | FormData | Uint8Array;
   missingVars: string[];
+  /** Set when a file upload could not be read (nothing must be sent). Never contains file contents. */
+  fileError?: string;
 }
 
 const enabled = (kv: KeyValue) => kv.enabled !== false && kv.name.trim() !== '';
 
-export function buildRequest(req: ApiRequest, maps: VarMap[]): BuiltRequest {
+/**
+ * `readFile` is needed for file uploads; without it (URL preview, host
+ * check) file fields produce a fileError and no file is touched.
+ */
+export function buildRequest(req: ApiRequest, maps: VarMap[], readFile?: FileReader): BuiltRequest {
   const missing = new Set<string>();
+  let fileError: string | undefined;
+  const read = (p: string) => {
+    if (fileError || req.method === 'GET' || req.method === 'HEAD') return undefined;
+    if (!readFile) { fileError = 'File upload: files can only be read when sending.'; return undefined; }
+    try {
+      return readFile(p);
+    } catch (e) {
+      fileError = (e as Error).message;
+      return undefined;
+    }
+  };
   const sub = (s: string) => {
     const r = substitute(s, ...maps);
     r.missing.forEach((m) => missing.add(m));
@@ -89,13 +108,29 @@ export function buildRequest(req: ApiRequest, maps: VarMap[]): BuiltRequest {
       }
       case 'form-data': {
         const fd = new FormData();
-        for (const f of (b.form ?? []).filter(enabled)) fd.append(sub(f.name), sub(f.value));
+        for (const f of (b.form ?? []).filter(enabled)) {
+          if (f.type !== 'file') { fd.append(sub(f.name), sub(f.value)); continue; }
+          const p = sub(f.value).trim();
+          const file = read(p);
+          if (!file) continue;
+          const fileName = f.fileName ? sub(f.fileName) : file.baseName;
+          const type = f.contentType ? sub(f.contentType) : guessContentType(fileName);
+          fd.append(sub(f.name), new Blob([file.data as Uint8Array<ArrayBuffer>], { type }), fileName);
+        }
         body = fd;
+        break;
+      }
+      case 'binary': {
+        const file = read(sub(b.file ?? '').trim());
+        if (file) body = file.data;
+        if (!hasHeader('content-type')) headers.push(['Content-Type', contentTypeFor(b.type) as string]);
         break;
       }
     }
   }
   if (noBody) body = undefined;
 
-  return { method: req.method, url, headers, body, missingVars: [...missing] };
+  const out: BuiltRequest = { method: req.method, url, headers, body, missingVars: [...missing] };
+  if (fileError && !noBody) out.fileError = fileError;
+  return out;
 }

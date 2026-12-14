@@ -44,7 +44,7 @@ describe('request file format', () => {
     ['wrong kind', '{"kind":"other"}', /not a request/],
     ['future version', '{"kind":"request","version":99}', /newer/],
     ['bad method', '{"kind":"request","method":"TRACE"}', /unsupported method/],
-    ['bad body', '{"kind":"request","body":{"type":"binary"}}', /unknown body type/],
+    ['bad body', '{"kind":"request","body":{"type":"multipart-mixed"}}', /unknown body type/],
     ['bad auth', '{"kind":"request","auth":{"type":"ntlm"}}', /unknown auth type/],
     ['bad headers', '{"kind":"request","headers":{}}', /must be an array/],
   ])('rejects %s', (_n, text, re) => {

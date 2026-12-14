@@ -13,9 +13,9 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { ApiRequest, BodyType, HTTP_METHODS, HttpMethod, KeyValue, newRequest, OAuth2Auth, RequestAuth } from '../model/schema';
+import { ApiRequest, BodyType, FormField, HTTP_METHODS, HttpMethod, KeyValue, newRequest, OAuth2Auth, RequestAuth } from '../model/schema';
 import { convertThunderTest, describeThunderTest, ExpectBuilder } from './assertions';
-import { emptyResult, ImportEnvironment, ImportFolder, ImportResult } from './types';
+import { emptyResult, fileImportNote, ImportEnvironment, ImportFolder, ImportResult } from './types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
@@ -123,6 +123,7 @@ const BODY_MAP: Record<string, BodyType> = {
   formencoded: 'form-urlencoded',
   formdata: 'form-data',
   graphql: 'graphql',
+  binary: 'binary',
   none: 'none',
 };
 
@@ -203,9 +204,25 @@ export function convertThunderRequest(r: Any, chain: Settings[], warn: (m: strin
     } else if (t === 'graphql') {
       req.body = { type: 'graphql', content: lines(b.graphql?.query ?? b.raw), variables: lines(b.graphql?.variables) };
     } else if (t === 'form-urlencoded' || t === 'form-data') {
-      req.body = { type: t, form: kv(b.form) };
-      const files = Array.isArray(b.files) ? b.files.length : 0;
-      if (files) warn(`"${name}": ${files} file field(s) in form-data not supported yet; skipped.`);
+      const form: FormField[] = kv(b.form);
+      const files: Any[] = (Array.isArray(b.files) ? b.files : []).filter((f: Any) => f && typeof f === 'object');
+      if (t === 'form-data') {
+        const withPath = files.filter((f) => s(f.value));
+        for (const f of withPath) {
+          const ff: FormField = { name: s(f.name), value: s(f.value), type: 'file' };
+          if (f.isDisabled === true) ff.enabled = false;
+          form.push(ff);
+        }
+        if (files.length > withPath.length) warn(`"${name}": ${files.length - withPath.length} file field(s) in form-data have no file path; skipped.`);
+        if (withPath.length) warn(fileImportNote(name, withPath.map((f) => s(f.value))));
+      } else if (files.length) warn(`"${name}": ${files.length} file field(s) in a urlencoded form cannot be sent; skipped.`);
+      req.body = { type: t, form };
+    } else if (t === 'binary') {
+      const p = s(b.binary);
+      if (p) {
+        req.body = { type: 'binary', file: p };
+        warn(fileImportNote(name, [p]));
+      } else warn(`"${name}": binary body has no file path; body dropped.`);
     } else if (t !== 'none') {
       req.body = { type: t, content: lines(b.raw) };
     }

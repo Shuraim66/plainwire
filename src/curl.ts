@@ -6,7 +6,7 @@
  *   toCurl(req, maps?)    -> single POSIX-shell-safe command line
  */
 import { buildRequest } from './http/build';
-import { ApiRequest, HTTP_METHODS, HttpMethod, KeyValue, MAX_TIMEOUT_MS, newRequest } from './model/schema';
+import { ApiRequest, FormField, HTTP_METHODS, HttpMethod, KeyValue, MAX_TIMEOUT_MS, newRequest } from './model/schema';
 import { substitute, VarMap } from './model/variables';
 
 export interface ParsedCurl {
@@ -278,12 +278,13 @@ export function parseCurl(cmd: string): ParsedCurl {
   let url: string | undefined;
   const headers: KeyValue[] = [];
   const data: DataPart[] = [];
-  const form: KeyValue[] = [];
+  const form: FormField[] = [];
   let user: string | undefined;
   let getMode = false;
   let head = false;
   let endOfOpts = false;
   let insecure = false;
+  let binaryFile: string | undefined;
   let maxTimeMs: number | undefined;
 
   const apply = (name: string, opt: Opt, value: string | undefined, shown: string) => {
@@ -312,6 +313,11 @@ export function parseCurl(cmd: string): ParsedCurl {
       }
       case 'data':
       case 'data-binary':
+        if (opt.h === 'data-binary' && v.startsWith('@') && v.length > 1 && v !== '@-') {
+          if (binaryFile !== undefined) warn(`${shown} ${v}: only one file body is supported; skipped.`);
+          else binaryFile = v.slice(1);
+          break;
+        }
         if (v.startsWith('@')) {
           warn(`${shown} ${v}: request body from a file is not supported (files are never read); body part skipped.`);
           break;
@@ -353,8 +359,25 @@ export function parseCurl(cmd: string): ParsedCurl {
         }
         const fname = v.slice(0, eq);
         let fval = v.slice(eq + 1);
-        if (opt.h === 'form' && (fval.startsWith('@') || fval.startsWith('<'))) {
-          warn(`${shown} ${fname}: file upload fields are not supported (files are never read); field skipped.`);
+        if (opt.h === 'form' && fval.startsWith('@')) {
+          // File field: keep the path (the file is read only when the request is sent).
+          const m = /^@("(?:[^"\\]|\\.)*"|[^;]*)((?:;[^;]*)*)$/.exec(fval);
+          const rawPath = m ? m[1] : fval.slice(1);
+          const p = rawPath.startsWith('"') ? rawPath.slice(1, -1).replace(/\\(.)/g, '$1') : rawPath;
+          const ff: FormField = { name: fname, value: p, type: 'file' };
+          for (const part of (m?.[2] ?? '').split(';').slice(1)) {
+            const pe = part.indexOf('=');
+            const k = part.slice(0, pe).trim().toLowerCase();
+            const pv = part.slice(pe + 1).trim().replace(/^"(.*)"$/, '$1');
+            if (k === 'type' && pv) ff.contentType = pv;
+            else if (k === 'filename' && pv) ff.fileName = pv;
+          }
+          if (p === '-' || !p) warn(`${shown} ${fname}: reading a file from stdin is not supported; field skipped.`);
+          else form.push(ff);
+          break;
+        }
+        if (opt.h === 'form' && fval.startsWith('<')) {
+          warn(`${shown} ${fname}: field value read from a file (<file) is not supported; field skipped.`);
           break;
         }
         if (opt.h === 'form') {
@@ -486,7 +509,7 @@ export function parseCurl(cmd: string): ParsedCurl {
     params.push(...splitQuery(dataParts.join('&')));
   }
 
-  const hasBody = !getMode && (data.length > 0 || form.length > 0);
+  const hasBody = !getMode && (data.length > 0 || form.length > 0 || binaryFile !== undefined);
   if (!method) method = head ? 'HEAD' : getMode ? 'GET' : hasBody ? 'POST' : 'GET';
   if (!(HTTP_METHODS as readonly string[]).includes(method)) {
     warn(`Method ${method} is not supported; imported as GET.`);
@@ -523,7 +546,10 @@ export function parseCurl(cmd: string): ParsedCurl {
     // curl generates the multipart boundary; a hand-written multipart Content-Type would break it.
     const i = headers.findIndex((h) => h.name.toLowerCase() === 'content-type' && /multipart\/form-data/i.test(h.value) && !/boundary=/i.test(h.value));
     if (i >= 0) headers.splice(i, 1);
+  } else if (binaryFile !== undefined && !getMode && !data.length) {
+    req.body = { type: 'binary', file: binaryFile };
   } else if (data.length && !getMode) {
+    if (binaryFile !== undefined) warn(`--data-binary @${binaryFile}: a file body cannot be combined with other -d parts; file skipped.`);
     if (ct.includes('json')) req.body = { type: 'json', content: bodyText };
     else if (ct.includes('xml')) req.body = { type: 'xml', content: bodyText };
     else if ((ct === '' || ct.includes('x-www-form-urlencoded')) && /^[^=&\s{[<]+=[^&]*(&[^=&]+=[^&]*)*$/.test(bodyText)) {
@@ -551,6 +577,11 @@ export function parseCurl(cmd: string): ParsedCurl {
 /* ------------------------------------------------------------------ */
 /* Export                                                               */
 /* ------------------------------------------------------------------ */
+
+/** Escape a value for curl's -F "double-quoted" syntax. */
+function curlFormQuote(s: string): string {
+  return s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
 
 /** Quote one word for a POSIX shell. Always single-quoted; embedded ' becomes '\''. */
 export function shellQuote(s: string): string {
@@ -585,8 +616,19 @@ export function toCurl(req: ApiRequest, maps?: VarMap[]): string {
     parts.push('--data-raw', shellQuote(b.body));
   } else if (b.body instanceof URLSearchParams) {
     parts.push('--data-raw', shellQuote(b.body.toString()));
-  } else if (b.body instanceof FormData) {
-    b.body.forEach((v, k) => parts.push('--form-string', shellQuote(`${k}=${typeof v === 'string' ? v : ''}`)));
+  } else if (req.body.type === 'form-data' && req.method !== 'GET' && req.method !== 'HEAD') {
+    // Walk the fields in order (file fields are not read here: they become @path references).
+    const sub = (x: string) => substitute(x, ...(maps ?? [])).text;
+    for (const f of (req.body.form ?? []).filter((x) => x.enabled !== false && x.name.trim() !== '')) {
+      if (f.type === 'file') {
+        let spec = `${sub(f.name)}=@"${curlFormQuote(sub(f.value).trim())}"`;
+        if (f.contentType) spec += `;type=${sub(f.contentType)}`;
+        if (f.fileName) spec += `;filename="${curlFormQuote(sub(f.fileName))}"`;
+        parts.push('-F', shellQuote(spec));
+      } else parts.push('--form-string', shellQuote(`${sub(f.name)}=${sub(f.value)}`));
+    }
+  } else if (req.body.type === 'binary' && req.method !== 'GET' && req.method !== 'HEAD') {
+    parts.push('--data-binary', shellQuote('@' + substitute((req.body.file ?? '').trim(), ...(maps ?? [])).text));
   }
   return parts.join(' ');
 }

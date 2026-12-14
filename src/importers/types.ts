@@ -35,3 +35,12 @@ export function countRequests(f: ImportFolder): number {
 export function countFolders(f: ImportFolder): number {
   return f.folders.length + f.folders.reduce((n, c) => n + countFolders(c), 0);
 }
+
+/**
+ * Warning for imported file uploads: the path is kept as-is (never read at
+ * import). Paths from another machine usually need updating, and files
+ * outside the workspace need confirmation on every send.
+ */
+export function fileImportNote(name: string, paths: string[]): string {
+  return `"${name}": ${paths.length} file upload(s) imported with the original path (${paths.join(', ')}); the file is only read when sending. Update the path if it was on another machine; files outside the workspace folder need confirmation on each send.`;
+}

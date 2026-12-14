@@ -77,6 +77,9 @@ type Options struct {
 	Tokens *oauth2.Cache
 	// Jar is an in-memory cookie jar shared by the run (--cookies). Nil: no cookies.
 	Jar http.CookieJar
+	// ReadFile reads file uploads (form-data file fields, binary bodies).
+	// Nil: such requests fail without being sent.
+	ReadFile build.FileReader
 	// StrictTLS ignores settings.verifySsl = false (--strict-tls): verification always on.
 	StrictTLS bool
 }
@@ -142,7 +145,7 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 		}
 		return r
 	}
-	b := build.Build(it.Request, o.Maps)
+	b := build.BuildWithFiles(it.Request, o.Maps, o.ReadFile)
 	r.Method, r.URL = b.Method, b.URL
 	_, r.Expected = CheckStatus(it.Request, 0, true)
 
@@ -192,6 +195,10 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 			return r
 		}
 		notes = append(notes, msg)
+	}
+	if b.FileError != "" {
+		r.Reason = o.Redactor.Redact(b.FileError) + " (not sent)"
+		return r
 	}
 
 	send := func() (*httpx.Response, error) {

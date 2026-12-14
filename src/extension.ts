@@ -10,6 +10,7 @@ import { countRequests, ImportResult } from './importers/types';
 import { appendDotenv, formatReport, writeImport } from './importers/writer';
 import { RunItem, runCollection } from './runner/runner';
 import { sendRequest } from './http/send';
+import { uploadReader } from './ui/uploads';
 import { sessionTokenCache } from './auth/oauth2';
 import { sessionRedactor } from './security/redact';
 import { confirmHosts, getTrustedHosts, setTrustedHosts } from './ui/hostGate';
@@ -503,6 +504,11 @@ export function activate(ctx: vscode.ExtensionContext): void {
       void vscode.window.showInformationMessage('Plainwire: run cancelled, nothing was sent.');
       return;
     }
+    const readFile = await uploadReader(env.root, sendable, maps);
+    if (!readFile) {
+      void vscode.window.showInformationMessage('Plainwire: run cancelled, nothing was sent.');
+      return;
+    }
     const panel = new RunnerPanel(ctx, folder.name, items.length, env.active);
     let cancelled = false;
     panel.onDispose(() => (cancelled = true));
@@ -516,6 +522,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
       onResult: (r) => panel.add(r),
       tokenCache: sessionTokenCache,
       redactor: sessionRedactor,
+      readFile,
     });
     panel.finish(summary);
   });

@@ -95,3 +95,6 @@ table.grid.tests td { vertical-align: top; }
 .body-status.bad { color: var(--vscode-errorForeground); }
 .body-status.ok { color: var(--vscode-descriptionForeground); }
 .ctype { font-size: 12px; margin-top: 6px; }
+.kv.form-data .file-cell { display: flex; gap: 4px; align-items: center; }
+.kv.form-data .file-cell .ct { max-width: 11em; }
+.kv.form-data td.ftype select { width: auto; }

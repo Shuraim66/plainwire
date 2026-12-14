@@ -29,7 +29,7 @@ func TestParseRequestFields(t *testing.T) {
 	if r.Method != "POST" || r.Name != "N" || r.Seq == nil || *r.Seq != 2.5 || !r.ExpectSet || r.Expect != 404 {
 		t.Fatalf("%+v", r)
 	}
-	want := []KeyValue{{"a", "1", true}, {"b", "x", false}, {"c", "", true}}
+	want := []KeyValue{{Name: "a", Value: "1", Enabled: true}, {Name: "b", Value: "x", Enabled: false}, {Name: "c", Value: "", Enabled: true}}
 	if !reflect.DeepEqual(r.Params, want) {
 		t.Fatalf("params %+v", r.Params)
 	}
@@ -53,7 +53,7 @@ func TestParseRequestRefused(t *testing.T) {
 	cases := map[string]string{
 		"newer":     `{"kind":"request","version":2}`,
 		"method":    `{"kind":"request","method":"TRACE"}`,
-		"body":      `{"kind":"request","body":{"type":"binary"}}`,
+		"body":      `{"kind":"request","body":{"type":"multipart-mixed"}}`,
 		"auth":      `{"kind":"request","auth":{"type":"ntlm"}}`,
 		"notreq":    `{"kind":"other"}`,
 		"badjson":   `{"kind":`,
@@ -172,6 +172,29 @@ func TestParseSettings(t *testing.T) {
 	}
 	for _, bad := range []string{`{"verifySsl":"no"}`, `{"maxRedirects":51}`, `{"maxRedirects":1.5}`, `{"timeoutMs":0}`, `[]`} {
 		if _, err := ParseRequest([]byte(`{"kind":"request","settings":` + bad + `}`)); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}
+
+func TestParseFileFields(t *testing.T) {
+	r, err := ParseRequest([]byte(`{"kind":"request","body":{"type":"form-data","form":[{"name":"a","value":"x"},{"name":"f","value":"p/a.png","type":"file","contentType":"image/png","fileName":"z.png"}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := r.Body.Form[1]
+	if r.Body.Form[0].File || !f.File || f.Value != "p/a.png" || f.ContentType != "image/png" || f.FileName != "z.png" {
+		t.Fatalf("%+v", r.Body.Form)
+	}
+	r, err = ParseRequest([]byte(`{"kind":"request","body":{"type":"binary","file":"a/b.bin"}}`))
+	if err != nil || r.Body.File != "a/b.bin" {
+		t.Fatalf("%v %+v", err, r)
+	}
+	for _, bad := range []string{
+		`{"type":"form-urlencoded","form":[{"name":"a","value":"b","type":"file"}]}`,
+		`{"type":"form-data","form":[{"name":"a","value":"b","type":"blob"}]}`,
+	} {
+		if _, err := ParseRequest([]byte(`{"kind":"request","body":` + bad + `}`)); err == nil {
 			t.Errorf("accepted %s", bad)
 		}
 	}

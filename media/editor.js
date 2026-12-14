@@ -5,7 +5,7 @@
   const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
   const BODY_TYPES = [
     ['none', 'None'], ['json', 'JSON'], ['text', 'Text'], ['xml', 'XML'],
-    ['form-urlencoded', 'Form'], ['form-data', 'Multipart'], ['graphql', 'GraphQL'],
+    ['form-urlencoded', 'Form'], ['form-data', 'Multipart'], ['graphql', 'GraphQL'], ['binary', 'File'],
   ];
   const AUTH_TYPES = [['none', 'None'], ['basic', 'Basic'], ['bearer', 'Bearer'], ['oauth2', 'OAuth2']];
   // Mirrors of src/model/schema.ts (ASSERTION_OPS, JSON_TYPES, PATH_RE); keep in sync.
@@ -231,6 +231,43 @@
     return table;
   }
 
+  // ---------- multipart table (text and file fields) ----------
+  function pickFile(target) { vscode.postMessage({ type: 'pickFile', target }); }
+  function formDataTable(list) {
+    const table = h('table', { class: 'kv form-data' });
+    const rebuild = () => table.replaceWith(formDataTable(list));
+    const body = h('tbody');
+    list.forEach((f, i) => {
+      const isFile = f.type === 'file';
+      const tr = h('tr', { class: f.enabled === false ? 'off' : '' });
+      const typeSel = h('select', { class: 'cell', 'aria-label': 'Field type', onchange: (e) => {
+        if (e.target.value === 'file') f.type = 'file'; else { delete f.type; delete f.contentType; delete f.fileName; }
+        f.value = ''; changed(); rebuild();
+      } }, h('option', { value: 'text', selected: !isFile }, 'Text'), h('option', { value: 'file', selected: isFile }, 'File'));
+      const valueCell = isFile
+        ? h('div', { class: 'file-cell' },
+          h('input', { class: 'cell mono', placeholder: 'path (relative to workspace)', 'aria-label': 'File path', spellcheck: 'false', value: f.value, oninput: (e) => { f.value = e.target.value; changed(); } }),
+          h('button', { class: 'ib', title: 'Choose file', 'aria-label': 'Choose file', onclick: () => pickFile(i) }, '\u2026'),
+          h('input', { class: 'cell ct', placeholder: 'Content-Type: auto', 'aria-label': 'Part Content-Type', spellcheck: 'false', value: f.contentType || '', oninput: (e) => { if (e.target.value) f.contentType = e.target.value; else delete f.contentType; changed(); } }))
+        : h('input', { class: 'cell', placeholder: 'value', 'aria-label': 'value', spellcheck: 'false', value: f.value, oninput: (e) => { f.value = e.target.value; changed(); } });
+      tr.append(
+        h('td', { class: 'cb' }, h('input', { type: 'checkbox', title: 'Enabled', 'aria-label': 'Enabled', checked: f.enabled !== false, onchange: (e) => {
+          if (e.target.checked) delete f.enabled; else f.enabled = false;
+          tr.classList.toggle('off', f.enabled === false); changed();
+        } })),
+        h('td', null, h('input', { class: 'cell', placeholder: 'field', 'aria-label': 'field', spellcheck: 'false', value: f.name, oninput: (e) => { f.name = e.target.value; changed(); } })),
+        h('td', { class: 'ftype' }, typeSel),
+        h('td', null, valueCell),
+        h('td', { class: 'del' }, h('button', { class: 'ib', title: 'Remove row', 'aria-label': 'Remove row', onclick: () => { list.splice(i, 1); changed(); rebuild(); } }, '\u00d7')));
+      body.append(tr);
+    });
+    body.append(h('tr', { class: 'ghost' }, h('td', { class: 'cb' }), h('td', { colspan: '4' },
+      h('button', { class: 'btn2', onclick: () => { list.push({ name: '', value: '' }); changed(); rebuild(); } }, '+ Text field'), ' ',
+      h('button', { class: 'btn2', onclick: () => { list.push({ name: 'file', value: '', type: 'file' }); changed(); rebuild(); pickFile(list.length - 1); } }, '+ File'))));
+    table.append(h('thead', null, h('tr', null, h('th', { class: 'cb' }), h('th', null, 'field'), h('th', null, 'type'), h('th', null, 'value / file'), h('th', { class: 'del' }))), body);
+    return table;
+  }
+
   // ---------- panes ----------
   function codeArea(value, onInput, cls) {
     return h('textarea', { class: 't code ' + (cls || ''), spellcheck: 'false', value: value || '', oninput: (e) => { onInput(e.target.value); scheduleSave(); } });
@@ -297,9 +334,18 @@
           } catch (err) { showError('Body is not valid JSON, so it cannot be formatted (variables like {{x}} must be inside quotes to format).'); }
         } }, b.type === 'json' ? 'Format JSON' : 'Format XML')));
       }
-    } else if (b.type === 'form-urlencoded' || b.type === 'form-data') {
-      b.form = b.form || [];
+    } else if (b.type === 'form-urlencoded') {
+      b.form = (b.form || []).filter((f) => f.type !== 'file');
       out.append(kvTable(b.form, ['field', 'value']));
+    } else if (b.type === 'form-data') {
+      b.form = b.form || [];
+      out.append(formDataTable(b.form),
+        h('p', { class: 'muted' }, 'File paths are relative to the workspace folder and are read when you send; contents are never saved in the request file. Files outside the workspace need confirmation on every send.'));
+    } else if (b.type === 'binary') {
+      out.append(h('div', { class: 'row' }, h('span', { class: 'w' }, 'File'),
+        h('input', { class: 't grow mono', placeholder: 'path/relative/to/workspace.bin', spellcheck: 'false', 'aria-label': 'File path', value: b.file || '', oninput: (e) => { b.file = e.target.value; scheduleSave(); } }),
+        h('button', { class: 'btn2', onclick: () => pickFile('binary') }, 'Choose file...')),
+        h('p', { class: 'muted' }, 'The whole file is sent as the request body, read at send time. Set a Content-Type header for a specific type.'));
     } else if (b.type === 'graphql') {
       const st = statusLine('json', () => b.variables);
       out.append(h('div', { class: 'gql' },
@@ -737,6 +783,14 @@
         renderRequest(); renderResponse(); break;
       case 'error': sending = false; renderRequest(); renderResponse(); showError(m.message); break;
       case 'triggerSend': send(); break;
+      case 'pickedFile': {
+        if (!req || typeof m.path !== 'string') break;
+        if (m.target === 'binary' && req.body.type === 'binary') req.body.file = m.path;
+        else if (typeof m.target === 'number' && req.body.form && req.body.form[m.target] && req.body.form[m.target].type === 'file') req.body.form[m.target].value = m.path;
+        else break;
+        scheduleSave(); renderRequest();
+        break;
+      }
     }
   });
 

@@ -40,14 +40,14 @@ describe('Postman v2.1 import', () => {
   it('bodies', () => {
     expect(find(col, 'Create pet')!.body).toEqual({ type: 'json', content: '{\n  "name": "Rex"\n}' });
     expect(find(col, 'Contact form')!.body).toEqual({ type: 'form-urlencoded', form: [{ name: 'email', value: 'a@b.c' }, { name: 'skip', value: '1', enabled: false }] });
-    expect(find(col, 'Upload')!.body).toEqual({ type: 'form-data', form: [{ name: 'title', value: 'x' }] });
+    expect(find(col, 'Upload')!.body).toEqual({ type: 'form-data', form: [{ name: 'title', value: 'x' }, { name: 'file', value: '/tmp/x.png', type: 'file' }] });
     expect(find(col, 'GraphQL')!.body).toEqual({ type: 'graphql', content: '{ pets { id } }', variables: '' });
   });
 
   it('status test script -> expect; warnings for unsupported', () => {
     expect(find(col, 'List pets')!.expect).toEqual({ status: 200 });
     const w = res.warnings.join('\n');
-    expect(w).toMatch(/Upload.*file field/);
+    expect(w).toMatch(/Upload": 1 file upload\(s\) imported with the original path \(\/tmp\/x\.png\)/);
     expect(w).toMatch(/Digest thing.*digest/);
     expect(w).toMatch(/Trace.*TRACE not supported/);
     expect(w).toMatch(/Collection-level scripts/);

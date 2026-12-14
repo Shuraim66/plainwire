@@ -6,6 +6,8 @@ import { ApiRequest, normalizeRequest, serializeRequest } from '../model/schema'
 import { readRequest, writeRequest } from '../model/store';
 import { buildRequest } from '../http/build';
 import { ResponseData, sendRequest } from '../http/send';
+import { storablePath } from '../http/files';
+import { uploadReader } from './uploads';
 import { executeRequest } from '../auth/execute';
 import { sessionTokenCache } from '../auth/oauth2';
 import { sessionRedactor } from '../security/redact';
@@ -197,6 +199,11 @@ export class RequestPanel {
       void this.panel.webview.postMessage({ type: 'error', message: 'Send cancelled: host not confirmed.' });
       return;
     }
+    const readFile = await uploadReader(this.env.root, [{ name: req.name, request: req }], maps);
+    if (!readFile) {
+      void this.panel.webview.postMessage({ type: 'error', message: 'Send cancelled: file outside the workspace not confirmed.' });
+      return;
+    }
     this.inflight?.abort();
     const ctrl = new AbortController();
     this.inflight = ctrl;
@@ -204,7 +211,7 @@ export class RequestPanel {
     const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
     // OAuth2 token (if any) comes from the in-memory session cache; everything returned is redacted.
     const cj = await jarFor(this.env.active);
-    const x = await executeRequest(req, maps, sendRequest, { timeoutMs, signal: ctrl.signal, cache: sessionTokenCache, redactor: sessionRedactor, allowUnresolved, cookieJar: cj?.jar, onCookiesChanged: cj?.changed });
+    const x = await executeRequest(req, maps, sendRequest, { timeoutMs, signal: ctrl.signal, cache: sessionTokenCache, redactor: sessionRedactor, allowUnresolved, cookieJar: cj?.jar, onCookiesChanged: cj?.changed, readFile });
     if (this.inflight !== ctrl) return; // superseded
     this.inflight = undefined;
     const hasExpect = !!req.expect && (req.expect.status !== undefined || req.expect.maxTimeMs !== undefined || !!req.expect.assertions?.length);
@@ -232,7 +239,7 @@ export class RequestPanel {
 
   private async onMessage(raw: unknown): Promise<void> {
     if (typeof raw !== 'object' || raw === null) return;
-    const m = raw as { type?: unknown; request?: unknown; index?: unknown; text?: unknown; names?: unknown };
+    const m = raw as { type?: unknown; request?: unknown; index?: unknown; text?: unknown; names?: unknown; target?: unknown };
     switch (m.type) {
       case 'ready': {
         const r = this.load();
@@ -258,6 +265,13 @@ export class RequestPanel {
       case 'cookies':
         await vscode.commands.executeCommand('plainwire.manageCookies');
         break;
+      case 'pickFile': {
+        // Only the chosen path goes back to the webview, never file contents.
+        const root = this.env.root;
+        const picked = await vscode.window.showOpenDialog({ canSelectMany: false, canSelectFiles: true, canSelectFolders: false, openLabel: 'Choose file', defaultUri: root ? vscode.Uri.file(root) : undefined });
+        if (picked?.[0]) void this.panel.webview.postMessage({ type: 'pickedFile', target: m.target, path: storablePath(root, picked[0].fsPath) });
+        break;
+      }
       case 'switchEnv':
         await vscode.commands.executeCommand('plainwire.switchEnvironment');
         break;

@@ -18,7 +18,22 @@ export interface KeyValue {
   enabled?: boolean;
 }
 
-export type BodyType = 'none' | 'json' | 'text' | 'xml' | 'form-urlencoded' | 'form-data' | 'graphql';
+export type BodyType = 'none' | 'json' | 'text' | 'xml' | 'form-urlencoded' | 'form-data' | 'graphql' | 'binary';
+
+/**
+ * A form-data field. Text fields are plain KeyValues. File fields have
+ * type "file" and `value` holds the file path: relative paths resolve
+ * against the workspace folder root (the folder holding .env); {{vars}} are
+ * substituted. The file is read at send time and its contents are never
+ * stored, logged or shown.
+ */
+export interface FormField extends KeyValue {
+  type?: 'file';
+  /** Part Content-Type; default guessed from the file extension. */
+  contentType?: string;
+  /** File name sent in Content-Disposition; default the path's base name. */
+  fileName?: string;
+}
 
 export interface RequestBody {
   type: BodyType;
@@ -26,8 +41,10 @@ export interface RequestBody {
   content?: string;
   /** GraphQL variables as a JSON string. */
   variables?: string;
-  /** Fields for form-urlencoded / form-data. */
-  form?: KeyValue[];
+  /** Fields for form-urlencoded / form-data (file fields only in form-data). */
+  form?: FormField[];
+  /** binary: path of the file sent as the whole body (same resolution as file fields). */
+  file?: string;
 }
 
 export type RequestAuth =
@@ -268,7 +285,22 @@ function kvList(v: unknown, field: string): KeyValue[] {
   });
 }
 
-const BODY_TYPES: BodyType[] = ['none', 'json', 'text', 'xml', 'form-urlencoded', 'form-data', 'graphql'];
+const BODY_TYPES: BodyType[] = ['none', 'json', 'text', 'xml', 'form-urlencoded', 'form-data', 'graphql', 'binary'];
+
+function formList(v: unknown, multipart: boolean): FormField[] {
+  const list = kvList(v, 'body.form');
+  if (!Array.isArray(v)) return list;
+  return list.map((kv, i) => {
+    const o = v[i] as Record<string, unknown>;
+    if (o.type === undefined || o.type === 'text') return kv;
+    if (o.type !== 'file') throw new FormatError(`"body.form[${i}].type" must be "text" or "file"`);
+    if (!multipart) throw new FormatError(`"body.form[${i}]": file fields are only allowed in form-data bodies`);
+    const f: FormField = { ...kv, type: 'file' };
+    if (typeof o.contentType === 'string' && o.contentType) f.contentType = o.contentType;
+    if (typeof o.fileName === 'string' && o.fileName) f.fileName = o.fileName;
+    return f;
+  });
+}
 
 function parseBody(v: unknown): RequestBody {
   if (v === undefined || v === null) return { type: 'none' };
@@ -279,7 +311,8 @@ function parseBody(v: unknown): RequestBody {
   const body: RequestBody = { type };
   if (o.content !== undefined) body.content = str(o.content);
   if (o.variables !== undefined) body.variables = str(o.variables);
-  if (o.form !== undefined) body.form = kvList(o.form, 'body.form');
+  if (o.form !== undefined) body.form = formList(o.form, type === 'form-data');
+  if (o.file !== undefined) body.file = str(o.file);
   return body;
 }
 
@@ -368,8 +401,17 @@ export function normalizeRequest(raw: unknown): ApiRequest {
   return req;
 }
 
-function kvOut(list: KeyValue[]): KeyValue[] {
-  return list.map((kv) => (kv.enabled === false ? { name: kv.name, value: kv.value, enabled: false } : { name: kv.name, value: kv.value }));
+function kvOut(list: FormField[]): FormField[] {
+  return list.map((kv) => {
+    const o: FormField = { name: kv.name, value: kv.value };
+    if (kv.type === 'file') {
+      o.type = 'file';
+      if (kv.contentType) o.contentType = kv.contentType;
+      if (kv.fileName) o.fileName = kv.fileName;
+    }
+    if (kv.enabled === false) o.enabled = false;
+    return o;
+  });
 }
 
 /** Serialize with a stable key order for clean diffs. */
@@ -378,8 +420,9 @@ export function serializeRequest(req: ApiRequest): string {
   if (req.body.content !== undefined && req.body.type !== 'none') body.content = req.body.content;
   if (req.body.variables !== undefined && req.body.type === 'graphql') body.variables = req.body.variables;
   if (req.body.form !== undefined && (req.body.type === 'form-urlencoded' || req.body.type === 'form-data')) {
-    body.form = kvOut(req.body.form);
+    body.form = kvOut(req.body.type === 'form-data' ? req.body.form : req.body.form.map((f) => ({ name: f.name, value: f.value, enabled: f.enabled })));
   }
+  if (req.body.type === 'binary') body.file = req.body.file ?? '';
   let auth: Record<string, unknown>;
   switch (req.auth.type) {
     case 'basic':

@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"mime/multipart"
+	"net/textproto"
 	"regexp"
 	"strings"
 
@@ -24,6 +26,9 @@ type Built struct {
 	Body        []byte
 	HasBody     bool
 	MissingVars []string
+	// FileError is set when an upload could not be read; nothing must be sent.
+	// It never contains file contents.
+	FileError string
 }
 
 var schemeRE = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*://`)
@@ -31,8 +36,30 @@ var schemeRE = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*://`)
 func enabled(kv model.KeyValue) bool { return kv.Enabled && strings.TrimSpace(kv.Name) != "" }
 
 // Build constructs the request. maps are searched in order for each {{var}}.
+// File uploads are not read (FileError is set); use BuildWithFiles to send.
 func Build(req *model.Request, maps []model.VarMap) *Built {
+	return BuildWithFiles(req, maps, nil)
+}
+
+// BuildWithFiles is Build with a reader for form-data file fields and binary bodies.
+func BuildWithFiles(req *model.Request, maps []model.VarMap, readFile FileReader) *Built {
 	var missing []string
+	fileErr := ""
+	read := func(p string) *FileData {
+		if fileErr != "" || req.Method == "GET" || req.Method == "HEAD" {
+			return nil
+		}
+		if readFile == nil {
+			fileErr = "file upload: files can only be read when sending"
+			return nil
+		}
+		fd, err := readFile(p)
+		if err != nil {
+			fileErr = err.Error()
+			return nil
+		}
+		return fd
+	}
 	sub := func(s string) string {
 		out, m := model.Substitute(s, maps)
 		for _, x := range m {
@@ -153,8 +180,30 @@ func Build(req *model.Request, maps []model.VarMap) *Built {
 		var buf bytes.Buffer
 		w := multipart.NewWriter(&buf)
 		for _, f := range b.Form {
-			if enabled(f) {
+			if !enabled(f) {
+				continue
+			}
+			if !f.File {
 				_ = w.WriteField(sub(f.Name), sub(f.Value))
+				continue
+			}
+			fd := read(strings.TrimSpace(sub(f.Value)))
+			if fd == nil {
+				continue
+			}
+			name := fd.BaseName
+			if f.FileName != "" {
+				name = sub(f.FileName)
+			}
+			ct := GuessContentType(name)
+			if f.ContentType != "" {
+				ct = sub(f.ContentType)
+			}
+			hdr := textproto.MIMEHeader{}
+			hdr.Set("Content-Disposition", fmt.Sprintf(`form-data; name="%s"; filename="%s"`, escapeQuotes(sub(f.Name)), escapeQuotes(name)))
+			hdr.Set("Content-Type", ct)
+			if pw, err := w.CreatePart(hdr); err == nil {
+				_, _ = pw.Write(fd.Data)
 			}
 		}
 		_ = w.Close()
@@ -163,11 +212,21 @@ func Build(req *model.Request, maps []model.VarMap) *Built {
 		if !noBody {
 			setCT(w.FormDataContentType())
 		}
+	case "binary":
+		if fd := read(strings.TrimSpace(sub(b.File))); fd != nil {
+			body = fd.Data
+		}
+		hasBody = true
+		setCT("application/octet-stream")
 	}
 	if noBody {
 		body, hasBody = nil, false
 	}
-	return &Built{Method: req.Method, URL: url, Headers: headers, Body: body, HasBody: hasBody, MissingVars: missing}
+	out := &Built{Method: req.Method, URL: url, Headers: headers, Body: body, HasBody: hasBody, MissingVars: missing}
+	if !noBody {
+		out.FileError = fileErr
+	}
+	return out
 }
 
 func has(list []string, s string) bool {
@@ -227,4 +286,9 @@ func percentEncode(s, safe string, spacePlus bool) string {
 		}
 	}
 	return b.String()
+}
+
+// escapeQuotes matches mime/multipart's escaping of Content-Disposition values.
+func escapeQuotes(s string) string {
+	return strings.NewReplacer("\\", "\\\\", `"`, "\\\"").Replace(s)
 }

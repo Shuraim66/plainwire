@@ -157,11 +157,13 @@ describe('parseCurl bodies', () => {
     expect(f.warnings[0]).toMatch(/file/);
   });
 
-  it('@file bodies are never read, only warned', () => {
+  it('@file bodies are never read at import: -d @ / --json @ warned, --data-binary @file becomes a binary body path', () => {
     const r = p(`curl -d @/etc/passwd --data-binary @body.bin --json @x.json http://x`);
-    expect(r.request.body.type).toBe('none');
-    expect(r.warnings).toHaveLength(3);
+    expect(r.request.body).toEqual({ type: 'binary', file: 'body.bin' });
+    expect(r.warnings).toHaveLength(2);
     expect(r.warnings.every((w) => /never read|not supported/.test(w))).toBe(true);
+    const only = p(`curl -d @/etc/passwd --json @x.json http://x`);
+    expect(only.request.body.type).toBe('none');
   });
 
   it('-G moves data into the query string and keeps GET', () => {
@@ -171,12 +173,22 @@ describe('parseCurl bodies', () => {
     expect(r.params).toEqual([{ name: 'a', value: '1' }, { name: 'q', value: 'hello world' }, { name: 'z', value: '1&2' }]);
   });
 
-  it('-F form fields: plain kept, files skipped with warning, ;type stripped, multipart header removed', () => {
-    const r = p(`curl -F 'name=Ada' -F 'avatar=@me.png' -F 'meta={"a":1};type=application/json' --form-string 'raw=@literal' -H 'Content-Type: multipart/form-data' http://x/up`);
+  it('-F form fields: plain kept, @file becomes a file field (path only), ;type stripped, multipart header removed', () => {
+    const r = p(`curl -F 'name=Ada' -F 'avatar=@me.png' -F 'doc=@"dir/a b.pdf";type=application/pdf;filename=report.pdf' -F 'meta={"a":1};type=application/json' --form-string 'raw=@literal' -F 'x=<in.txt' -H 'Content-Type: multipart/form-data' http://x/up`);
     expect(r.request.method).toBe('POST');
-    expect(r.request.body).toEqual({ type: 'form-data', form: [{ name: 'name', value: 'Ada' }, { name: 'meta', value: '{"a":1}' }, { name: 'raw', value: '@literal' }] });
+    expect(r.request.body).toEqual({ type: 'form-data', form: [
+      { name: 'name', value: 'Ada' },
+      { name: 'avatar', value: 'me.png', type: 'file' },
+      { name: 'doc', value: 'dir/a b.pdf', type: 'file', contentType: 'application/pdf', fileName: 'report.pdf' },
+      { name: 'meta', value: '{"a":1}' },
+      { name: 'raw', value: '@literal' },
+    ] });
     expect(r.request.headers).toEqual([]);
-    expect(r.warnings.join()).toMatch(/avatar/);
+    expect(r.warnings.join()).toMatch(/x: field value read from a file/);
+    // Round trip: exported as -F with @"path", text fields stay --form-string.
+    expect(toCurl(r.request)).toBe(`curl -X POST --url 'http://x/up' --form-string 'name=Ada' -F 'avatar=@"me.png"' -F 'doc=@"dir/a b.pdf";type=application/pdf;filename="report.pdf"' --form-string 'meta={"a":1}' --form-string 'raw=@literal'`);
+    const bin = p(`curl --data-binary @data.bin http://x/up`).request;
+    expect(toCurl(bin)).toBe(`curl -X POST --url 'http://x/up' -H 'Content-Type: application/octet-stream' --data-binary '@data.bin'`);
   });
 
   it('body with GET is warned', () => {

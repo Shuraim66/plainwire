@@ -132,7 +132,7 @@ describe('malformed request files', () => {
   const bad: [string, string][] = [
     ['truncated.json', '{"kind":"request","name":"x"'],
     ['badmethod.json', '{"kind":"request","method":"FETCH"}'],
-    ['badbody.json', '{"kind":"request","body":{"type":"binary"}}'],
+    ['badbody.json', '{"kind":"request","body":{"type":"multipart-mixed"}}'],
     ['badauth.json', '{"kind":"request","auth":{"type":"ntlm"}}'],
     ['badheaders.json', '{"kind":"request","headers":"nope"}'],
     ['future.json', '{"kind":"request","version":99}'],

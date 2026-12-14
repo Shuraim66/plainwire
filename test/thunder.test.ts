@@ -71,7 +71,8 @@ describe('Thunder Client export import', () => {
     expect(find(col, 'List users')!.expect).toEqual({ assertions: [{ source: 'body', op: 'contains', value: 'id' }] });
     const w = res.warnings.join('\n');
     expect(w).not.toMatch(/List users/);
-    expect(w).toMatch(/Upload avatar.*1 file field/);
+    expect(w).toMatch(/Upload avatar": 1 file upload\(s\) imported with the original path \(\/tmp\/a\.png\)/);
+    expect(find(col, 'Upload avatar')!.body).toEqual({ type: 'form-data', form: [{ name: 'userId', value: '1' }, { name: 'file', value: '/tmp/a.png', type: 'file' }] });
     expect(w).toMatch(/Upload avatar.*oauth2/);
   });
 

@@ -1,7 +1,7 @@
 // Pure body helpers shared by the request builder and the webview body editor
 // (bundled into dist/bodyEditor.js). No vscode or DOM imports.
 
-export type BodyMode = 'none' | 'json' | 'text' | 'xml' | 'form-urlencoded' | 'form-data' | 'graphql';
+export type BodyMode = 'none' | 'json' | 'text' | 'xml' | 'form-urlencoded' | 'form-data' | 'graphql' | 'binary';
 
 /** Content-Type Plainwire sends for a body mode when the request has no explicit Content-Type header. */
 export function contentTypeFor(mode: string): string | undefined {
@@ -17,6 +17,8 @@ export function contentTypeFor(mode: string): string | undefined {
       return 'application/x-www-form-urlencoded;charset=UTF-8';
     case 'form-data':
       return 'multipart/form-data; boundary=<generated>';
+    case 'binary':
+      return 'application/octet-stream';
     default:
       return undefined;
   }

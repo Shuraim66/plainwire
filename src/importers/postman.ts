@@ -2,9 +2,9 @@
  * Postman Collection v2.1 (and v2.0) importer, plus Postman environment files.
  * Read-only. Folder/collection auth is inherited the way Postman does it.
  */
-import { ApiRequest, HTTP_METHODS, HttpMethod, KeyValue, MAX_REDIRECTS_LIMIT, newRequest, OAuth2Auth, RequestAuth, RequestSettings } from '../model/schema';
+import { ApiRequest, FormField, HTTP_METHODS, HttpMethod, KeyValue, MAX_REDIRECTS_LIMIT, newRequest, OAuth2Auth, RequestAuth, RequestSettings } from '../model/schema';
 import { convertPostmanTestScript, ExpectBuilder } from './assertions';
-import { emptyResult, ImportEnvironment, ImportFolder, ImportResult } from './types';
+import { emptyResult, fileImportNote, ImportEnvironment, ImportFolder, ImportResult } from './types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
@@ -201,18 +201,41 @@ export function convertPostmanRequest(item: Any, inherited: RequestAuth, warn: (
         req.body = { type: 'form-urlencoded', form: kvFromPostman(b.urlencoded) };
         break;
       case 'formdata': {
-        const all: Any[] = Array.isArray(b.formdata) ? b.formdata : [];
-        const files = all.filter((f) => f?.type === 'file');
-        if (files.length) warn(`"${name}": ${files.length} file field(s) in form-data not supported yet; skipped.`);
-        req.body = { type: 'form-data', form: kvFromPostman(all.filter((f) => f?.type !== 'file')) };
+        // File fields keep their path (read only when sending); fields without a path are skipped.
+        const all: Any[] = (Array.isArray(b.formdata) ? b.formdata : []).filter((f: Any) => f && typeof f === 'object');
+        const form: FormField[] = [];
+        let noPath = 0;
+        const paths: string[] = [];
+        for (const f of all) {
+          if (f.type !== 'file') { form.push(...kvFromPostman([f])); continue; }
+          const src = Array.isArray(f.src) ? f.src.filter((x: unknown) => typeof x === 'string' && x) : typeof f.src === 'string' && f.src ? [f.src] : [];
+          if (!src.length) { noPath++; continue; }
+          for (const p of src) {
+            const ff: FormField = { name: s(f.key), value: p, type: 'file' };
+            if (typeof f.contentType === 'string' && f.contentType) ff.contentType = f.contentType;
+            if (f.disabled === true) ff.enabled = false;
+            form.push(ff);
+            paths.push(p);
+          }
+        }
+        if (noPath) warn(`"${name}": ${noPath} file field(s) in form-data have no file path; skipped.`);
+        if (paths.length) warn(fileImportNote(name, paths));
+        req.body = { type: 'form-data', form };
         break;
       }
       case 'graphql':
         req.body = { type: 'graphql', content: s(b.graphql?.query), variables: s(b.graphql?.variables) };
         break;
-      case 'file':
-        warn(`"${name}": binary file body not supported yet; body dropped.`);
+      case 'file': {
+        const src = typeof b.file?.src === 'string' ? b.file.src : '';
+        if (!src) {
+          warn(`"${name}": binary file body has no file path; body dropped.`);
+          break;
+        }
+        req.body = { type: 'binary', file: src };
+        warn(fileImportNote(name, [src]));
         break;
+      }
       default:
         warn(`"${name}": body mode "${s(b.mode)}" not supported; body dropped.`);
     }

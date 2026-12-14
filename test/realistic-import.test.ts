@@ -88,17 +88,17 @@ describe('realistic Thunder Client v4 data folder', () => {
     expect(find(shop, 'Issue refund').url).toBe('{{baseUrl}}/v2/orders/{{orderId}}/refunds');
   });
 
-  it('bodies: json (unicode), form-urlencoded, form-data minus files, graphql line arrays, xml', () => {
+  it('bodies: json (unicode), form-urlencoded, form-data with file paths, graphql line arrays, xml', () => {
     expect(find(shop, 'Create order').body.content).toContain('Grüße 🚚');
     expect(find(shop, 'Login (form)').body.type).toBe('form-urlencoded');
     expect(find(shop, 'Login (form)').body.form).toContainEqual({ name: 'scope', value: 'read write', enabled: false });
-    expect(find(shop, 'Upload invoice').body).toEqual({ type: 'form-data', form: [{ name: 'note', value: 'paid' }, { name: 'draft', value: 'true', enabled: false }] });
+    expect(find(shop, 'Upload invoice').body).toEqual({ type: 'form-data', form: [{ name: 'note', value: 'paid' }, { name: 'draft', value: 'true', enabled: false }, { name: 'file', value: '/home/someone/invoice.pdf', type: 'file' }] });
     const g = find(shop, 'GraphQL search').body;
     expect(g.type).toBe('graphql');
     expect(g.content).toBe('query Search($q: String!) {\n  products(query: $q) { id name price }\n}');
     expect(JSON.parse(g.variables!)).toEqual({ q: 'running shoes' });
     expect(find(shop, 'Issue refund').body).toEqual({ type: 'xml', content: '<refund><amount>10.00</amount></refund>' });
-    expect(find(internal, 'Health').body).toEqual({ type: 'none' });
+    expect(find(internal, 'Health').body).toEqual({ type: 'binary', file: '/tmp/x.bin' });
   });
 
   it('tests: status kept as expect, docs line arrays joined', () => {
@@ -114,8 +114,8 @@ describe('realistic Thunder Client v4 data folder', () => {
     expect(w).toContain('"List products": 1 test assertion(s) could not be converted; skipped: json-query json.items.length >');
     expect(w).toContain('"Login (form)": 1 test assertion(s) could not be converted; skipped: set-env-var json.access_token setto');
     expect(w).toContain('"Issue refund": auth type "oauth2" is not supported');
-    expect(w).toContain('"Upload invoice": 1 file field(s)');
-    expect(w).toContain('"Health": body type "binary" not supported');
+    expect(w).toContain('"Upload invoice": 1 file upload(s) imported with the original path (/home/someone/invoice.pdf)');
+    expect(w).toContain('"Health": 1 file upload(s) imported with the original path (/tmp/x.bin)');
     expect(w).toContain('"WebDAV propfind": method PROPFIND not supported');
     expect(res.warnings).toHaveLength(7); // "Create order" Content-Type test is now converted, not dropped
   });
@@ -193,17 +193,17 @@ describe('realistic Postman v2.1 collection + environment', () => {
   it('bodies and scripts', () => {
     expect(find(col, 'Login').body.form).toHaveLength(4);
     expect(find(col, 'Login').expect).toEqual({ status: 200 });
-    expect(find(col, 'Upload image').body).toEqual({ type: 'form-data', form: [{ name: 'alt', value: 'Blue shoe' }] });
+    expect(find(col, 'Upload image').body).toEqual({ type: 'form-data', form: [{ name: 'alt', value: 'Blue shoe' }, { name: 'image', value: '/Users/someone/shoe.png', type: 'file' }] });
     expect(find(col, 'GraphQL search').body).toEqual({ type: 'graphql', content: 'query Search($q: String!) {\n  products(query: $q) { id name }\n}', variables: '{"q":"shoes"}' });
     expect(find(col, 'Create order').body.type).toBe('json');
     expect(find(col, 'Create order').expect).toEqual({ status: 201 });
-    expect(find(col, 'Upload binary').body).toEqual({ type: 'none' });
+    expect(find(col, 'Upload binary').body).toEqual({ type: 'binary', file: '/tmp/a.bin' });
     expect(find(col, 'Purge (LINK)').method).toBe('GET');
   });
 
   it('warnings cover every lossy conversion; collection variables become an environment', () => {
     const w = res.warnings.join('\n');
-    for (const s of ['"Login": 1 script(s)', '"Upload image": 1 file field(s)', '"Orders": auth type "digest"', '"Create order": 2 script(s)', '"Upload binary": binary file body', '"Purge (LINK)": method LINK', 'Collection variables were imported', 'Collection-level scripts']) {
+    for (const s of ['"Login": 1 script(s)', '"Upload image": 1 file upload(s) imported with the original path', '"Orders": auth type "digest"', '"Create order": 2 script(s)', '"Upload binary": 1 file upload(s) imported with the original path (/tmp/a.bin)', '"Purge (LINK)": method LINK', 'Collection variables were imported', 'Collection-level scripts']) {
       expect(w).toContain(s);
     }
     expect(res.environments).toEqual([{ name: 'Shop API (Postman)', vars: { baseUrl: 'https://api.shop.example.test', apiVersion: 'v2' }, unreadable: [] }]);

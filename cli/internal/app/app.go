@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Shuraim66/plainwire/cli/internal/build"
 	"github.com/Shuraim66/plainwire/cli/internal/discover"
 	"github.com/Shuraim66/plainwire/cli/internal/model"
 	"github.com/Shuraim66/plainwire/cli/internal/report"
@@ -89,7 +90,7 @@ type config struct {
 	path, root, envName, envFile      string
 	vars, osVars, allowHosts          multi
 	allowUnresolved, verbose, cookies bool
-	strictTLS                         bool
+	strictTLS, filesOutsideRoot       bool
 	reporter, output                  string
 	timeout                           time.Duration
 }
@@ -109,6 +110,7 @@ func runCmd(args []string, env Env) int {
 	fs.StringVar(&c.output, "output", "", "write the json/junit report to `file` (default: stdout)")
 	fs.DurationVar(&c.timeout, "timeout", 30*time.Second, "per-request `timeout`")
 	fs.BoolVar(&c.cookies, "cookies", false, "keep cookies from Set-Cookie for the rest of the run, in memory only (never written to disk)")
+	fs.BoolVar(&c.filesOutsideRoot, "allow-files-outside-root", false, "let file uploads read files outside --root (refused by default, so a shared request file cannot upload e.g. ~/.ssh keys)")
 	fs.BoolVar(&c.strictTLS, "strict-tls", false, "always verify TLS certificates, ignoring \"verifySsl\": false in request files (recommended in CI)")
 	fs.BoolVar(&c.verbose, "verbose", false, "show masked request/response summaries")
 	fs.Usage = func() {
@@ -162,6 +164,8 @@ Flags:
 	}
 	if c.root == "" {
 		c.root = cwd
+	} else if !filepath.IsAbs(c.root) {
+		c.root = filepath.Join(cwd, c.root)
 	}
 	c.path = DefaultRequestsDir(cwd)
 	if len(positional) == 1 {
@@ -210,6 +214,7 @@ Flags:
 	opts := runner.Options{
 		Maps: maps, Redactor: red, Timeout: c.timeout, AllowUnresolved: c.allowUnresolved,
 		Hosts: hosts, UserAgent: "plainwire-cli/" + Version, StrictTLS: c.strictTLS,
+		ReadFile: build.NewFileReader(c.root, c.filesOutsideRoot),
 	}
 	if c.cookies {
 		jar, _ := cookiejar.New(nil) // error is always nil with nil options

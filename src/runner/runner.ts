@@ -10,6 +10,7 @@ import { VarMap } from '../model/variables';
 import { ResponseData, Sender } from '../http/send';
 import { executeRequest } from '../auth/execute';
 import type { CookieJar } from '../http/cookies';
+import type { FileReader } from '../http/files';
 import { TokenCache } from '../auth/oauth2';
 import { Redactor } from '../security/redact';
 import { AssertionCheck, failingChecksMessage } from '../assert/evaluate';
@@ -67,6 +68,8 @@ export async function runCollection(
     /** Cookie jar for the active environment; cookies set by earlier requests are sent by later ones. */
     cookieJar?: CookieJar;
     onCookiesChanged?: () => void;
+    /** Reads file uploads; see executeRequest. */
+    readFile?: FileReader;
   } = {},
 ): Promise<RunSummary> {
   const tokenCache = opts.tokenCache ?? new TokenCache();
@@ -84,7 +87,7 @@ export async function runCollection(
     if (!it.request) {
       r = { label: it.label, file: it.file, method: '?', url: '', status: 0, expected: '-', passed: false, timeMs: 0, message: it.loadError ?? 'Could not load request' };
     } else {
-      const x = await executeRequest(it.request, maps, send, { timeoutMs: opts.timeoutMs, cache: tokenCache, redactor, cookieJar: opts.cookieJar, onCookiesChanged: opts.onCookiesChanged });
+      const x = await executeRequest(it.request, maps, send, { timeoutMs: opts.timeoutMs, cache: tokenCache, redactor, cookieJar: opts.cookieJar, onCookiesChanged: opts.onCookiesChanged, readFile: opts.readFile });
       const res = x.response;
       const check = checkStatus(it.request, res);
       const msgs: string[] = [];

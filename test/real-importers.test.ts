@@ -221,8 +221,16 @@ describe.each(POSTMAN.map((f) => [path.relative(FX, f), f]))('Postman %s', (_n, 
         const r = byName(res, name);
         expect(w.includes('script(s)') || !!r.expect, name).toBe(true);
       }
-      const files = (req.body?.mode === 'formdata' ? req.body.formdata : []).filter((f: any) => f?.type === 'file').length;
-      if (files) expect(w, name).toContain(`${files} file field(s)`);
+      // File fields: mapped with their path (and reported), or skipped and reported when they have no path.
+      const fileFields = (req.body?.mode === 'formdata' ? req.body.formdata : []).filter((f: any) => f?.type === 'file');
+      const srcs = (f: any) => (Array.isArray(f.src) ? f.src.filter((x: unknown) => typeof x === 'string' && x) : typeof f.src === 'string' && f.src ? [f.src] : []);
+      const mapped = fileFields.reduce((n: number, f: any) => n + srcs(f).length, 0);
+      const noPath = fileFields.filter((f: any) => !srcs(f).length).length;
+      if (mapped) {
+        expect(w, name).toContain(`${mapped} file upload(s) imported with the original path`);
+        expect(byName(res, name).body.form!.filter((f) => f.type === 'file')).toHaveLength(mapped);
+      }
+      if (noPath) expect(w, name).toContain(`${noPath} file field(s) in form-data have no file path; skipped`);
       const at = req.auth?.type;
       if (at && !SUPPORTED.has(at)) {
         if (at === 'oauth2' && byName(res, name).auth.type === 'oauth2') continue;

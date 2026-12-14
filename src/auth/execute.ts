@@ -9,6 +9,7 @@
 import { ApiRequest } from '../model/schema';
 import { unresolvedMessage, VarMap } from '../model/variables';
 import { buildRequest, BuiltRequest } from '../http/build';
+import type { FileReader } from '../http/files';
 import { ResponseData, Sender, SendOptions } from '../http/send';
 import { CookieJar, maskSetCookie } from '../http/cookies';
 import { buildTokenRequest, fetchToken, TokenCache, tokenCacheKey } from './oauth2';
@@ -25,6 +26,8 @@ export interface ExecuteOptions {
   /** Cookie jar for the active environment (not used for OAuth2 token requests). */
   cookieJar?: CookieJar;
   onCookiesChanged?: () => void;
+  /** Reads file uploads (form-data file fields, binary body). Without it such requests are not sent. */
+  readFile?: FileReader;
 }
 
 export interface ExecuteResult {
@@ -78,7 +81,7 @@ export async function executeRequest(req: ApiRequest, maps: VarMap[], send: Send
     maxRedirects: st.maxRedirects,
     verifyTls: st.verifySsl !== false,
   };
-  const built = buildRequest(req, maps);
+  const built = buildRequest(req, maps, opts.readFile);
   const missing = [...built.missingVars];
   const finish = (raw: ResponseData, notSent: boolean): ExecuteResult => {
     // Evaluate on the raw response, then redact the outputs (contract section 2).
@@ -89,6 +92,7 @@ export async function executeRequest(req: ApiRequest, maps: VarMap[], send: Send
   };
 
   if (missing.length && !opts.allowUnresolved) return finish(errorResponse(unresolvedMessage(missing, ...maps)), true);
+  if (built.fileError) return finish(errorResponse(`${built.fileError} Nothing was sent.`), true);
   if (req.auth.type !== 'oauth2') return finish(await send(built, sendOpts), false);
 
   const tok = buildTokenRequest(req.auth, maps);
