@@ -18,7 +18,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/shuraim/plainwire/cli/internal/model"
+	"github.com/Shuraim66/plainwire/cli/internal/model"
 )
 
 // Item is one discovered request (or a request file that failed to load).

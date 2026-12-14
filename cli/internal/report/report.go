@@ -5,7 +5,7 @@ package report
 import (
 	"io"
 
-	"github.com/shuraim/plainwire/cli/internal/runner"
+	"github.com/Shuraim66/plainwire/cli/internal/runner"
 )
 
 // Meta describes the run for machine-readable reporters.

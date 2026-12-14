@@ -10,7 +10,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/shuraim/plainwire/cli/internal/model"
+	"github.com/Shuraim66/plainwire/cli/internal/model"
 )
 
 // Header is an ordered header pair (order and case preserved).

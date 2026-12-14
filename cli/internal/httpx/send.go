@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shuraim/plainwire/cli/internal/build"
+	"github.com/Shuraim66/plainwire/cli/internal/build"
 )
 
 // MaxBodyBytes caps the decoded response body that is read.

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shuraim/plainwire/cli/internal/assert"
-	"github.com/shuraim/plainwire/cli/internal/runner"
+	"github.com/Shuraim66/plainwire/cli/internal/assert"
+	"github.com/Shuraim66/plainwire/cli/internal/runner"
 )
 
 func sample() runner.Summary {

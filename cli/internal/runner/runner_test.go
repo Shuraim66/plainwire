@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shuraim/plainwire/cli/internal/discover"
-	"github.com/shuraim/plainwire/cli/internal/model"
+	"github.com/Shuraim66/plainwire/cli/internal/discover"
+	"github.com/Shuraim66/plainwire/cli/internal/model"
 )
 
 func req(method, u string) *model.Request {

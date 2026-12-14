@@ -6,7 +6,7 @@ set -euo pipefail
 VERSION="${1:-0.1.0}"
 CLI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST="$CLI_DIR/dist"
-LDFLAGS="-s -w -X github.com/shuraim/plainwire/cli/internal/app.Version=$VERSION"
+LDFLAGS="-s -w -X github.com/Shuraim66/plainwire/cli/internal/app.Version=$VERSION"
 TARGETS="linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64"
 
 rm -rf "$DIST"

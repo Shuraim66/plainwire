@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shuraim/plainwire/cli/internal/discover"
-	"github.com/shuraim/plainwire/cli/internal/model"
-	"github.com/shuraim/plainwire/cli/internal/runner"
+	"github.com/Shuraim66/plainwire/cli/internal/discover"
+	"github.com/Shuraim66/plainwire/cli/internal/model"
+	"github.com/Shuraim66/plainwire/cli/internal/runner"
 )
 
 func write(t *testing.T, path, content string) {

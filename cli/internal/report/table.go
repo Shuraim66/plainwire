@@ -7,8 +7,8 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/shuraim/plainwire/cli/internal/assert"
-	"github.com/shuraim/plainwire/cli/internal/runner"
+	"github.com/Shuraim66/plainwire/cli/internal/assert"
+	"github.com/Shuraim66/plainwire/cli/internal/runner"
 )
 
 // writeTable prints one aligned row per result and a summary line. Every value

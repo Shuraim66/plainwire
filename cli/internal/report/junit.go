@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shuraim/plainwire/cli/internal/runner"
+	"github.com/Shuraim66/plainwire/cli/internal/runner"
 )
 
 // JUnit layout: a single <testsuite name="plainwire"> holding every case, in

@@ -254,7 +254,7 @@ From source (Go 1.23 or newer):
 cd cli && go build -o plainwire ./cmd/plainwire
 ```
 
-`go install github.com/shuraim/plainwire/cli/cmd/plainwire@latest` will work once the repository is public.
+`go install github.com/Shuraim66/plainwire/cli/cmd/plainwire@latest` will work once the repository is public.
 
 ### Usage
 

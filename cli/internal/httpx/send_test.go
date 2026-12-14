@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shuraim/plainwire/cli/internal/build"
+	"github.com/Shuraim66/plainwire/cli/internal/build"
 )
 
 func mustURL(t *testing.T, s string) *url.URL {

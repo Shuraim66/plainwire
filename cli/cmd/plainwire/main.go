@@ -4,7 +4,7 @@ package main
 import (
 	"os"
 
-	"github.com/shuraim/plainwire/cli/internal/app"
+	"github.com/Shuraim66/plainwire/cli/internal/app"
 )
 
 func main() {

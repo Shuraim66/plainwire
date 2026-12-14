@@ -11,7 +11,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"github.com/shuraim/plainwire/cli/internal/model"
+	"github.com/Shuraim66/plainwire/cli/internal/model"
 )
 
 // Response is what the evaluator needs from a response.

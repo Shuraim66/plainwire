@@ -19,9 +19,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/shuraim/plainwire/cli/internal/build"
-	"github.com/shuraim/plainwire/cli/internal/httpx"
-	"github.com/shuraim/plainwire/cli/internal/model"
+	"github.com/Shuraim66/plainwire/cli/internal/build"
+	"github.com/Shuraim66/plainwire/cli/internal/httpx"
+	"github.com/Shuraim66/plainwire/cli/internal/model"
 )
 
 // Resolved holds the substituted settings (cache key and secret registration). Never shown.

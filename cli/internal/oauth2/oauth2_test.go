@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shuraim/plainwire/cli/internal/model"
+	"github.com/Shuraim66/plainwire/cli/internal/model"
 )
 
 // Golden cases shared with the extension (src/auth/oauth2.ts buildTokenRequest).

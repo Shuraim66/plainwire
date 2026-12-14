@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/shuraim/plainwire/cli/internal/model"
+	"github.com/Shuraim66/plainwire/cli/internal/model"
 )
 
 func kv(n, v string) model.KeyValue { return model.KeyValue{Name: n, Value: v, Enabled: true} }

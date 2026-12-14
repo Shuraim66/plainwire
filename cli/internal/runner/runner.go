@@ -13,12 +13,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shuraim/plainwire/cli/internal/assert"
-	"github.com/shuraim/plainwire/cli/internal/build"
-	"github.com/shuraim/plainwire/cli/internal/discover"
-	"github.com/shuraim/plainwire/cli/internal/httpx"
-	"github.com/shuraim/plainwire/cli/internal/model"
-	"github.com/shuraim/plainwire/cli/internal/oauth2"
+	"github.com/Shuraim66/plainwire/cli/internal/assert"
+	"github.com/Shuraim66/plainwire/cli/internal/build"
+	"github.com/Shuraim66/plainwire/cli/internal/discover"
+	"github.com/Shuraim66/plainwire/cli/internal/httpx"
+	"github.com/Shuraim66/plainwire/cli/internal/model"
+	"github.com/Shuraim66/plainwire/cli/internal/oauth2"
 )
 
 // Header is a masked header pair for verbose output.

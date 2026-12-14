@@ -5,8 +5,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/shuraim/plainwire/cli/internal/build"
-	"github.com/shuraim/plainwire/cli/internal/model"
+	"github.com/Shuraim66/plainwire/cli/internal/build"
+	"github.com/Shuraim66/plainwire/cli/internal/model"
 )
 
 // Mask replaces secret values in output.
