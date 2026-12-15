@@ -174,7 +174,8 @@
       ? h('div', { class: 'chart-box' }, legend(), h('canvas', { id: 'chart', role: 'img', 'aria-label': 'VUs, requests per second, latency p50 and p95, and error rate over time' }))
       : null;
     const extra = report ? reportDetails(report) : null;
-    app.replaceChildren(head, controls, val, note, errBox, status, cards, chartBox, extra);
+    // replaceChildren() turns null into a literal "null" text node: drop absent parts.
+    app.replaceChildren(...[head, controls, val, note, errBox, status, cards, chartBox, extra].filter(Boolean));
     for (const sw of app.querySelectorAll('.sw')) sw.style.background = cssVar(sw.getAttribute('data-color'), '#888');
     drawChart();
   }
