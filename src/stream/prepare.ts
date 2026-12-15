@@ -69,7 +69,7 @@ export async function prepareStream(req: ApiRequest, maps: VarMap[], opts: Prepa
   const missing = [...built.missingVars];
   let url = built.url;
   if (!url) return { ok: false, error: 'URL is empty.', missingVars: missing };
-  const want = req.protocol === 'websocket' ? ['ws:', 'wss:'] : ['http:', 'https:'];
+  const want = req.protocol === 'websocket' ? ['ws:', 'wss:'] : req.protocol === 'grpc' ? ['grpc:', 'grpcs:'] : ['http:', 'https:'];
   let u: URL;
   try {
     u = new URL(url);
@@ -82,8 +82,9 @@ export async function prepareStream(req: ApiRequest, maps: VarMap[], opts: Prepa
     u = new URL(url);
   }
   if (!want.includes(u.protocol)) {
-    const exp = req.protocol === 'websocket' ? 'ws:// or wss://' : 'http:// or https://';
-    return { ok: false, error: `Unsupported URL scheme "${u.protocol}" for a ${req.protocol === 'websocket' ? 'WebSocket' : 'SSE'} request - use ${exp}.`, missingVars: missing };
+    const exp = req.protocol === 'websocket' ? 'ws:// or wss://' : req.protocol === 'grpc' ? 'grpc:// (plaintext) or grpcs:// (TLS)' : 'http:// or https://';
+    const label = req.protocol === 'websocket' ? 'WebSocket' : req.protocol === 'grpc' ? 'gRPC' : 'SSE';
+    return { ok: false, error: `Unsupported URL scheme "${u.protocol}" for a ${label} request - use ${exp}.`, missingVars: missing };
   }
   const headers = built.headers.slice();
   registerStreamSecrets(req, maps, headers, opts.redactor);

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Post-launch 3: gRPC (phase 1)
+
+- gRPC requests (`"protocol": "grpc"`, `grpc://` / `grpcs://`) with unary and server-streaming calls.
+- Schemas come from workspace `.proto` files or from server reflection (v1, then v1alpha), with a Load methods list in the new gRPC tab. The message is JSON. Headers are sent as metadata, auth as `authorization` metadata, and the timeout is the deadline. TLS verification can be turned off, loudly warned.
+- The live timeline shows messages, response metadata, status, details and trailers, with sensitive metadata masked. Unknown fields and enum values are flagged as warnings before the call.
+- Host gate covers gRPC origins. The CLI and Run Collection report gRPC requests as SKIPPED. Tree badge `RPC`.
+- Libraries: @grpc/grpc-js and @grpc/proto-loader (Apache-2.0), protobufjs (BSD-3-Clause), grpc-js-reflection-client (MIT). Loaded on first use.
+
 ### Post-launch 2: OAuth2 authorization code + PKCE
 
 - New OAuth2 grant `authorization_code`. It uses browser sign-in with a loopback redirect (random port, or a fixed `redirectUri`), PKCE S256 on by default, 256-bit `state` checked in constant time, and public clients (no secret) supported.

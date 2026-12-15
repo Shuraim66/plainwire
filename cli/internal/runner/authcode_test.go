@@ -42,3 +42,13 @@ func TestAuthCodeValidationMessages(t *testing.T) {
 		t.Errorf("grant: %v", err)
 	}
 }
+
+func TestGrpcSkippedNeverContacted(t *testing.T) {
+	var seen []string
+	srv := chainServer(t, &seen)
+	r := parse(t, `{"kind":"request","version":1,"protocol":"grpc","name":"g","url":"grpc://`+strings.TrimPrefix(srv.URL, "http://")+`","grpc":{"service":"demo.Greeter","method":"SayHello"},"body":{"type":"json","content":"{}"}}`)
+	s := Run(context.Background(), []discover.Item{item("g", r)}, Options{Timeout: 5 * time.Second})
+	if s.Skipped != 1 || s.Failed != 0 || len(seen) != 0 || s.Results[0].Method != "GRPC" || !strings.Contains(s.Results[0].Reason, "SKIPPED: gRPC requests are not run by the CLI yet") {
+		t.Fatalf("%+v seen=%v", s.Results[0], seen)
+	}
+}

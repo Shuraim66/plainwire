@@ -68,7 +68,7 @@ function readRequestNode(file: string): RequestNode | undefined {
   if (kind !== 'request') return undefined;
   try {
     const req = normalizeRequest(raw);
-    return { type: 'request', name: req.name, method: req.protocol === 'websocket' ? 'WS' : req.protocol === 'sse' ? 'SSE' : req.method, file, seq: req.seq };
+    return { type: 'request', name: req.name, method: req.protocol === 'websocket' ? 'WS' : req.protocol === 'sse' ? 'SSE' : req.protocol === 'grpc' ? 'GRPC' : req.method, file, seq: req.seq };
   } catch (e) {
     return { type: 'request', name: path.basename(file, '.json'), method: '?', file, error: (e as Error).message };
   }

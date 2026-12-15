@@ -52,7 +52,10 @@
   const tl = { q: '', dir: 'all' };
   const isWs = () => req && req.protocol === 'websocket';
   const isSse = () => req && req.protocol === 'sse';
-  const isStream = () => isWs() || isSse();
+  const isGrpc = () => req && req.protocol === 'grpc';
+  const isStream = () => isWs() || isSse() || isGrpc();
+  let grpcList = null; // { methods, source, warnings } or { error } from "Load methods"
+  let grpcLoading = false;
 
   function h(tag, attrs, ...children) {
     const el = document.createElement(tag);
@@ -202,6 +205,11 @@
   const countEnabled = (list) => (list || []).filter((x) => x.enabled !== false && x.name).length;
   function reqTabs() {
     const b = req.body;
+    if (isGrpc()) {
+      const g = req.grpc || {};
+      return [['message', 'Message', 'JSON'], ['grpc', 'gRPC', g.method || ''], ['headers', 'Metadata', countEnabled(req.headers) || ''],
+        ['auth', 'Auth', req.auth.type === 'none' ? '' : req.auth.type], ['settings', 'Settings', '']];
+    }
     if (isStream()) {
       const t = [];
       if (isWs()) t.push(['message', 'Message', b.type === 'none' ? '' : b.type === 'json' ? 'JSON' : 'Text']);
@@ -678,11 +686,33 @@
   // ---------- WebSocket / SSE: request side ----------
   function topButton() {
     const live = streamConnecting || streamState === 'connecting' || streamState === 'open' || streamState === 'closing';
+    if (isGrpc()) return live
+      ? h('button', { class: 'btn', title: 'Cancel the call', onclick: () => vscode.postMessage({ type: 'disconnect' }) }, 'Cancel')
+      : h('button', { class: 'btn', title: 'Invoke (Ctrl+Enter). New hosts are confirmed first.', onclick: send }, 'Invoke');
     return live
       ? h('button', { class: 'btn', title: 'Close the connection', onclick: () => vscode.postMessage({ type: 'disconnect' }) }, streamState === 'open' ? 'Disconnect' : 'Cancel')
       : h('button', { class: 'btn', title: 'Connect (Ctrl+Enter). New hosts are confirmed first.', onclick: send }, 'Connect');
   }
   function setKind(v) {
+    if (v === 'GRPC') {
+      if (req.protocol === 'websocket' && /^wss?:\/\//i.test(req.url)) req.url = req.url.replace(/^ws/i, 'http');
+      const m = /^(?:https?|wss?):\/\/([^/?#]+)/i.exec(req.url);
+      if (m) req.url = (/^(https|wss):/i.test(req.url) ? 'grpcs://' : 'grpc://') + m[1];
+      req.protocol = 'grpc'; req.method = 'GET'; delete req.websocket;
+      req.grpc = req.grpc || { service: '', method: '' };
+      req.body = { type: 'json', content: req.body.type === 'json' && req.body.content ? req.body.content : '{}' };
+      req.params = [];
+      delete req.expect; drafts = null; delete req.capture; capDrafts = null;
+      ui.activeTab = 'grpc';
+      saveNow(); renderRequest(); renderResponse();
+      return;
+    }
+    if (req.protocol === 'grpc') {
+      const m = /^grpcs?:\/\/([^/?#]+)/i.exec(req.url);
+      if (m) req.url = (/^grpcs:/i.test(req.url) ? 'https://' : 'http://') + m[1];
+      delete req.grpc; delete req.protocol;
+      if (v !== 'WS' && v !== 'SSE') { req.method = v; saveNow(); renderRequest(); renderResponse(); return; }
+    }
     if (v === 'WS' || v === 'SSE') {
       req.protocol = v === 'WS' ? 'websocket' : 'sse';
       req.method = 'GET';
@@ -697,6 +727,64 @@
       req.method = v;
     }
     saveNow(); renderRequest(); renderResponse();
+  }
+
+  function grpcMessageEditor() {
+    if (req.body.type !== 'json') req.body = { type: 'json', content: req.body.content || '{}' };
+    const out = h('div', { class: 'pane-body' });
+    const st = statusLine('json', () => req.body.content);
+    out.append(codeEditor(req.body.content, 'json', 'gRPC request message (JSON)', (v) => { req.body.content = v; st.paint(); }), st.el,
+      h('div', { class: 'row' },
+        CM ? h('button', { class: 'btn2', onclick: () => {
+          try { req.body.content = CM.formatJson(req.body.content || ''); scheduleSave(); renderRequest(); } catch (err) { showError('Message is not valid JSON, so it cannot be formatted.'); }
+        } }, 'Format JSON') : null),
+      h('p', { class: 'muted' }, 'Proto3 JSON: field names in lowerCamelCase or as written in the .proto, enums by name, int64 as strings. {{VARS}} are substituted on Invoke. Fields the method does not have are shown as warnings in the timeline before the call.'));
+    return out;
+  }
+
+  function grpcEditor() {
+    req.grpc = req.grpc || { service: '', method: '' };
+    const g = req.grpc;
+    const NAME = /^[A-Za-z_][A-Za-z0-9_.]*$/;
+    const PATHOK = (p) => p && !/^[\\/]/.test(p) && !/^[A-Za-z]:/.test(p) && !p.split(/[\\/]/).includes('..');
+    const note = h('span', { class: 'note err' });
+    const nameField = (label, key, ph) => h('label', { class: 'row' }, h('span', { class: 'w' }, label),
+      h('input', { class: 't grow mono', spellcheck: 'false', 'aria-label': label, placeholder: ph, value: g[key] || '', list: key === 'service' ? 'grpc-services' : 'grpc-methods', oninput: (e) => {
+        const v = e.target.value.trim();
+        if (v && !NAME.test(v)) { note.textContent = `Not saved: ${label} must look like ${ph}`; return; }
+        note.textContent = ''; g[key] = v; scheduleSave(); refreshCounts();
+      } }));
+    const listField = (label, key, ph) => h('label', { class: 'row' }, h('span', { class: 'w' }, label),
+      h('input', { class: 't grow mono', spellcheck: 'false', 'aria-label': label, placeholder: ph, value: (g[key] || []).join(', '), oninput: (e) => {
+        const list = e.target.value.split(',').map((x) => x.trim()).filter(Boolean);
+        if (!list.every(PATHOK)) { note.textContent = `Not saved: ${label} must be workspace-relative paths (no .., not absolute)`; return; }
+        note.textContent = ''; if (list.length) g[key] = list; else delete g[key]; scheduleSave();
+      } }));
+    const methods = (grpcList && grpcList.methods) || [];
+    const services = [...new Set(methods.map((m) => m.service))];
+    const out = h('div', { class: 'pane-body' },
+      h('datalist', { id: 'grpc-services' }, services.map((x) => h('option', { value: x }))),
+      h('datalist', { id: 'grpc-methods' }, methods.filter((m) => !g.service || m.service === g.service).map((m) => h('option', { value: m.method }, m.kind))),
+      nameField('Service', 'service', 'helloworld.Greeter'), nameField('Method', 'method', 'SayHello'),
+      listField('Proto files', 'protoFiles', 'protos/greeter.proto (empty = server reflection)'), listField('Import paths', 'importPaths', 'protos'), note,
+      h('div', { class: 'row' },
+        h('button', { class: 'btn2', disabled: grpcLoading, title: 'List services and methods from the proto files, or from the server with reflection (host confirmed first)', onclick: () => {
+          grpcLoading = true; grpcList = null; saveNow(); vscode.postMessage({ type: 'grpcDescribe', request: req }); renderRequest();
+        } }, grpcLoading ? 'Loading...' : 'Load methods'),
+        h('span', { class: 'muted' }, g.protoFiles && g.protoFiles.length ? 'from proto files' : 'from server reflection')));
+    if (grpcList && grpcList.error) out.append(h('p', { class: 'err' }, grpcList.error));
+    if (methods.length) {
+      const tb = h('tbody');
+      for (const m of methods) {
+        tb.append(h('tr', { class: m.service === g.service && m.method === g.method ? 'on' : '' },
+          h('td', { class: 'mono' }, m.service), h('td', { class: 'mono' }, m.method), h('td', { class: 'muted' }, m.kind),
+          h('td', null, h('button', { class: 'btn2', disabled: /client|bidi/.test(m.kind), title: /client|bidi/.test(m.kind) ? 'Client and bidirectional streaming are not supported yet' : 'Use this method', onclick: () => { g.service = m.service; g.method = m.method; saveNow(); renderRequest(); } }, 'Use'))));
+      }
+      out.append(h('table', { class: 'kv' }, h('thead', null, h('tr', null, h('th', null, 'Service'), h('th', null, 'Method'), h('th', null, 'Kind'), h('th'))), tb));
+    }
+    for (const w of (grpcList && grpcList.warnings) || []) out.append(h('p', { class: 'muted' }, '\u26a0 ' + w));
+    out.append(h('p', { class: 'muted' }, 'URL: grpc://host:port (plaintext) or grpcs://host:port (TLS). Headers are sent as metadata. Unary and server-streaming calls are supported; client and bidirectional streaming are not yet. Proto files are read from this workspace only; reflection uses grpc.reflection v1, then v1alpha.'));
+    return out;
   }
 
   function messageEditor() {
@@ -813,7 +901,7 @@
   function countsText() {
     const out = timeline.filter((e) => e.kind === 'sent').length;
     const inn = timeline.filter((e) => e.kind === 'received' || e.kind === 'event').length;
-    return isWs() ? `${out} sent, ${inn} received` : `${inn} events`;
+    return isWs() || isGrpc() ? `${out} sent, ${inn} received` : `${inn} events`;
   }
   function paintCounts() { const el = document.getElementById('tl-counts'); if (el) el.textContent = countsText(); }
   function renderTimeline() {
@@ -821,7 +909,7 @@
     const [label, cls] = stateLabel();
     const bar = h('div', { class: 'statusbar' },
       h('span', { class: 'status st-' + cls }, label),
-      h('span', { class: 'muted' }, isWs() ? 'WebSocket' : 'SSE'),
+      h('span', { class: 'muted' }, isWs() ? 'WebSocket' : isGrpc() ? 'gRPC' + (req.grpc && req.grpc.method ? ' ' + req.grpc.service + '/' + req.grpc.method : '') : 'SSE'),
       streamInfo.protocol ? h('span', { class: 'muted' }, 'subprotocol ', h('code', null, streamInfo.protocol)) : null,
       h('span', { id: 'tl-counts', class: 'muted' }, countsText()),
       h('span', { class: 'muted' }, 'env ', envName || 'none'),
@@ -877,12 +965,12 @@
     const sec = document.getElementById('req');
     destroyViews();
     if (!req) { sec.replaceChildren(h('p', { class: 'muted pad' }, 'Loading...')); return; }
-    const cur = isWs() ? 'WS' : isSse() ? 'SSE' : req.method;
+    const cur = isWs() ? 'WS' : isSse() ? 'SSE' : isGrpc() ? 'GRPC' : req.method;
     const methodSel = h('select', { class: 't method m ' + cur, 'aria-label': 'Method or protocol', title: 'HTTP method, or WS (WebSocket) / SSE (Server-Sent Events)', onchange: (e) => setKind(e.target.value) },
       METHODS.map((m) => h('option', { value: m, class: 'm ' + m }, m)),
-      h('option', { value: 'WS', class: 'm WS' }, 'WS'), h('option', { value: 'SSE', class: 'm SSE' }, 'SSE'));
+      h('option', { value: 'WS', class: 'm WS' }, 'WS'), h('option', { value: 'SSE', class: 'm SSE' }, 'SSE'), h('option', { value: 'GRPC', class: 'm GRPC' }, 'gRPC'));
     methodSel.value = cur;
-    urlInput = h('input', { id: 'url', class: 'url', 'aria-label': 'URL', placeholder: isWs() ? 'wss://api.example.com/socket or {{wsUrl}}' : isSse() ? 'https://api.example.com/events' : 'https://api.example.com/items or {{baseUrl}}/items', value: req.url, spellcheck: 'false', autocomplete: 'off',
+    urlInput = h('input', { id: 'url', class: 'url', 'aria-label': 'URL', placeholder: isWs() ? 'wss://api.example.com/socket or {{wsUrl}}' : isGrpc() ? 'grpc://localhost:50051 or grpcs://api.example.com:443' : isSse() ? 'https://api.example.com/events' : 'https://api.example.com/items or {{baseUrl}}/items', value: req.url, spellcheck: 'false', autocomplete: 'off',
       oninput: (e) => { req.url = e.target.value; paintUrl(); scheduleSave(); },
       onscroll: () => { urlHl.scrollLeft = urlInput.scrollLeft; },
       onkeyup: () => { urlHl.scrollLeft = urlInput.scrollLeft; },
@@ -896,8 +984,8 @@
       h('span', { class: 'muted' }, 'env '), envName || 'none');
 
     const top = h('div', { class: 'urlbar' }, methodSel, h('div', { class: 'urlwrap' }, urlHl, urlInput), envBtn, sendBtn,
-      isWs() ? null : h('button', { class: 'btn2', title: 'Copy this request as a cURL command ({{VARS}} stay unresolved, so secrets never reach the clipboard)', onclick: () => vscode.postMessage({ type: 'copyCurl', request: req }) }, 'Copy as cURL'),
-      isWs() ? null : h('button', { class: 'btn2', title: 'Copy as a code snippet: cURL, JavaScript fetch, Python requests or Go net/http ({{VARS}} stay unresolved)', onclick: () => vscode.postMessage({ type: 'copySnippet', request: req }) }, 'Code'),
+      isWs() || isGrpc() ? null : h('button', { class: 'btn2', title: 'Copy this request as a cURL command ({{VARS}} stay unresolved, so secrets never reach the clipboard)', onclick: () => vscode.postMessage({ type: 'copyCurl', request: req }) }, 'Copy as cURL'),
+      isWs() || isGrpc() ? null : h('button', { class: 'btn2', title: 'Copy as a code snippet: cURL, JavaScript fetch, Python requests or Go net/http ({{VARS}} stay unresolved)', onclick: () => vscode.postMessage({ type: 'copySnippet', request: req }) }, 'Code'),
       isStream() ? null : h('button', { class: 'btn2', title: 'View, edit or clear stored cookies for the active environment', onclick: () => vscode.postMessage({ type: 'cookies' }) }, 'Cookies'),
       h('button', { class: 'btn2', title: 'Save now (saves automatically)', onclick: saveNow }, 'Save'));
     const sub = h('div', { class: 'subline' },
@@ -909,8 +997,9 @@
 
     let pane;
     const tabIds = reqTabs().map((t) => t[0]);
-    if (!tabIds.includes(ui.activeTab)) ui.activeTab = isWs() ? 'message' : 'params';
-    if (ui.activeTab === 'message') pane = messageEditor();
+    if (!tabIds.includes(ui.activeTab)) ui.activeTab = isWs() ? 'message' : isGrpc() ? 'grpc' : 'params';
+    if (ui.activeTab === 'message') pane = isGrpc() ? grpcMessageEditor() : messageEditor();
+    else if (ui.activeTab === 'grpc') pane = grpcEditor();
     else if (ui.activeTab === 'params') pane = kvTable(req.params, ['name', 'value']);
     else if (ui.activeTab === 'headers') pane = kvTable(req.headers, ['header', 'value']);
     else if (ui.activeTab === 'body') pane = bodyEditor();
@@ -1085,9 +1174,15 @@
     const m = ev.data;
     if (!m || typeof m !== 'object') return;
     switch (m.type) {
+      case 'grpcMethods': {
+        grpcLoading = false;
+        grpcList = m.error ? { error: String(m.error) } : { methods: Array.isArray(m.methods) ? m.methods : [], source: m.source, warnings: Array.isArray(m.warnings) ? m.warnings : [] };
+        if (isGrpc() && ui.activeTab === 'grpc') renderRequest();
+        break;
+      }
       case 'load': {
         const focusedId = document.activeElement && document.activeElement.id;
-        req = m.request; file = m.file; drafts = null; capDrafts = null;
+        req = m.request; file = m.file; drafts = null; capDrafts = null; grpcList = null;
         if (isWs() && !saved.activeTab) ui.activeTab = 'message';
         renderRequest(); renderResponse();
         if (focusedId) { const el = document.getElementById(focusedId); if (el) el.focus(); }

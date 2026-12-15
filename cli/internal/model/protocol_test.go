@@ -22,7 +22,7 @@ func TestParseProtocol(t *testing.T) {
 		}
 	}
 	bad := map[string]string{
-		`{"kind":"request","protocol":"grpc"}`:                                             "unknown protocol",
+		`{"kind":"request","protocol":"mqtt"}`:                                             "unknown protocol",
 		`{"kind":"request","protocol":"sse","method":"POST"}`:                              "GET",
 		`{"kind":"request","protocol":"sse","body":{"type":"json","content":"{}"}}`:        "body",
 		`{"kind":"request","protocol":"websocket","body":{"type":"form-data","form":[]}}`:  "none, text or json",

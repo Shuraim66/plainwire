@@ -1,0 +1,6 @@
+syntax = "proto3";
+package demo.common;
+message Person {
+  string first_name = 1;
+  int64 id = 2;
+}

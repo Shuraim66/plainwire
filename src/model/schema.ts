@@ -312,8 +312,23 @@ function serializeSettings(s: RequestSettings | undefined): Record<string, unkno
  * - sse: GET text/event-stream; body is always none.
  * The CLI runner skips both with a clear SKIPPED reason (post-launch).
  */
-export type Protocol = 'http' | 'websocket' | 'sse';
-export const PROTOCOLS: readonly Protocol[] = ['http', 'websocket', 'sse'];
+export type Protocol = 'http' | 'websocket' | 'sse' | 'grpc';
+export const PROTOCOLS: readonly Protocol[] = ['http', 'websocket', 'sse', 'grpc'];
+
+/**
+ * gRPC (protocol "grpc"): url grpc://host:port (plaintext) or grpcs://host:port (TLS).
+ * The message is body type json (or none = empty message); headers are metadata.
+ * Schema from protoFiles (workspace-relative) or, when there are none, server reflection.
+ */
+export interface GrpcOptions {
+  /** Fully-qualified service, e.g. helloworld.Greeter. */
+  service: string;
+  method: string;
+  protoFiles?: string[];
+  importPaths?: string[];
+}
+const GRPC_NAME_RE = /^[A-Za-z_][A-Za-z0-9_.]*$/;
+const GRPC_PATH_RE = /^(?![\\/])(?![A-Za-z]:)(?!.*(^|[\\/])\.\.([\\/]|$))[^\0\r\n]+$/;
 const WS_BODY_TYPES: BodyType[] = ['none', 'text', 'json'];
 
 export interface WebSocketOptions {
@@ -330,6 +345,7 @@ export interface ApiRequest {
   /** Omitted (undefined) means http. */
   protocol?: Protocol;
   websocket?: WebSocketOptions;
+  grpc?: GrpcOptions;
   name: string;
   method: HttpMethod;
   url: string;
@@ -513,12 +529,39 @@ export function normalizeRequest(raw: unknown): ApiRequest {
 
 function parseProtocol(o: Record<string, unknown>, req: ApiRequest): void {
   const p = o.protocol === undefined || o.protocol === null ? 'http' : o.protocol;
-  if (typeof p !== 'string' || !(PROTOCOLS as readonly string[]).includes(p)) throw new FormatError(`unknown protocol "${String(o.protocol)}" (expected http, websocket or sse)`);
+  if (typeof p !== 'string' || !(PROTOCOLS as readonly string[]).includes(p)) throw new FormatError(`unknown protocol "${String(o.protocol)}" (expected http, websocket, sse or grpc)`);
+  if (p !== 'grpc' && o.grpc !== undefined) throw new FormatError('"grpc" is only allowed with "protocol": "grpc"');
   if (p === 'http') {
     if (o.websocket !== undefined) throw new FormatError('"websocket" is only allowed with "protocol": "websocket"');
     return;
   }
   req.protocol = p as Protocol;
+  if (p === 'grpc') {
+    req.method = 'GET';
+    if (o.websocket !== undefined) throw new FormatError('"websocket" is only allowed with "protocol": "websocket"');
+    if (req.body.type !== 'none' && req.body.type !== 'json') throw new FormatError(`grpc message must be body type json or none (got "${req.body.type}")`);
+    const g = o.grpc;
+    if (g === undefined || g === null || typeof g !== 'object' || Array.isArray(g)) throw new FormatError('"grpc" must be an object with "service" and "method"');
+    const go = g as Record<string, unknown>;
+    const name = (k: 'service' | 'method'): string => {
+      const v = go[k] ?? '';
+      if (typeof v !== 'string' || (v !== '' && !GRPC_NAME_RE.test(v))) throw new FormatError(`"grpc.${k}" must be a name like helloworld.Greeter / SayHello`);
+      return v;
+    };
+    const paths = (k: 'protoFiles' | 'importPaths'): string[] | undefined => {
+      const v = go[k];
+      if (v === undefined || v === null) return undefined;
+      if (!Array.isArray(v) || v.some((x) => typeof x !== 'string' || !GRPC_PATH_RE.test(x))) throw new FormatError(`"grpc.${k}" must be an array of workspace-relative paths`);
+      return v.length ? [...(v as string[])] : undefined;
+    };
+    const opts: GrpcOptions = { service: name('service'), method: name('method') };
+    const pf = paths('protoFiles');
+    const ip = paths('importPaths');
+    if (pf) opts.protoFiles = pf;
+    if (ip) opts.importPaths = ip;
+    req.grpc = opts;
+    return;
+  }
   if (p === 'sse') {
     if (req.method !== 'GET') throw new FormatError('sse requests must use method GET');
     if (req.body.type !== 'none') throw new FormatError('sse requests cannot have a body');
@@ -541,9 +584,9 @@ function parseProtocol(o: Record<string, unknown>, req: ApiRequest): void {
   }
 }
 
-/** True for websocket / sse requests (not sent by the HTTP pipeline or the CLI runner). */
+/** True for websocket / sse / grpc requests (not sent by the HTTP pipeline or the CLI runner). */
 export function isStreaming(req: Pick<ApiRequest, 'protocol'>): boolean {
-  return req.protocol === 'websocket' || req.protocol === 'sse';
+  return req.protocol === 'websocket' || req.protocol === 'sse' || req.protocol === 'grpc';
 }
 
 export function newStreamRequest(name: string, protocol: 'websocket' | 'sse', url = ''): ApiRequest {
@@ -595,9 +638,16 @@ export function serializeRequest(req: ApiRequest): string {
   };
   if (req.protocol && req.protocol !== 'http') out.protocol = req.protocol;
   out.name = req.name;
-  out.method = req.protocol === 'websocket' || req.protocol === 'sse' ? 'GET' : req.method;
+  out.method = req.protocol === 'websocket' || req.protocol === 'sse' || req.protocol === 'grpc' ? 'GET' : req.method;
   out.url = req.url;
   if (req.protocol === 'websocket' && req.websocket?.subprotocols?.length) out.websocket = { subprotocols: [...req.websocket.subprotocols] };
+  if (req.protocol === 'grpc') {
+    const g = req.grpc ?? { service: '', method: '' };
+    const go: Record<string, unknown> = { service: g.service, method: g.method };
+    if (g.protoFiles?.length) go.protoFiles = [...g.protoFiles];
+    if (g.importPaths?.length) go.importPaths = [...g.importPaths];
+    out.grpc = go;
+  }
   if (req.seq !== undefined) out.seq = req.seq;
   out.params = kvOut(req.params);
   out.headers = kvOut(req.headers);

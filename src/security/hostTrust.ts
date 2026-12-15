@@ -24,10 +24,12 @@ export function extractOrigin(url: string): OriginResult {
   } catch {
     return { ok: false, reason: 'invalid URL' };
   }
-  // ws/wss (WebSocket requests) are gated as their own origins: trusting https://h does not trust wss://h.
-  if (!['http:', 'https:', 'ws:', 'wss:'].includes(u.protocol)) return { ok: false, reason: `unsupported scheme ${u.protocol}` };
+  // ws/wss (WebSocket) and grpc/grpcs (gRPC) are gated as their own origins: trusting https://h does not trust wss://h or grpcs://h.
+  if (!['http:', 'https:', 'ws:', 'wss:', 'grpc:', 'grpcs:'].includes(u.protocol)) return { ok: false, reason: `unsupported scheme ${u.protocol}` };
   if (!u.hostname) return { ok: false, reason: 'missing host' };
-  return { ok: true, origin: u.origin, hostname: u.hostname.toLowerCase() };
+  // URL.origin is "null" for non-special schemes (grpc:, grpcs:), so build it from scheme + host.
+  const origin = u.protocol === 'grpc:' || u.protocol === 'grpcs:' ? `${u.protocol}//${u.host.toLowerCase()}` : u.origin;
+  return { ok: true, origin, hostname: u.hostname.toLowerCase() };
 }
 
 export function isBuiltinTrusted(hostname: string): boolean {

@@ -598,6 +598,7 @@ export function shellQuote(s: string): string {
  */
 export function toCurl(req: ApiRequest, maps?: VarMap[]): string {
   if (req.protocol === 'websocket') throw new Error('cURL export is not available for WebSocket requests');
+  if (req.protocol === 'grpc') throw new Error('cURL export is not available for gRPC requests (grpcurl is a separate tool)');
   const b = buildRequest(req, maps ?? []);
   const parts: string[] = req.protocol === 'sse' ? ['curl', '-N'] : ['curl'];
   if (req.settings?.verifySsl === false) parts.push('--insecure');

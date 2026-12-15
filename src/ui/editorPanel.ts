@@ -19,10 +19,13 @@ import { jarFor } from './cookieStore';
 import { confirmHosts } from './hostGate';
 import { describeVars, unresolvedLine } from '../model/varTokens';
 import { isStreaming } from '../model/schema';
-import { substitute } from '../model/variables';
+import { substitute, VarMap } from '../model/variables';
 import { prepareStream, registerStreamSecrets } from '../stream/prepare';
 import { StreamState, TimelineEvent, WsSession } from '../stream/websocket';
 import { SseSession } from '../stream/sse';
+// gRPC libraries (~1 MB) are loaded on first use, not at activation.
+import type { GrpcSession } from '../grpc/session';
+const grpcLib = () => import('../grpc/session');
 import { TLS_OFF_WARNING } from '../auth/execute';
 
 /** Timeline entries kept per editor (memory only, oldest dropped first). */
@@ -56,8 +59,9 @@ export class RequestPanel {
   private varNames: string[] = [];
   private ws: WsSession | undefined;
   private sse: SseSession | undefined;
+  private grpc: GrpcSession | undefined;
   private streamState: StreamState = 'closed';
-  private streamInfo: { protocol?: string; kind?: 'websocket' | 'sse'; tlsOff?: boolean } = {};
+  private streamInfo: { protocol?: string; kind?: 'websocket' | 'sse' | 'grpc'; tlsOff?: boolean } = {};
   private timeline: TimelineEvent[] = [];
   private connecting = false;
 
@@ -121,6 +125,7 @@ export class RequestPanel {
   private dispose(): void {
     this.inflight?.abort();
     this.ws?.dispose();
+    this.grpc?.dispose();
     this.sse?.dispose();
     RequestPanel.panels.delete(this.file);
     if (RequestPanel.lastActive === this) RequestPanel.lastActive = undefined;
@@ -275,6 +280,7 @@ export class RequestPanel {
   private disconnect(): void {
     this.ws?.close(1000, '');
     this.sse?.close();
+    this.grpc?.cancel();
   }
 
   private async connect(req: ApiRequest): Promise<void> {
@@ -315,6 +321,7 @@ export class RequestPanel {
       return;
     }
     const p = prep.value;
+    if (req.protocol === 'grpc') return this.grpcInvoke(req, p, maps);
     const kind = req.protocol as 'websocket' | 'sse';
     this.streamInfo = { kind, tlsOff: !p.verifyTls };
     if (!p.verifyTls) this.pushEvent({ at: Date.now(), kind: 'error', text: `\u26a0 ${TLS_OFF_WARNING}` });
@@ -338,6 +345,100 @@ export class RequestPanel {
       const st = req.settings ?? {};
       void this.sse.connect(p, st.maxRedirects ?? 10, st.followRedirects !== false);
     }
+  }
+
+  // ---------- gRPC ----------
+
+  /** Schema (proto files or reflection) + target + metadata for a gRPC request, or an error. */
+  private async grpcSchema(req: ApiRequest, p: { url: string; headers: [string, string][]; verifyTls: boolean; timeoutMs: number }, warn: (m: string) => void) {
+    const { buildMetadata, credentialsFor, loadProtoFiles, parseGrpcUrl, reflect } = await grpcLib();
+    const t = parseGrpcUrl(p.url);
+    if (!t.ok) return { error: t.error };
+    const creds = credentialsFor(t.value, p.verifyTls);
+    const md = buildMetadata(p.headers, warn);
+    const g = req.grpc ?? { service: '', method: '' };
+    if (g.protoFiles?.length) {
+      if (!this.env.root) return { error: 'Open a workspace folder to use .proto files.' };
+      const r = loadProtoFiles(this.env.root, g);
+      return r.ok ? { target: t.value, creds, md, root: r.root, services: [] as string[] } : { error: r.error };
+    }
+    const r = await reflect(t.value, creds, md, p.timeoutMs, g.service || undefined);
+    if (!r.ok) return { error: r.error };
+    return { target: t.value, creds, md, root: r.root, services: r.services };
+  }
+
+  private async grpcInvoke(req: ApiRequest, p: { url: string; headers: [string, string][]; verifyTls: boolean; timeoutMs: number }, maps: VarMap[]): Promise<void> {
+    const err = (text: string) => {
+      this.pushEvent({ at: Date.now(), kind: 'error', text: sessionRedactor.redact(text) });
+      this.postStreamState();
+    };
+    const g = req.grpc;
+    if (!g?.service || !g.method) return err('Choose a service and method first (gRPC tab).');
+    const raw = req.body.type === 'json' ? (req.body.content ?? '').trim() : '';
+    const sub = substitute(raw || '{}', ...maps);
+    if (sub.missing.length) return err(`Not sent: unresolved ${sub.missing.map((v) => `{{${v}}}`).join(', ')} in the message.`);
+    let message: unknown;
+    try {
+      message = JSON.parse(sub.text);
+    } catch (e) {
+      return err(`Not sent: the message is not valid JSON (${(e as Error).message}).`);
+    }
+    if (!message || typeof message !== 'object' || Array.isArray(message)) return err('Not sent: the message must be a JSON object.');
+    const warn = (m: string) => this.pushEvent({ at: Date.now(), kind: 'info', text: `\u26a0 ${sessionRedactor.redact(m)}` });
+    this.connecting = true;
+    this.postStreamState();
+    let s;
+    try {
+      s = await this.grpcSchema(req, p, warn);
+    } finally {
+      this.connecting = false;
+    }
+    if ('error' in s) return err(s.error ?? 'error');
+    if (!s.root) return err('No schema: server reflection returned nothing for this service; add .proto files instead.');
+    const { findMethod, GrpcSession: Session, validateMessage } = await grpcLib();
+    const m = findMethod(s.root, g.service, g.method);
+    if (!m.ok) return err(m.error);
+    for (const w of validateMessage(m.value.requestType, message)) warn(w);
+    this.streamInfo = { kind: 'grpc', tlsOff: !p.verifyTls };
+    if (!p.verifyTls) this.pushEvent({ at: Date.now(), kind: 'error', text: `\u26a0 ${TLS_OFF_WARNING}` });
+    this.ws?.dispose();
+    this.sse?.dispose();
+    this.grpc?.dispose();
+    this.grpc = new Session(sessionRedactor, {
+      onEvent: (e) => this.pushEvent(e),
+      onState: (st, info) => {
+        this.streamState = st;
+        if (info?.protocol) this.streamInfo.protocol = info.protocol;
+        this.postStreamState();
+      },
+    });
+    this.grpc.start(s.target, s.creds, m.value, message as Record<string, unknown>, s.md, p.timeoutMs);
+  }
+
+  /** List services/methods for the gRPC tab (same host gate as Invoke). */
+  private async grpcDescribe(raw: unknown): Promise<void> {
+    const req = this.save(raw);
+    if (!req || req.protocol !== 'grpc') return;
+    const maps = this.env.varMaps();
+    const post = (o: Record<string, unknown>) => void this.panel.webview.postMessage({ type: 'grpcMethods', ...o });
+    if (!req.grpc?.protoFiles?.length && !(await confirmHosts(this.ctx, [{ name: req.name, request: req }], maps))) return post({ error: 'Host not confirmed.' });
+    const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
+    const prep = await prepareStream(req, maps, { timeoutMs, redactor: sessionRedactor, cache: sessionTokenCache, send: sendRequest });
+    if (!prep.ok) return post({ error: sessionRedactor.redact(prep.error) });
+    const warnings: string[] = [];
+    const s = await this.grpcSchema({ ...req, grpc: { ...(req.grpc ?? { method: '' }), service: '' } }, prep.value, (m) => warnings.push(m));
+    if ('error' in s) return post({ error: sessionRedactor.redact(s.error ?? 'error') });
+    const { listMethods, reflect } = await grpcLib();
+    let methods = s.root ? listMethods(s.root) : [];
+    if (!s.root && s.services.length) {
+      // Reflection: resolve each service (bounded) to list its methods.
+      for (const svc of s.services.slice(0, 50)) {
+        const r = await reflect(s.target, s.creds, s.md, prep.value.timeoutMs, svc);
+        if (r.ok && r.root) methods.push(...listMethods(r.root).filter((x) => x.service === svc));
+      }
+    }
+    methods = methods.filter((x, i, a) => a.findIndex((y) => y.service === x.service && y.method === x.method) === i);
+    post({ methods, source: req.grpc?.protoFiles?.length ? 'proto files' : 'server reflection', warnings });
   }
 
   /** Send a WebSocket text message. {{vars}} are substituted; unresolved ones block the send. */
@@ -382,6 +483,9 @@ export class RequestPanel {
         break;
       case 'disconnect':
         this.disconnect();
+        break;
+      case 'grpcDescribe':
+        await this.grpcDescribe(m.request);
         break;
       case 'wsSend':
         if (typeof m.text === 'string') this.wsSend(m.text);

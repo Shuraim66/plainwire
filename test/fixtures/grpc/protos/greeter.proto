@@ -1,0 +1,19 @@
+syntax = "proto3";
+package demo;
+import "common/types.proto";
+import "google/protobuf/timestamp.proto";
+
+service Greeter {
+  rpc SayHello (HelloRequest) returns (HelloReply);
+  rpc Count (CountRequest) returns (stream CountReply);
+  rpc Collect (stream CountRequest) returns (HelloReply);
+}
+enum Mood { MOOD_UNSPECIFIED = 0; HAPPY = 1; }
+message HelloRequest {
+  demo.common.Person person = 1;
+  Mood mood = 2;
+  google.protobuf.Timestamp at = 3;
+}
+message HelloReply { string message = 1; string echo_auth = 2; int64 big = 3; Mood mood = 4; }
+message CountRequest { int32 to = 1; }
+message CountReply { int32 n = 1; }

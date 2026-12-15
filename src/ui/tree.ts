@@ -76,7 +76,7 @@ export class RequestTree implements vscode.TreeDataProvider<Node> {
   }
 }
 
-const ICON_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'WS', 'SSE']);
+const ICON_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'WS', 'SSE', 'GRPC']);
 
 /** Map an HTTP method to its badge icon file names in media/methods (pure). */
 export function methodIconFiles(method: string): { light: string; dark: string } {

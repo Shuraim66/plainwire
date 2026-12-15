@@ -3,10 +3,17 @@
     { "file": { "kind": "request", "version": 1, "name": "h" }, "protocol": "http" },
     { "file": { "kind": "request", "version": 1, "protocol": "http", "name": "h" }, "protocol": "http" },
     { "file": { "kind": "request", "version": 1, "protocol": "websocket", "name": "w", "method": "POST", "url": "wss://x/s", "websocket": { "subprotocols": ["chat.v1", "graphql-transport-ws"] }, "body": { "type": "text", "content": "hi" } }, "protocol": "websocket" },
-    { "file": { "kind": "request", "version": 1, "protocol": "sse", "name": "s", "url": "http://x/e" }, "protocol": "sse" }
+    { "file": { "kind": "request", "version": 1, "protocol": "sse", "name": "s", "url": "http://x/e" }, "protocol": "sse" },
+    { "file": { "kind": "request", "version": 1, "protocol": "grpc", "name": "g", "method": "POST", "url": "grpcs://x:443", "grpc": { "service": "demo.Greeter", "method": "SayHello", "protoFiles": ["protos/greeter.proto"], "importPaths": ["protos"] }, "body": { "type": "json", "content": "{}" } }, "protocol": "grpc" }
   ],
   "invalid": [
-    { "file": { "kind": "request", "protocol": "grpc" }, "error": "unknown protocol" },
+    { "file": { "kind": "request", "protocol": "mqtt" }, "error": "unknown protocol \"mqtt\" (expected http, websocket, sse or grpc)" },
+    { "file": { "kind": "request", "protocol": "grpc" }, "error": "\"grpc\" must be an object with \"service\" and \"method\"" },
+    { "file": { "kind": "request", "protocol": "grpc", "grpc": { "service": "a b", "method": "M" } }, "error": "\"grpc.service\" must be a name like helloworld.Greeter / SayHello" },
+    { "file": { "kind": "request", "protocol": "grpc", "grpc": { "service": "a", "method": "M", "protoFiles": ["../x.proto"] } }, "error": "\"grpc.protoFiles\" must be an array of workspace-relative paths" },
+    { "file": { "kind": "request", "protocol": "grpc", "grpc": { "service": "a", "method": "M", "importPaths": ["/abs"] } }, "error": "\"grpc.importPaths\" must be an array of workspace-relative paths" },
+    { "file": { "kind": "request", "protocol": "grpc", "grpc": { "service": "a", "method": "M" }, "body": { "type": "text", "content": "x" } }, "error": "grpc message must be body type json or none (got \"text\")" },
+    { "file": { "kind": "request", "grpc": { "service": "a", "method": "M" } }, "error": "\"grpc\" is only allowed with \"protocol\": \"grpc\"" },
     { "file": { "kind": "request", "protocol": 5 }, "error": "unknown protocol" },
     { "file": { "kind": "request", "protocol": "sse", "method": "POST" }, "error": "sse requests must use method GET" },
     { "file": { "kind": "request", "protocol": "sse", "body": { "type": "text", "content": "x" } }, "error": "sse requests cannot have a body" },

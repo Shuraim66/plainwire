@@ -369,6 +369,8 @@
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.3",
     "@eslint/js": "^10.0.1",
+    "@grpc/proto-loader": "0.8.1",
+    "@grpc/reflection": "1.0.4",
     "@lezer/highlight": "1.2.5",
     "@types/js-yaml": "4.0.9",
     "@types/node": "^20.19.43",
@@ -384,7 +386,10 @@
   },
   "dependencies": {
     "@apidevtools/json-schema-ref-parser": "16.1.1",
+    "@grpc/grpc-js": "1.14.7",
+    "grpc-js-reflection-client": "1.4.3",
     "js-yaml": "5.6.0",
-    "openapi-sampler": "1.7.12"
+    "openapi-sampler": "1.7.12",
+    "protobufjs": "8.8.1"
   }
 }

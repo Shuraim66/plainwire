@@ -107,8 +107,9 @@ export async function runCollection(
     if (!it.request) {
       r = { label: it.label, file: it.file, method: '?', url: '', status: 0, expected: '-', passed: false, timeMs: 0, message: it.loadError ?? 'Could not load request' };
     } else if (isStreaming(it.request)) {
-      const kind = it.request.protocol === 'websocket' ? 'WebSocket' : 'SSE';
-      r = { label: it.label, file: it.file, method: it.request.protocol === 'websocket' ? 'WS' : 'SSE', url: redactor.redact(it.request.url), status: 0, expected: '-', passed: false, skipped: true, timeMs: 0, message: `SKIPPED: ${kind} requests are not run by the collection runner yet (open the request to connect).` };
+      const p = it.request.protocol;
+      const kind = p === 'websocket' ? 'WebSocket' : p === 'grpc' ? 'gRPC' : 'SSE';
+      r = { label: it.label, file: it.file, method: p === 'websocket' ? 'WS' : p === 'grpc' ? 'GRPC' : 'SSE', url: redactor.redact(it.request.url), status: 0, expected: '-', passed: false, skipped: true, timeMs: 0, message: `SKIPPED: ${kind} requests are not run by the collection runner yet (open the request to connect).` };
     } else if ((blocked = opts.beforeSend ? await opts.beforeSend(it.request, maps) : undefined) !== undefined) {
       r = { label: it.label, file: it.file, method: it.request.method, url: redactor.redact(it.request.url), status: 0, expected: '-', passed: false, timeMs: 0, message: redactor.redact(blocked) };
     } else {

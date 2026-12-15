@@ -166,7 +166,7 @@ describe('schema: protocol field', () => {
   it('rejects invalid combinations', () => {
     const base = { kind: 'request', version: 1, name: 'n', url: 'ws://x' };
     const bad = (o: object) => () => parseRequest(JSON.stringify({ ...base, ...o }));
-    expect(bad({ protocol: 'grpc' })).toThrow(/unknown protocol/);
+    expect(bad({ protocol: 'mqtt' })).toThrow(/unknown protocol/);
     expect(bad({ protocol: 'sse', method: 'POST' })).toThrow(/GET/);
     expect(bad({ protocol: 'sse', body: { type: 'json', content: '{}' } })).toThrow(/body/);
     expect(bad({ protocol: 'websocket', body: { type: 'form-data', form: [] } })).toThrow(/none, text or json/);

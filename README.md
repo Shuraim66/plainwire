@@ -186,6 +186,19 @@ golden tests. Failures show expected vs received; values of secret-looking field
 password, api key, cookie, authorization, session) are shown as `<masked>`. Edit them in the editor's
 **Assertions** tab. Assertions never run code.
 
+### gRPC
+
+Pick **gRPC** in the method picker and use `grpc://host:port` (plaintext) or `grpcs://host:port` (TLS). In the **gRPC** tab, set the service and method, or press **Load methods** to list them from your `.proto` files or from the server (reflection). Write the request message as JSON in the **Message** tab and press **Invoke**.
+
+- **Unary and server-streaming calls.** Responses, response metadata, the final status (code, details) and trailers appear in the live timeline. Client-streaming and bidirectional calls are not supported yet.
+- **Schema:** workspace `.proto` files (with imports and well-known types) or server reflection (v1, falling back to v1alpha).
+- **Headers are metadata.** Auth (basic, bearer, OAuth2 client credentials) is sent as `authorization` metadata. The Settings timeout is the deadline, and Verify TLS can be turned off (loudly warned).
+- **Validation:** fields that the message type does not have, and invalid enum names, are shown as warnings before the call.
+- **Same safety as HTTP:** host confirmation (`grpcs://host` is its own origin), unresolved-variable check, and secret masking in the timeline.
+- The CLI and Run Collection report gRPC requests as **SKIPPED** and never connect.
+
+Built on `@grpc/grpc-js`, `protobufjs` and `grpc-js-reflection-client`. File format and details: [docs/GRPC.md](docs/GRPC.md).
+
 ### Variable chaining (capture)
 
 Capture a value from a response into a variable for later requests: a login token, a created id, a header. In the **Tests** tab, under **Capture into variables**, add a variable name, a source (`json` path, `header` or `status`) and, optionally, mark it **Secret**. In the file:

@@ -87,6 +87,9 @@ type Request struct {
 	// MaxTimeMs and Assertions come from expect (0 / nil when absent).
 	MaxTimeMs  int
 	Assertions []Assertion
+	// gRPC (protocol "grpc"): validated only; the runner reports SKIPPED.
+	GrpcService, GrpcMethod string
+	GrpcProtoFiles          []string
 	// Captures come from the additive "capture" array (nil when absent).
 	Captures []Capture
 	Settings Settings
@@ -453,6 +456,84 @@ func NormalizeRequest(raw any) (*Request, error) {
 // LoopbackRedirectRE mirrors LOOPBACK_REDIRECT_RE in src/model/schema.ts.
 var LoopbackRedirectRE = regexp.MustCompile(`^http://(127\.0\.0\.1|localhost|\[::1\]):([1-9][0-9]{0,4})(/[A-Za-z0-9._~/-]*)?$`)
 
+var grpcNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]*$`)
+
+// grpcPathOK mirrors GRPC_PATH_RE (workspace-relative, no "..", not absolute).
+func grpcPathOK(p string) bool {
+	if p == "" || strings.ContainsAny(p, "\x00\r\n") || p[0] == '/' || p[0] == '\\' {
+		return false
+	}
+	if len(p) >= 2 && p[1] == ':' && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) {
+		return false
+	}
+	for _, seg := range strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if seg == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// parseGrpc mirrors the grpc branch of parseProtocol in src/model/schema.ts.
+// The CLI reports gRPC requests as SKIPPED; it only validates them.
+func parseGrpc(o map[string]any, r *Request, hasWS bool) error {
+	r.Method = "GET"
+	if hasWS {
+		return ferr("\"websocket\" is only allowed with \"protocol\": \"websocket\"")
+	}
+	if t := r.Body.Type; t != "none" && t != "json" {
+		return ferr("grpc message must be body type json or none (got %q)", t)
+	}
+	g, ok := asMap(o["grpc"])
+	if !ok {
+		return ferr("\"grpc\" must be an object with \"service\" and \"method\"")
+	}
+	name := func(k string) (string, error) {
+		v, present := g[k]
+		if !present || v == nil {
+			return "", nil
+		}
+		s, ok := v.(string)
+		if !ok || (s != "" && !grpcNameRe.MatchString(s)) {
+			return "", ferr("\"grpc.%s\" must be a name like helloworld.Greeter / SayHello", k)
+		}
+		return s, nil
+	}
+	paths := func(k string) ([]string, error) {
+		v, present := g[k]
+		if !present || v == nil {
+			return nil, nil
+		}
+		arr, ok := v.([]any)
+		if !ok {
+			return nil, ferr("\"grpc.%s\" must be an array of workspace-relative paths", k)
+		}
+		var out []string
+		for _, x := range arr {
+			s, ok := x.(string)
+			if !ok || !grpcPathOK(s) {
+				return nil, ferr("\"grpc.%s\" must be an array of workspace-relative paths", k)
+			}
+			out = append(out, s)
+		}
+		return out, nil
+	}
+	var err error
+	if r.GrpcService, err = name("service"); err != nil {
+		return err
+	}
+	if r.GrpcMethod, err = name("method"); err != nil {
+		return err
+	}
+	if r.GrpcProtoFiles, err = paths("protoFiles"); err != nil {
+		return err
+	}
+	if _, err = paths("importPaths"); err != nil {
+		return err
+	}
+	return nil
+}
+
 var subprotocolRe = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
 // parseProtocol mirrors parseProtocol in src/model/schema.ts.
@@ -460,13 +541,22 @@ func parseProtocol(o map[string]any, r *Request) error {
 	p := "http"
 	if v, present := o["protocol"]; present && v != nil {
 		s, ok := v.(string)
-		if !ok || (s != "http" && s != "websocket" && s != "sse") {
-			return ferr("unknown protocol %q (expected http, websocket or sse)", jsString(v, ""))
+		if !ok || (s != "http" && s != "websocket" && s != "sse" && s != "grpc") {
+			return ferr("unknown protocol %q (expected http, websocket, sse or grpc)", jsString(v, ""))
 		}
 		p = s
 	}
 	_, hasWS := o["websocket"]
+	if _, hasGrpc := o["grpc"]; hasGrpc && p != "grpc" {
+		return ferr("\"grpc\" is only allowed with \"protocol\": \"grpc\"")
+	}
 	switch p {
+	case "grpc":
+		if err := parseGrpc(o, r, hasWS); err != nil {
+			return err
+		}
+		r.Protocol = p
+		return nil
 	case "http":
 		if hasWS {
 			return ferr("\"websocket\" is only allowed with \"protocol\": \"websocket\"")
