@@ -23,6 +23,7 @@ import { nonce } from './util';
 import { editorCsp } from './csp';
 import { jarFor } from './cookieStore';
 import { confirmHosts, hostsNeedConfirmation } from './hostGate';
+import { ActivityLog } from './activityView';
 import { describeVars, unresolvedLine } from '../model/varTokens';
 import { isStreaming } from '../model/schema';
 import { substitute, VarMap } from '../model/variables';
@@ -55,6 +56,10 @@ interface HistoryEntry {
 }
 
 /** One webview editor per request file. History lives in memory only. */
+/** Sidebar Activity log (set by activate); every send from an editor is recorded there. */
+let activityLog: ActivityLog | undefined;
+export function setActivityLog(log: ActivityLog | undefined): void { activityLog = log; }
+
 export class RequestPanel {
   private static panels = new Map<string, RequestPanel>();
   private static lastActive: RequestPanel | undefined;
@@ -325,6 +330,7 @@ export class RequestPanel {
     if (x.tlsWarning) entry.tlsWarning = x.tlsWarning;
     const max = Math.max(1, vscode.workspace.getConfiguration('plainwire').get<number>('historySize', 20));
     this.history.unshift(entry);
+    void activityLog?.add({ at: new Date().toISOString(), file: this.file, name: req.name, method: x.method, url: sessionRedactor.redact(x.url), status: x.response.status, timeMs: x.response.timeMs, error: !!x.response.error, env: this.env.active ?? null });
     this.history.length = Math.min(this.history.length, max);
     void this.panel.webview.postMessage({
       type: 'response',

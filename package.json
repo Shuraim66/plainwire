@@ -71,6 +71,10 @@
         {
           "id": "plainwire.environments",
           "name": "Environments"
+        },
+        {
+          "id": "plainwire.activity",
+          "name": "Activity"
         }
       ]
     },
@@ -82,6 +86,10 @@
       {
         "view": "plainwire.environments",
         "contents": "No environments yet. Environments hold {{variables}} such as baseUrl; secrets go to git-ignored .env files.\n[Create Environment](command:plainwire.env.create)\n[Add Variable](command:plainwire.addVariable)"
+      },
+      {
+        "view": "plainwire.activity",
+        "contents": "No sends yet. Every request you send from an editor appears here, newest first. Click one to re-open it."
       }
     ],
     "commands": [
@@ -292,6 +300,29 @@
         "title": "Load Test...",
         "category": "Plainwire",
         "icon": "$(pulse)"
+      },
+      {
+        "command": "plainwire.activity.open",
+        "title": "Open Request",
+        "category": "Plainwire"
+      },
+      {
+        "command": "plainwire.activity.filter",
+        "title": "Filter Activity...",
+        "category": "Plainwire",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "plainwire.activity.clearFilter",
+        "title": "Clear Activity Filter",
+        "category": "Plainwire",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "plainwire.activity.clear",
+        "title": "Clear Activity",
+        "category": "Plainwire",
+        "icon": "$(trash)"
       }
     ],
     "menus": {
@@ -364,6 +395,21 @@
         {
           "command": "plainwire.openEnvironments",
           "when": "view == plainwire.environments",
+          "group": "navigation@3"
+        },
+        {
+          "command": "plainwire.activity.filter",
+          "when": "view == plainwire.activity",
+          "group": "navigation@1"
+        },
+        {
+          "command": "plainwire.activity.clearFilter",
+          "when": "view == plainwire.activity && plainwire.activityFiltered",
+          "group": "navigation@2"
+        },
+        {
+          "command": "plainwire.activity.clear",
+          "when": "view == plainwire.activity",
           "group": "navigation@3"
         }
       ],
@@ -519,6 +565,10 @@
         },
         {
           "command": "plainwire.env.deleteVariable",
+          "when": "false"
+        },
+        {
+          "command": "plainwire.activity.open",
           "when": "false"
         }
       ]

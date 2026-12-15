@@ -2,6 +2,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { ActivityLog } from './ui/activityView';
+import { ActivityEntry } from './model/activity';
 import { ApiRequest, isStreaming, newRequest, newStreamRequest, parseNewRequestName } from './model/schema';
 import { createFolder, createRequestFile, flattenRequests, FolderNode, readRequest, renameFolder, renameRequestFile, RequestNode } from './model/store';
 import { importPath, importPathAsync } from './importers';
@@ -27,7 +29,7 @@ import { authCodeOptions, refreshTokenStore } from './ui/authCodeHost';
 import { BUILTIN_TRUSTED_HOSTNAMES, collectUntrusted } from './security/hostTrust';
 import { EnvManager } from './ui/env';
 import { isVariableSource } from './model/environments';
-import { RequestPanel } from './ui/editorPanel';
+import { RequestPanel, setActivityLog } from './ui/editorPanel';
 import { assertSafeTarget, isInside } from './model/safefs';
 import { CurlParseError, parseCurl, scrubCurlSecrets } from './curl';
 import { parseDotenv, VarMap } from './model/variables';
@@ -287,6 +289,29 @@ export function activate(ctx: vscode.ExtensionContext): void {
   // ---------- Environments view ----------
   const envTree = new EnvTree(env);
   ctx.subscriptions.push(vscode.window.createTreeView('plainwire.environments', { treeDataProvider: envTree }));
+
+  // Activity: sends across requests, newest first; filter; click re-opens the request.
+  const activity = new ActivityLog(ctx, () => paths()?.root);
+  setActivityLog(activity);
+  const activityView = vscode.window.createTreeView('plainwire.activity', { treeDataProvider: activity });
+  ctx.subscriptions.push(activityView, { dispose: () => setActivityLog(undefined) });
+  reg('plainwire.activity.open', async (e?: ActivityEntry) => {
+    if (!e) return;
+    const abs = activity.absolute(e);
+    if (abs && fs.existsSync(abs)) RequestPanel.open(ctx, env, abs);
+    else void vscode.window.showWarningMessage(`Plainwire: ${e.file} no longer exists (renamed or deleted). The activity entry was ${e.method} ${e.url}.`);
+  });
+  reg('plainwire.activity.filter', async () => {
+    const q = await vscode.window.showInputBox({ title: 'Filter activity', value: activity.query, prompt: 'Words match name, URL, file or method. Also status:5xx, status:404, method:post, env:staging, error' });
+    if (q === undefined) return;
+    activity.setQuery(q);
+    activityView.description = activity.query ? `filter: ${activity.query}` : undefined;
+  });
+  reg('plainwire.activity.clearFilter', () => { activity.setQuery(''); activityView.description = undefined; });
+  reg('plainwire.activity.clear', async () => {
+    const ok = await vscode.window.showWarningMessage('Clear the activity list for this workspace?', { modal: true }, 'Clear');
+    if (ok === 'Clear') await activity.clear();
+  });
   reg('plainwire.env.create', () => createEnvironment(env));
   reg('plainwire.env.activate', (n?: EnvNode) => (n?.kind === 'env' ? env.setActive(n.name) : env.pick()));
   reg('plainwire.env.delete', (n: EnvNode) => deleteEnvironment(env, n));
