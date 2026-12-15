@@ -90,7 +90,7 @@ table.grid.tests td { vertical-align: top; }
 
 /* Body code editor (CodeMirror 6, dist/bodyEditor.js) */
 .cm-host { margin-top: 8px; }
-.cm-host .cm-editor { max-height: 60vh; }
+
 .body-status { font-size: 12px; min-height: 1.4em; margin-top: 4px; }
 .body-status.bad { color: var(--vscode-errorForeground); }
 .body-status.ok { color: var(--vscode-descriptionForeground); }
@@ -131,3 +131,6 @@ select.method.WS { color: var(--patch); } select.method.SSE { color: var(--teal)
 .linkish:hover, .linkish:focus-visible { text-decoration: underline; color: var(--vscode-textLink-activeForeground); }
 .strong { font-weight: 600; }
 .gql .gql-explorer { grid-column: 1 / -1; order: 2; }
+.cm-host { height: 160px; border: 1px solid var(--vscode-input-border, var(--vscode-panel-border, transparent)); }
+.cm-host:focus-within { outline: 1px solid var(--vscode-focusBorder); }
+.cm-host .pw-var { color: var(--vscode-textLink-foreground) !important; font-weight: 600; }

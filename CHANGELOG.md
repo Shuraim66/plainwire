@@ -17,6 +17,10 @@ Release notes draft. Everything under "Unreleased" and "0.1.0 - unreleased" belo
 
 ## Unreleased
 
+### GUI pass fixes (2026-12-15)
+- Body editor is now Monaco (the VS Code editor), bundled locally - no CDN, works offline. Line numbers, highlighting for JSON, XML and GraphQL, colors follow the VS Code light/dark theme (and update when it changes), `{{variables}}` highlighted, red squiggles for syntax errors with the message on hover, Format JSON/XML (button or Shift+Alt+F, one undo step), Ctrl+Enter sends from inside the editor. GraphQL keeps schema autocomplete and validation.
+- Fix: the body editor never loaded in the webview (its bundle in `dist/` was not an allowed resource root), so bodies were edited in a plain textarea. Replaces CodeMirror 6.
+
 ### Post-launch 12: licensing code (offline)
 
 - Offline Ed25519 license keys (`PW1.<payload>.<sig>`): Enter / Remove License Key and License Status commands, key in SecretStorage only, `plainwire.pro` context key. Missing, invalid or expired means free; nothing is gated yet. No public key is shipped yet, so every key is free in this build.

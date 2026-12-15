@@ -1,6 +1,8 @@
 **
 !dist/extension.js
 !dist/bodyEditor.js
+!dist/bodyEditor.css
+!dist/editorWorker.js
 !media/editor.js
 !media/editor.css
 !media/base.css

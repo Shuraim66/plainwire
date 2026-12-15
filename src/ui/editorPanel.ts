@@ -19,6 +19,7 @@ import { sessionRedactor } from '../security/redact';
 import { AssertionCheck } from '../assert/evaluate';
 import { EnvManager } from './env';
 import { nonce } from './util';
+import { editorCsp } from './csp';
 import { jarFor } from './cookieStore';
 import { confirmHosts } from './hostGate';
 import { describeVars, unresolvedLine } from '../model/varTokens';
@@ -115,7 +116,8 @@ export class RequestPanel {
     this.panel = vscode.window.createWebviewPanel('plainwire.request', path.basename(file, '.json'), vscode.ViewColumn.Active, {
       enableScripts: true,
       retainContextWhenHidden: true,
-      localResourceRoots: [vscode.Uri.joinPath(ctx.extensionUri, 'media')],
+      // dist/ holds the bundled Monaco body editor (bodyEditor.js/.css, editorWorker.js).
+      localResourceRoots: [vscode.Uri.joinPath(ctx.extensionUri, 'media'), vscode.Uri.joinPath(ctx.extensionUri, 'dist')],
     });
     this.panel.iconPath = vscode.Uri.joinPath(ctx.extensionUri, 'media', 'icon.png');
     this.panel.webview.html = this.html();
@@ -650,18 +652,22 @@ export class RequestPanel {
     const n = nonce();
     const js = w.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'editor.js'));
     const cm = w.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'dist', 'bodyEditor.js'));
+    const cmCss = w.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'dist', 'bodyEditor.css'));
+    const worker = w.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'dist', 'editorWorker.js'));
     const base = w.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'base.css'));
     const css = w.asWebviewUri(vscode.Uri.joinPath(this.ctx.extensionUri, 'media', 'editor.css'));
     return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${w.cspSource}; script-src 'nonce-${n}'; img-src ${w.cspSource} data:;">
+<meta http-equiv="Content-Security-Policy" content="${editorCsp(w.cspSource, n)}">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="${cmCss}">
 <link rel="stylesheet" href="${base}">
 <link rel="stylesheet" href="${css}"><title>Request</title></head>
 <body>
 <div id="app"></div>
-<script nonce="${n}" src="${cm}"></script>
+<script nonce="${n}" src="${cm}" data-worker="${worker}"></script>
 <script nonce="${n}" src="${js}"></script>
 </body></html>`;
   }
 }
+

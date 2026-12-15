@@ -15,7 +15,8 @@ const contexts = await Promise.all([
     // ws optionally requires these native add-ons inside try/catch; never bundled.
     external: ['vscode', 'bufferutil', 'utf-8-validate'],
   }),
-  // Webview body editor (CodeMirror 6), fully bundled: no CDN, no runtime fetch.
+  // Webview body editor (Monaco core), fully bundled: no CDN, no network.
+  // Also emits dist/bodyEditor.css (codicon font inlined as a data: URL).
   esbuild.context({
     ...common,
     entryPoints: ['src/webview/bodyEditor.ts'],
@@ -24,8 +25,21 @@ const contexts = await Promise.all([
     platform: 'browser',
     target: 'chrome108',
     outfile: 'dist/bodyEditor.js',
+    loader: { '.ttf': 'dataurl' },
     // Always minify the webview bundle; it ships in the VSIX.
     minify: true,
+    sourcemap: false,
+  }),
+  // Monaco's editor web worker (started from a blob: URL in the webview).
+  esbuild.context({
+    ...common,
+    entryPoints: ['node_modules/monaco-editor/esm/vs/editor/editor.worker.js'],
+    format: 'iife',
+    platform: 'browser',
+    target: 'chrome108',
+    outfile: 'dist/editorWorker.js',
+    minify: true,
+    sourcemap: false,
   }),
 ]);
 if (watch) {

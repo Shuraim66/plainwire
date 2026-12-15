@@ -325,7 +325,7 @@
     return h('textarea', { class: 't code ' + (cls || ''), spellcheck: 'false', value: value || '', oninput: (e) => { onInput(e.target.value); scheduleSave(); } });
   }
 
-  // Body editors: CodeMirror 6 from dist/bodyEditor.js (bundled, offline).
+  // Body editors: Monaco from dist/bodyEditor.js (bundled, offline).
   // Falls back to a plain textarea if the bundle failed to load.
   const CM = window.PlainwireBodyEditor;
   let liveViews = [];
@@ -333,7 +333,7 @@
   function codeEditor(value, mode, label, onText, schema) {
     if (!CM) return codeArea(value, onText);
     const host = h('div', { class: 'cm-host' });
-    liveViews.push(CM.create(host, { doc: value || '', mode, label, schema: schema || undefined, onChange: (v) => { onText(v); scheduleSave(); } }));
+    liveViews.push(CM.create(host, { doc: value || '', mode, label, schema: schema || undefined, onChange: (v) => { onText(v); scheduleSave(); }, onSubmit: () => send() }));
     return host;
   }
 
@@ -462,13 +462,14 @@
     if (b.type === 'json' || b.type === 'text' || b.type === 'xml') {
       const st = statusLine(b.type, () => b.content);
       out.append(codeEditor(b.content, b.type, `${b.type.toUpperCase()} body`, (v) => { b.content = v; st.paint(); }), st.el);
+      const bodyView = CM ? liveViews[liveViews.length - 1] : null;
       if (CM && (b.type === 'json' || b.type === 'xml')) {
         out.append(h('div', { class: 'row' }, h('button', { class: 'btn2', onclick: () => {
-          try {
-            b.content = b.type === 'json' ? CM.formatJson(b.content || '') : CM.formatXml(b.content || '');
-            scheduleSave(); renderRequest();
-          } catch (err) { showError('Body is not valid JSON, so it cannot be formatted (variables like {{x}} must be inside quotes to format).'); }
-        } }, b.type === 'json' ? 'Format JSON' : 'Format XML')));
+          // Formats inside the editor (one undo step); onChange saves.
+          try { if (bodyView) CM.format(bodyView); } catch (err) {
+            showError(b.type === 'json' ? 'Body is not valid JSON, so it cannot be formatted (variables like {{x}} must be inside quotes to format).' : 'Body is not well-formed XML, so it cannot be formatted.');
+          }
+        }, title: 'Pretty-print the body (also Shift+Alt+F in the editor)' }, b.type === 'json' ? 'Format JSON' : 'Format XML')));
       }
     } else if (b.type === 'form-urlencoded') {
       b.form = (b.form || []).filter((f) => f.type !== 'file');
