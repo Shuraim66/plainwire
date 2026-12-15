@@ -1,0 +1,2 @@
+[{"user": "ada", "password": "p,w \"1\"", "expected": 200, "flag": true, "n": 1.5, "nil": null, "obj": {"a": [1, 2]}},
+ {"user": "bob", "password": "pw2", "expected": 404, "flag": false, "n": 1e21, "nil": null, "obj": []}]

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Post-launch 8: data-driven runs, parallel iterations, HTML reports
+
+- Data files (CSV with a header row, or a JSON array of objects): one iteration per row, columns become `{{variables}}`. Repeat runs without data. Captures chain within an iteration only.
+- Parallel iterations (up to 16). Results are always reported in iteration order. Parallel iterations get their own in-memory cookies.
+- Standalone HTML reports: no scripts, escaped, secrets masked, p50/p95. CLI: `--data`, `--iterations`, `--parallel`, `--reporter html`. Extension: **Run Collection with Data / Iterations...** and **Export HTML Report**.
+- The extension and the CLI parse data files identically (shared fixtures). Library: csv-parse (MIT) in the extension; Go `encoding/csv` and `html/template` in the CLI.
+
 ### Post-launch 7: GraphQL schema explorer and autocomplete
 
 - **Fetch schema** runs an introspection query with the request's own headers, auth, cookies and client certificate, after the usual host confirmation. The schema is cached in memory per URL for the session and never written to disk.

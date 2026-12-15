@@ -137,6 +137,16 @@
         "icon": "$(run-all)"
       },
       {
+        "command": "plainwire.runFolderWithData",
+        "title": "Run Collection with Data / Iterations...",
+        "category": "Plainwire"
+      },
+      {
+        "command": "plainwire.exportRunReport",
+        "title": "Export Last Run as HTML Report",
+        "category": "Plainwire"
+      },
+      {
         "command": "plainwire.openEnvironments",
         "title": "Edit Environments File",
         "category": "Plainwire"
@@ -207,6 +217,11 @@
           "group": "1_run"
         },
         {
+          "command": "plainwire.runFolderWithData",
+          "when": "view == plainwire.requests",
+          "group": "1_run"
+        },
+        {
           "command": "plainwire.importThunder",
           "when": "view == plainwire.requests",
           "group": "2_import@1"
@@ -237,6 +252,11 @@
           "command": "plainwire.runFolder",
           "when": "view == plainwire.requests && viewItem == folder",
           "group": "inline"
+        },
+        {
+          "command": "plainwire.runFolderWithData",
+          "when": "view == plainwire.requests && viewItem == folder",
+          "group": "2_run"
         },
         {
           "command": "plainwire.newRequest",
@@ -394,6 +414,7 @@
     "@apidevtools/json-schema-ref-parser": "16.1.1",
     "@grpc/grpc-js": "1.14.7",
     "aws4": "1.13.2",
+    "csv-parse": "7.0.3",
     "grpc-js-reflection-client": "1.4.3",
     "js-yaml": "5.6.0",
     "openapi-sampler": "1.7.12",

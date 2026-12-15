@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Shuraim66/plainwire/cli/internal/build"
+	"github.com/Shuraim66/plainwire/cli/internal/data"
 	"github.com/Shuraim66/plainwire/cli/internal/discover"
 	"github.com/Shuraim66/plainwire/cli/internal/model"
 	"github.com/Shuraim66/plainwire/cli/internal/report"
@@ -93,6 +94,8 @@ type config struct {
 	strictTLS, filesOutsideRoot       bool
 	reporter, output                  string
 	timeout                           time.Duration
+	dataFile                          string
+	iterations, parallel              int
 }
 
 func runCmd(args []string, env Env) int {
@@ -106,8 +109,11 @@ func runCmd(args []string, env Env) int {
 	fs.StringVar(&c.envFile, "environments", "", "path to environments.json (default: nearest one from the run path up to --root)")
 	fs.Var(&c.allowHosts, "allow-host", "only send to this `origin`, e.g. https://api.example.com (repeatable)")
 	fs.BoolVar(&c.allowUnresolved, "allow-unresolved", false, "send requests with unresolved {{variables}} literally instead of failing them")
-	fs.StringVar(&c.reporter, "reporter", "table", "output `format`: table, json or junit")
-	fs.StringVar(&c.output, "output", "", "write the json/junit report to `file` (default: stdout)")
+	fs.StringVar(&c.reporter, "reporter", "table", "output `format`: table, json, junit or html")
+	fs.StringVar(&c.output, "output", "", "write the json/junit/html report to `file` (default: stdout)")
+	fs.StringVar(&c.dataFile, "data", "", "data `file` (.csv with a header row, or .json array of objects): one iteration per row, columns become {{variables}}")
+	fs.IntVar(&c.iterations, "iterations", 0, "run the collection `n` times (default: one per data row, or 1); more iterations than rows reuse rows in order")
+	fs.IntVar(&c.parallel, "parallel", 1, "run up to `n` iterations at the same time (1-16); each iteration keeps its own order, captures and cookies")
 	fs.DurationVar(&c.timeout, "timeout", 30*time.Second, "per-request `timeout`")
 	fs.BoolVar(&c.cookies, "cookies", false, "keep cookies from Set-Cookie for the rest of the run, in memory only (never written to disk)")
 	fs.BoolVar(&c.filesOutsideRoot, "allow-files-outside-root", false, "let file uploads read files outside --root (refused by default, so a shared request file cannot upload e.g. ~/.ssh keys)")
@@ -149,8 +155,15 @@ Flags:
 		fmt.Fprintf(env.Stderr, "plainwire run: expected at most one path, got %d\n", len(positional))
 		return ExitUsage
 	}
-	if c.reporter != "table" && c.reporter != "json" && c.reporter != "junit" {
-		fmt.Fprintf(env.Stderr, "plainwire run: unknown --reporter %q (want table, json or junit)\n", c.reporter)
+	if c.reporter != "table" && c.reporter != "json" && c.reporter != "junit" && c.reporter != "html" {
+		fmt.Fprintf(env.Stderr, "plainwire run: unknown --reporter %q (want table, json, junit or html)\n", c.reporter)
+		return ExitUsage
+	}
+	if _, _, err := runner.Plan(nil, c.iterations, c.parallel); err != nil || c.iterations < 0 {
+		if err == nil {
+			err = fmt.Errorf("--iterations must be 1 to %d", runner.MaxIterations)
+		}
+		fmt.Fprintf(env.Stderr, "plainwire run: %v\n", err)
 		return ExitUsage
 	}
 	if c.timeout <= 0 {
@@ -220,9 +233,43 @@ Flags:
 		jar, _ := cookiejar.New(nil) // error is always nil with nil options
 		opts.Jar = jar
 	}
-	s := env.Run(context.Background(), items, opts)
+	var rows []model.VarMap
+	if c.dataFile != "" {
+		dp := c.dataFile
+		if !filepath.IsAbs(dp) {
+			dp = filepath.Join(cwd, dp)
+		}
+		if rows, err = data.Load(dp); err != nil {
+			fmt.Fprintf(env.Stderr, "plainwire run: %v\n", err)
+			return ExitUsage
+		}
+		if len(rows) == 0 {
+			fmt.Fprintln(env.Stderr, "plainwire run: the data file has no rows")
+			return ExitUsage
+		}
+	}
+	var s runner.Summary
+	iterated := rows != nil || c.iterations > 1 || c.parallel > 1
+	n, par := 1, 1
+	if iterated {
+		n, par, _ = runner.Plan(rows, c.iterations, c.parallel)
+		if par > 1 && c.cookies {
+			opts.Jar = nil
+		}
+		// Data columns sit just below --var (maps[0]) and above everything else.
+		s, err = runner.RunIterations(context.Background(), items, opts, runner.IterOptions{Rows: rows, Count: c.iterations, Parallel: c.parallel, DataIndex: 1, OwnJars: par > 1 && c.cookies})
+		if err != nil {
+			fmt.Fprintf(env.Stderr, "plainwire run: %v\n", err)
+			return ExitUsage
+		}
+	} else {
+		s = env.Run(context.Background(), items, opts)
+	}
 
-	meta := report.Meta{Version: Version, Path: c.path, Environment: c.envName}
+	meta := report.Meta{Version: Version, Path: c.path, Environment: c.envName, Iterations: n, Parallel: par}
+	if c.dataFile != "" {
+		meta.DataFile = filepath.Base(c.dataFile)
+	}
 	var rerr error
 	switch c.reporter {
 	case "table":
@@ -233,9 +280,12 @@ Flags:
 			fmt.Fprintf(env.Stderr, "plainwire run: %v\n", err)
 			return ExitUsage
 		}
-		if c.reporter == "json" {
+		switch c.reporter {
+		case "json":
 			rerr = report.JSON(w, s, meta)
-		} else {
+		case "html":
+			rerr = report.HTML(w, s, meta)
+		default:
 			rerr = report.JUnit(w, s, meta)
 		}
 		if cerr := closeFn(); rerr == nil {

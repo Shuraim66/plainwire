@@ -42,9 +42,11 @@ type Result struct {
 	Passed   bool   `json:"passed"`
 	Sent     bool   `json:"sent"`
 	// Skipped is true for websocket/sse requests (not run by the CLI yet). Neither passed nor failed.
-	Skipped  bool          `json:"skipped,omitempty"`
-	Duration time.Duration `json:"-"`
-	Reason   string        `json:"reason,omitempty"`
+	Skipped bool `json:"skipped,omitempty"`
+	// Iteration is the 1-based iteration of a data-driven or repeated run (0: single run).
+	Iteration int           `json:"iteration,omitempty"`
+	Duration  time.Duration `json:"-"`
+	Reason    string        `json:"reason,omitempty"`
 	// Warning is set whatever the outcome when TLS verification was off.
 	Warning string `json:"warning,omitempty"`
 	// Assertions holds every expect.assertions / maxTimeMs check (masked).

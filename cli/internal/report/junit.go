@@ -61,7 +61,7 @@ func writeJUnit(w io.Writer, s runner.Summary, m Meta) error {
 		if cls == "" {
 			cls = "api"
 		}
-		c := junitCase{ClassName: xmlSafe(cls), Name: xmlSafe(r.Label), Time: secs(r.Duration), SystemErr: xmlSafe(r.Warning)}
+		c := junitCase{ClassName: xmlSafe(cls), Name: xmlSafe(junitName(r)), Time: secs(r.Duration), SystemErr: xmlSafe(r.Warning)}
 		if r.Skipped {
 			c.Skipped = &junitSkipped{Message: xmlSafe(r.Reason)}
 		} else if !r.Passed {
@@ -115,4 +115,11 @@ func xmlSafe(s string) string {
 		}
 		return -1
 	}, s)
+}
+
+func junitName(r runner.Result) string {
+	if r.Iteration > 0 {
+		return r.Label + " [iteration " + itoa(r.Iteration) + "]"
+	}
+	return r.Label
 }

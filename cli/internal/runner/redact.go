@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/Shuraim66/plainwire/cli/internal/build"
 	"github.com/Shuraim66/plainwire/cli/internal/model"
@@ -16,13 +17,19 @@ const Mask = "****"
 const minSecretLen = 3
 
 // Redactor removes known secret values from any string before it is printed.
-type Redactor struct{ secrets []string }
+// Safe for concurrent use (parallel iterations share one).
+type Redactor struct {
+	mu      sync.RWMutex
+	secrets []string
+}
 
 // NewRedactor returns an empty redactor.
 func NewRedactor() *Redactor { return &Redactor{} }
 
 // Add registers values that must never be printed.
 func (r *Redactor) Add(values ...string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	for _, v := range values {
 		if len(v) < minSecretLen {
 			continue
@@ -52,6 +59,8 @@ func (r *Redactor) Redact(s string) string {
 	if r == nil || s == "" {
 		return s
 	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	for _, sec := range r.secrets {
 		if strings.Contains(s, sec) {
 			s = strings.ReplaceAll(s, sec, Mask)

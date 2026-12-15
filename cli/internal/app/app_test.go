@@ -84,7 +84,7 @@ func TestConfigErrorsExit2(t *testing.T) {
 		{"run", "--env", "../x"},
 		{"run", "--env", "dev"}, // no environments.json
 		{"run", "--timeout", "0s"},
-		{"run", "--reporter", "html"},
+		{"run", "--reporter", "xml"},
 		{"run", "empty"},
 	} {
 		if _, code, out := capture(t, dir, none, args...); code != ExitUsage {

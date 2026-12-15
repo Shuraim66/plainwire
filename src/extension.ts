@@ -2,15 +2,18 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { HTTP_METHODS, HttpMethod, isStreaming, newRequest, newStreamRequest } from './model/schema';
+import { ApiRequest, HTTP_METHODS, HttpMethod, isStreaming, newRequest, newStreamRequest } from './model/schema';
 import { createFolder, createRequestFile, flattenRequests, FolderNode, readRequest, renameFolder, renameRequestFile, RequestNode } from './model/store';
 import { importPath, importPathAsync } from './importers';
 import { thunderCandidateDirs } from './importers/thunder';
 import { countRequests, ImportResult } from './importers/types';
 import { appendDotenv, formatReport, planImports, writeImport } from './importers/writer';
-import { RunItem, runCollection } from './runner/runner';
+import { RunItem } from './runner/runner';
 import { sendRequest } from './http/send';
 import { uploadReader } from './ui/uploads';
+import { runIterations, IterationSummary, MAX_ITERATIONS, MAX_PARALLEL } from './runner/iterations';
+import { dataKind, DataFileError, MAX_DATA_BYTES, parseDataFile } from './runner/data';
+import { htmlReport } from './runner/htmlReport';
 import { sessionTokenCache } from './auth/oauth2';
 import { sessionRedactor } from './security/redact';
 import { SNIPPET_LANGS, SnippetLang, toSnippet } from './snippets';
@@ -21,7 +24,7 @@ import { EnvManager } from './ui/env';
 import { RequestPanel } from './ui/editorPanel';
 import { assertSafeTarget, isInside } from './model/safefs';
 import { CurlParseError, parseCurl, scrubCurlSecrets } from './curl';
-import { parseDotenv } from './model/variables';
+import { parseDotenv, VarMap } from './model/variables';
 import { DEFAULT_REQUESTS_FOLDER, LEGACY_REQUESTS_FOLDER, migrateLegacyFolder, pickFolderSetting, shouldOfferMigration } from './model/folder';
 import { RunnerPanel } from './ui/runnerPanel';
 import { initCookieStore, jarFor, manageCookies } from './ui/cookieStore';
@@ -541,7 +544,60 @@ export function activate(ctx: vscode.ExtensionContext): void {
   });
 
   // ---------- Runner ----------
-  reg('plainwire.runFolder', async (node?: Node) => {
+  let lastRun: { summary: IterationSummary; title: string; env?: string } | undefined;
+  const exportReport = async () => {
+    if (!lastRun) {
+      void vscode.window.showInformationMessage('Plainwire: run a collection first.');
+      return;
+    }
+    const base = env.root ? vscode.Uri.file(path.join(env.root, `plainwire-report-${lastRun.title.replace(/[^A-Za-z0-9_-]+/g, '-')}.html`)) : undefined;
+    const target = await vscode.window.showSaveDialog({ defaultUri: base, filters: { HTML: ['html'] }, saveLabel: 'Save report' });
+    if (!target) return;
+    const html = htmlReport(lastRun.summary, { title: lastRun.title, environment: lastRun.env, generatedAt: new Date().toLocaleString(), tool: 'Plainwire for VS Code' });
+    await vscode.workspace.fs.writeFile(target, Buffer.from(html, 'utf8'));
+    void vscode.window.showInformationMessage(`Plainwire: report saved to ${target.fsPath}`);
+  };
+  reg('plainwire.exportRunReport', exportReport);
+  reg('plainwire.runFolder', (node?: Node) => runFolder(node, false));
+  reg('plainwire.runFolderWithData', (node?: Node) => runFolder(node, true));
+
+  /** Ask for data file / iterations / parallel. undefined = cancelled. */
+  async function askIterations(): Promise<{ rows?: VarMap[]; dataFile?: string; iterations?: number; parallel: number } | undefined> {
+    const mode = await vscode.window.showQuickPick([
+      { label: 'Use a data file (CSV or JSON)...', id: 'data', detail: 'One iteration per row; columns become {{variables}}' },
+      { label: 'Repeat the collection N times', id: 'repeat', detail: 'No data file' },
+    ], { title: 'Run collection with data or iterations' });
+    if (!mode) return undefined;
+    let rows: VarMap[] | undefined;
+    let dataFile: string | undefined;
+    if (mode.id === 'data') {
+      const picked = await vscode.window.showOpenDialog({ canSelectMany: false, filters: { 'Data files': ['csv', 'json'] }, defaultUri: env.root ? vscode.Uri.file(env.root) : undefined, openLabel: 'Use data file' });
+      if (!picked?.[0]) return undefined;
+      const kind = dataKind(picked[0].fsPath);
+      if (!kind) { void vscode.window.showErrorMessage('Plainwire: the data file must be .csv or .json.'); return undefined; }
+      try {
+        const st = await vscode.workspace.fs.stat(picked[0]);
+        if (st.size > MAX_DATA_BYTES) throw new DataFileError('Data file is larger than 10 MB.');
+        rows = parseDataFile(Buffer.from(await vscode.workspace.fs.readFile(picked[0])).toString('utf8'), kind);
+        if (!rows.length) throw new DataFileError('The data file has no rows.');
+      } catch (e) {
+        void vscode.window.showErrorMessage(`Plainwire: ${(e as Error).message}`);
+        return undefined;
+      }
+      dataFile = path.basename(picked[0].fsPath);
+    }
+    const intIn = async (prompt: string, value: string, max: number) => {
+      const v = await vscode.window.showInputBox({ prompt, value, validateInput: (x) => (/^\d+$/.test(x.trim()) && +x >= 1 && +x <= max ? undefined : `A whole number from 1 to ${max}`) });
+      return v === undefined ? undefined : parseInt(v, 10);
+    };
+    const iterations = await intIn(rows ? `Iterations (the file has ${rows.length} row${rows.length === 1 ? '' : 's'}; more iterations reuse rows in order)` : 'How many times?', String(rows?.length ?? 2), MAX_ITERATIONS);
+    if (iterations === undefined) return undefined;
+    const parallel = iterations > 1 ? await intIn('Iterations running at the same time (1 = one after another). Parallel iterations use their own in-memory cookies.', '1', MAX_PARALLEL) : 1;
+    if (parallel === undefined) return undefined;
+    return { rows, dataFile, iterations, parallel };
+  }
+
+  async function runFolder(node: Node | undefined, withOptions: boolean): Promise<void> {
     const p = requirePaths();
     if (!p) return;
     let folder: FolderNode | undefined = node?.type === 'folder' ? node : undefined;
@@ -571,7 +627,11 @@ export function activate(ctx: vscode.ExtensionContext): void {
         return { file: n.file, label, loadError: (e as Error).message };
       }
     });
-    const maps = env.varMaps();
+    const iter = withOptions ? await askIterations() : { parallel: 1 };
+    if (!iter) return;
+    const baseMaps = env.varMaps();
+    // Host confirmation uses the first data row; later rows are re-checked before each send.
+    const maps = iter.rows ? [baseMaps[0], iter.rows[0], ...baseMaps.slice(1)] : baseMaps;
     const sendable = items.flatMap((it) => (it.request && !isStreaming(it.request) ? [{ name: it.label, request: it.request }] : []));
     // Origins confirmed for this run ("Allow once" included). Captured values can
     // change a later request's host mid-run, so every request is re-checked before sending.
@@ -585,23 +645,36 @@ export function activate(ctx: vscode.ExtensionContext): void {
       void vscode.window.showInformationMessage('Plainwire: run cancelled, nothing was sent.');
       return;
     }
-    const panel = new RunnerPanel(ctx, folder.name, items.length, env.active);
+    const iterations = iter.iterations ?? 1;
+    const panel = new RunnerPanel(ctx, folder.name, items.length * iterations, env.active);
     let cancelled = false;
     panel.onDispose(() => (cancelled = true));
     const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
     const cj = await jarFor(env.active);
-    const summary = await runCollection(items, maps, sendRequest, {
+    // Host prompts are serialized (parallel iterations can reach beforeSend together).
+    let gate: Promise<unknown> = Promise.resolve();
+    const summary = await runIterations(items, baseMaps.slice(1), sendRequest, {
+      rows: iter.rows,
+      iterations,
+      parallel: iter.parallel,
+      dataFile: iter.dataFile,
+      sharedCaptured: baseMaps[0],
       timeoutMs,
       cookieJar: cj?.jar,
       onCookiesChanged: cj?.changed,
       isCancelled: () => cancelled,
-      onResult: (r) => panel.add(r),
+      onResult: (r) => panel.add(iterations > 1 ? { ...r, label: `#${r.iteration} ${r.label}` } : r),
       tokenCache: sessionTokenCache,
       redactor: sessionRedactor,
       readFile,
-      captured: maps[0],
       authCode: authCodeOptions(ctx),
-      beforeSend: async (request, current) => {
+      beforeSend: (request, current) => {
+        const run = gate.then(() => recheck(request, current));
+        gate = run.catch(() => undefined);
+        return run;
+      },
+    });
+    async function recheck(request: ApiRequest, current: VarMap[]): Promise<string | undefined> {
         if (!vscode.workspace.getConfiguration('plainwire').get<boolean>('confirmNewHosts', true)) return undefined;
         const item = [{ name: request.name, request }];
         const fresh = collectUntrusted(item, current, [...getTrustedHosts(ctx), ...allowed]);
@@ -609,11 +682,13 @@ export function activate(ctx: vscode.ExtensionContext): void {
         if (!(await confirmHosts(ctx, item, current))) return `Not sent: ${fresh.map((u) => u.origin).join(', ')} was not confirmed (the host came from a captured variable).`;
         for (const u of fresh) allowed.add(u.origin);
         return undefined;
-      },
-    });
-    if (Object.keys(maps[0]).length) env.notifyChanged();
+    }
+    if (Object.keys(baseMaps[0]).length) env.notifyChanged();
     panel.finish(summary);
-  });
+    lastRun = { summary, title: folder.name, env: env.active };
+    const verdict = `Plainwire: ${summary.passed} passed, ${summary.failed} failed${summary.skipped ? `, ${summary.skipped} skipped` : ''}${iterations > 1 ? ` over ${iterations} iterations` : ''}.`;
+    void vscode.window.showInformationMessage(verdict, 'Export HTML Report').then((c) => { if (c) void exportReport(); });
+    }
 }
 
 export function deactivate(): void {

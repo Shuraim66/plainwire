@@ -1,0 +1,3 @@
+{"csv": [{"user": "ada", "password": "p,w \"1\"", "expected": "200"}, {"user": "bob", "password": "pw2", "expected": "404"}],
+ "json": [{"user": "ada", "password": "p,w \"1\"", "expected": "200", "flag": "true", "n": "1.5", "nil": "", "obj": "{\"a\":[1,2]}"},
+          {"user": "bob", "password": "pw2", "expected": "404", "flag": "false", "n": "1e+21", "nil": "", "obj": "[]"}]}

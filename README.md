@@ -432,6 +432,8 @@ The importers are tested against 33 public sources (11 Thunder Client export fil
 
 Click the run icon on a folder (or **Plainwire: Run Collection**). Requests run one after another in tree order using the active environment. A request passes when the status equals its expected status (set in the editor's **Settings** tab), or is any 2xx when none is set. Results appear in a panel. Close the panel to stop the run.
 
+**Run Collection with Data / Iterations...** runs the collection once per row of a CSV or JSON data file (columns become `{{variables}}`) or N times, optionally several iterations in parallel. Captured values chain within an iteration only. After a run, **Export HTML Report** saves a standalone, script-free report. Details: [docs/DATA_RUNS.md](docs/DATA_RUNS.md).
+
 ### Importing from cURL
 
 Run **Plainwire: Import from cURL** with a command on the clipboard (or paste one). The command is parsed, never executed. Bearer tokens, basic-auth passwords and secret-looking headers are moved to `.env` like the other importers. Secrets in the URL query string or body are not detected - check them before committing. **Copy as cURL** leaves `{{variables}}` unresolved, so values from `.env` never reach the clipboard.
@@ -470,8 +472,11 @@ plainwire version
 | `--var-from-env NAME` | Copy process environment variable `NAME` into variables (repeatable) |
 | `--allow-host origin` | Only send to this origin, e.g. `https://api.example.com` (repeatable) |
 | `--allow-unresolved` | Send unresolved `{{variables}}` literally instead of failing the request |
-| `--reporter format` | `table` (default), `json` or `junit` |
-| `--output file` | Write the json/junit report to a file (default: stdout) |
+| `--reporter format` | `table` (default), `json`, `junit` or `html` |
+| `--output file` | Write the json/junit/html report to a file (default: stdout) |
+| `--data file` | CSV or JSON data file: one iteration per row, columns become `{{variables}}` ([docs/DATA_RUNS.md](docs/DATA_RUNS.md)) |
+| `--iterations n` | Run the collection n times (default: one per data row, or 1) |
+| `--parallel n` | Run up to n iterations at the same time (1 to 16) |
 | `--timeout d` | Per-request timeout (default `30s`) |
 | `--verbose` | Show masked request/response summaries |
 
@@ -482,7 +487,7 @@ plainwire version
 - A request with an unresolved `{{variable}}` fails without being sent, unless `--allow-unresolved` is given.
 - A request **passes** when its status equals its expected status (the editor's **Settings** tab), or is any 2xx when none is set. Network and safety errors always fail.
 - **Exit codes**: `0` all passed, `1` any request failed, `2` usage or configuration error (bad flag, unreadable environments, no request files).
-- **Reporters**: `table` for humans, `json` and `junit` for tools. Use `--output` to write them to a file.
+- **Reporters**: `table` for humans, `json` and `junit` for tools, `html` for a standalone report to share. Use `--output` to write them to a file.
 - **`--strict-tls`** verifies TLS certificates even for requests that set `"verifySsl": false` (they are otherwise sent with a WARNING on stderr and in the report). **`--allow-files-outside-root`** lets file uploads read outside `--root` (refused by default). Per-request `settings.timeoutMs`, `followRedirects` and `maxRedirects` override `--timeout` and the defaults.
 - **`--cookies`** keeps cookies from `Set-Cookie` for the rest of the run (in memory only, nothing written to disk), so a login request can feed later requests. Off by default so CI runs stay stateless. Same precedence as the extension: a manual `Cookie` header wins per name, and cookies are looked up per redirect hop so they never follow a cross-domain redirect. Matching uses Go's standard `net/http/cookiejar` (domain, path, Secure, expiry); unlike the extension it does not enforce `__Secure-` / `__Host-` prefixes.
 - **`--verbose`** masks `Authorization`, cookies and secret-looking headers and query params entirely. Values from `.env` files and `--var-from-env` are never echoed in any output, nor are values of secret-looking names (token, key, password, auth, secret...) from `--var` or `environments.json`. Other `--var` / `environments.json` values such as `baseUrl` stay visible so reports show which host was called; keep secrets in `.env` or pass them with a secret-looking name.

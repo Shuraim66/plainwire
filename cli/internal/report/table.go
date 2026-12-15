@@ -31,7 +31,7 @@ func writeTable(w io.Writer, s runner.Summary, verbose bool) error {
 		} else if r.Passed {
 			res = "PASS"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", cell(r.Label), cell(r.Method), status, tm, res, cell(tableReason(r)))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", cell(iterLabel(r)), cell(r.Method), status, tm, res, cell(tableReason(r)))
 	}
 	if err := tw.Flush(); err != nil {
 		return err
