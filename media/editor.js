@@ -19,7 +19,6 @@
   const JSON_TYPES = ['string', 'number', 'boolean', 'null', 'object', 'array'];
   const LOOPBACK_RE = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):([1-9][0-9]{0,4})(\/[A-Za-z0-9._~/-]*)?$/;
   const PATH_RE = /^\$(?:\.[A-Za-z_$][A-Za-z0-9_$-]*|\[\d+\]|\["(?:[^"\\]|\\.)*"\])*$/;
-  const WIDE_PX = 1100;
   // Mirror of src/model/varTokens.ts tokenize(); keep the regex in sync.
   const VAR_RE = /\{\{\s*([A-Za-z0-9_.$-]+)\s*\}\}/g;
 
@@ -1373,6 +1372,19 @@
     if (el) { el.textContent = msg; el.hidden = !msg; }
   }
 
+  /** Secondary request actions for row 2 and its overflow menu (protocol-aware). */
+  function secondaryActions() {
+    const out = [{ id: 'save', label: 'Save', title: 'Save now (saves automatically)', run: saveNow }];
+    if (!isDuplex() && !isGrpc()) {
+      out.push({ id: 'curl', label: 'Copy as cURL', title: 'Copy this request as a cURL command ({{VARS}} stay unresolved, so secrets never reach the clipboard)', opt: 2, run: () => vscode.postMessage({ type: 'copyCurl', request: req }) });
+      if (!isStream()) out.push({ id: 'snippet', label: 'Snippets', title: 'Copy as a code snippet: cURL, JavaScript fetch, Python requests or Go net/http ({{VARS}} stay unresolved)', opt: 3, run: () => vscode.postMessage({ type: 'copySnippet', request: req }) });
+    }
+    if (!isStream() && !isGrpc()) out.push({ id: 'load', label: 'Load Test', title: 'Open the load test panel for this request', opt: 1, run: () => vscode.postMessage({ type: 'loadTest', request: req }) });
+    if (!isStream()) out.push({ id: 'cookies', label: 'Cookies', title: 'View, edit or clear stored cookies for the active environment', menuOnly: true, run: () => vscode.postMessage({ type: 'cookies' }) });
+    out.push({ id: 'open', label: 'Open request file', title: 'Open the request JSON file', menuOnly: true, run: () => vscode.postMessage({ type: 'openFile' }) });
+    return out;
+  }
+
   function renderRequest() {
     const sec = document.getElementById('req');
     destroyViews();
@@ -1402,19 +1414,27 @@
     const sendBtn = isStream() ? topButton() : sending
       ? h('button', { class: 'btn', onclick: () => vscode.postMessage({ type: 'cancel' }) }, 'Cancel')
       : h('button', { class: 'btn', title: 'Send (Ctrl+Enter)', onclick: send }, 'Send');
-    const envBtn = h('button', { class: 'btn2 env', title: 'Switch environment', onclick: () => vscode.postMessage({ type: 'switchEnv' }) },
-      h('span', { class: 'muted' }, 'env '), envName || 'none');
+    // Row 1: Protocol | Method | URL (takes all free width) | Send.
+    const top = h('div', { class: 'urlbar' }, protoSel, methodSel, h('div', { class: 'urlwrap' }, urlHl, urlInput), sendBtn);
 
-    const top = h('div', { class: 'urlbar' }, protoSel, methodSel, h('div', { class: 'urlwrap' }, urlHl, urlInput), envBtn, sendBtn,
-      isDuplex() || isGrpc() ? null : h('button', { class: 'btn2', title: 'Copy this request as a cURL command ({{VARS}} stay unresolved, so secrets never reach the clipboard)', onclick: () => vscode.postMessage({ type: 'copyCurl', request: req }) }, 'Copy as cURL'),
-      isDuplex() || isGrpc() ? null : h('button', { class: 'btn2', title: 'Copy as a code snippet: cURL, JavaScript fetch, Python requests or Go net/http ({{VARS}} stay unresolved)', onclick: () => vscode.postMessage({ type: 'copySnippet', request: req }) }, 'Code'),
-      isStream() ? null : h('button', { class: 'btn2', title: 'View, edit or clear stored cookies for the active environment', onclick: () => vscode.postMessage({ type: 'cookies' }) }, 'Cookies'),
-      h('button', { class: 'btn2', title: 'Save now (saves automatically)', onclick: saveNow }, 'Save'));
+    // Row 2: environment left, secondary actions, overflow menu, file path right.
+    // Actions marked `opt` collapse into the overflow menu at narrow widths
+    // (container queries in editor.css); the menu always lists every action.
+    const envBtn = h('button', { class: 'btn2 env', title: 'Environment: ' + (envName || 'none') + ' (click to switch)', onclick: () => vscode.postMessage({ type: 'switchEnv' }) },
+      h('span', { class: 'muted' }, 'env '), h('span', { class: 'env-name' }, envName || 'none'));
+    const actions = secondaryActions();
+    const menu = h('div', { class: 'more-menu', role: 'menu', hidden: true },
+      actions.map((a) => h('button', { class: 'more-item', role: 'menuitem', title: a.title, onclick: () => { menu.hidden = true; a.run(); } }, a.label)));
+    const moreBtn = h('button', { class: 'btn2 more', title: 'More actions', 'aria-label': 'More actions', 'aria-haspopup': 'menu',
+      onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; } }, '⋯');
+    const bar2 = h('div', { class: 'actionbar' }, envBtn,
+      actions.filter((a) => !a.menuOnly).map((a) => h('button', { class: 'btn2 act' + (a.opt ? ' opt opt-' + a.opt : ''), 'data-act': a.id, title: a.title, onclick: a.run }, a.label)),
+      h('span', { class: 'more-wrap' }, moreBtn, menu),
+      h('a', { href: '#', class: 'filelink mono', title: file + ' (open the request file)', onclick: (e) => { e.preventDefault(); vscode.postMessage({ type: 'openFile' }); } }, file));
     const sub = h('div', { class: 'subline' },
-      h('a', { href: '#', class: 'filelink mono', title: 'Open the request file', onclick: (e) => { e.preventDefault(); vscode.postMessage({ type: 'openFile' }); } }, file),
       h('span', { id: 'varline', class: 'err', hidden: !varLine }),
       req.settings && req.settings.verifySsl === false
-        ? h('a', { href: '#', class: 'warn tls-off', title: 'Per-request setting (Settings tab)', onclick: (e) => { e.preventDefault(); ui.activeTab = 'settings'; persist(); renderRequest(); } }, '\u26a0 TLS verification OFF')
+        ? h('a', { href: '#', class: 'warn tls-off', title: 'Per-request setting (Settings tab)', onclick: (e) => { e.preventDefault(); ui.activeTab = 'settings'; persist(); renderRequest(); } }, '⚠ TLS verification OFF')
         : null);
 
     let pane;
@@ -1429,7 +1449,7 @@
     else if (ui.activeTab === 'tests') pane = testsEditor();
     else pane = isStream() ? streamSettingsEditor() : settingsEditor();
 
-    sec.replaceChildren(top, sub,
+    sec.replaceChildren(top, bar2, sub,
       h('div', { id: 'err', class: 'error-box', hidden: true }),
       subtabs(reqTabs(), ui.activeTab, (t) => { ui.activeTab = t; persist(); renderRequest(); }),
       h('div', { class: 'pane' }, pane));
@@ -1585,12 +1605,16 @@
       const d = (side ? { ArrowLeft: -1, ArrowRight: 1 } : { ArrowUp: -1, ArrowDown: 1 })[e.key];
       if (d) { e.preventDefault(); setSplit(ui.split + d * 0.05); persist(); }
     });
-    const applyWide = () => layout.classList.toggle('side', layout.clientWidth > WIDE_PX);
+    // Response always on the right (Thunder Client style), at any width.
+    const applyWide = () => layout.classList.add('side');
     new ResizeObserver(applyWide).observe(layout);
     applyWide();
   }
 
+  const closeMenus = () => { for (const m of document.querySelectorAll('.more-menu')) m.hidden = true; };
+  window.addEventListener('click', closeMenus);
   window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeMenus();
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); send(); }
   });
 

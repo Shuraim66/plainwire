@@ -16,8 +16,10 @@ body { overflow: hidden; }
 .layout.dragging { user-select: none; }
 
 /* ---- URL bar ---- */
-.urlbar { display: flex; gap: 6px; align-items: stretch; padding: 8px 12px 4px; }
-select.method { font: 600 12px/1 var(--mono); min-width: 84px; padding: 3px 4px; }
+.req { container-type: inline-size; container-name: req; }
+.urlbar { display: flex; flex-wrap: nowrap; gap: 4px; align-items: stretch; padding: 6px 10px 3px; }
+.urlbar > select, .urlbar > button { flex: none; white-space: nowrap; }
+select.method { font: 600 12px/1 var(--mono); width: 78px; padding: 3px 2px; }
 select.method.GET { color: var(--get); } select.method.POST { color: var(--post); } select.method.PUT { color: var(--put); }
 select.method.PATCH { color: var(--patch); } select.method.DELETE { color: var(--del); }
 select.method.HEAD, select.method.OPTIONS { color: var(--fg); }
@@ -32,8 +34,22 @@ input.url::selection { color: transparent; background: var(--vscode-editor-selec
 .var { color: var(--muted); }
 .var.ok { color: var(--teal); }
 .var.bad { color: var(--err); text-decoration: underline wavy; text-underline-offset: 3px; }
-.btn2.env { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.subline { display: flex; gap: 12px; align-items: baseline; padding: 0 12px 6px; font-size: 11.5px; min-height: 18px; }
+.actionbar { display: flex; flex-wrap: nowrap; gap: 4px; align-items: center; padding: 0 10px 4px; min-width: 0; }
+.actionbar > * { flex: none; white-space: nowrap; }
+.actionbar .btn2 { padding: 2px 8px; font-size: 12px; }
+.btn2.env { display: inline-flex; flex: 0 1 auto; min-width: 48px; max-width: 200px; overflow: hidden; white-space: nowrap; }
+.btn2.env .env-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.more-wrap { position: relative; }
+.more-menu { position: absolute; top: 100%; left: 0; z-index: 20; display: flex; flex-direction: column; min-width: 170px; padding: 3px 0; background: var(--vscode-menu-background, var(--input)); color: var(--vscode-menu-foreground, var(--fg)); border: 1px solid var(--vscode-menu-border, var(--border)); box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0,0,0,.35)); }
+.more-item { background: none; border: 0; text-align: left; padding: 3px 12px; cursor: pointer; white-space: nowrap; color: inherit; }
+.more-item:hover, .more-item:focus-visible { background: var(--vscode-menu-selectionBackground, var(--sel)); color: var(--vscode-menu-selectionForeground, var(--fg)); }
+.actionbar .filelink { flex: 1 1 0; min-width: 0; margin-left: auto; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; }
+/* Narrow editor: secondary actions collapse into the overflow menu (opt-1 first). */
+@container req (max-width: 560px) { .actionbar .opt-1 { display: none; } }
+@container req (max-width: 470px) { .actionbar .opt-3 { display: none; } .actionbar .filelink { display: none; } }
+@container req (max-width: 390px) { .actionbar .opt-2 { display: none; } select.proto { width: 72px; } select.method { width: 64px; } }
+.subline { display: flex; gap: 12px; align-items: baseline; padding: 0 10px 2px; font-size: 11.5px; }
+.subline:not(:has(> :not([hidden]))) { display: none; }
 .filelink { color: var(--muted); text-decoration: none; font-size: 11px; }
 .filelink:hover { color: var(--fg); text-decoration: underline; }
 
@@ -153,7 +169,7 @@ select.method.WS { color: var(--patch); } select.method.SSE { color: var(--teal)
 .linkbtn:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
 .subline .err .linkbtn { color: inherit; font-family: var(--vscode-editor-font-family, monospace); }
 /* Protocol selector (top-left of the URL bar). */
-select.proto { font: 600 12px/1 var(--vscode-font-family); min-width: 96px; padding: 3px 4px; border-right: 2px solid var(--vscode-focusBorder); }
+select.proto { font: 600 12px/1 var(--vscode-font-family); width: 92px; padding: 3px 2px; border-right: 2px solid var(--vscode-focusBorder); }
 select.proto option { color: var(--input-fg); background: var(--input); }
 /* Binary WebSocket frames: hexdump view. */
 pre.hexdump { font-family: var(--vscode-editor-font-family, monospace); white-space: pre; overflow-x: auto; }
