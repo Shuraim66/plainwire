@@ -8,7 +8,8 @@
     ['none', 'None'], ['json', 'JSON'], ['text', 'Text'], ['xml', 'XML'],
     ['form-urlencoded', 'Form'], ['form-data', 'Multipart'], ['graphql', 'GraphQL'], ['binary', 'File'],
   ];
-  const AUTH_TYPES = [['none', 'None'], ['basic', 'Basic'], ['bearer', 'Bearer'], ['oauth2', 'OAuth2']];
+  const AUTH_TYPES = [['none', 'None'], ['basic', 'Basic'], ['bearer', 'Bearer'], ['digest', 'Digest'], ['awsv4', 'AWS SigV4'], ['oauth2', 'OAuth2']];
+  const CERT_KEYS = ['cert', 'key', 'pfx', 'ca'];
   // Mirrors of src/model/schema.ts (ASSERTION_OPS, JSON_TYPES, PATH_RE); keep in sync.
   const ASSERT_OPS = {
     json: ['equals', 'notEquals', 'contains', 'exists', 'notExists', 'type'],
@@ -139,6 +140,10 @@
     const a = req.auth;
     if (a.type === 'basic') t.push(a.username, a.password);
     if (a.type === 'bearer') t.push(a.token, a.prefix || '');
+    if (a.type === 'digest') t.push(a.username, a.password);
+    if (a.type === 'awsv4') t.push(a.accessKeyId, a.secretAccessKey, a.sessionToken || '', a.region, a.service);
+    const cc = req.settings && req.settings.clientCert;
+    if (cc) for (const k of CERT_KEYS.concat(['passphrase'])) if (cc[k]) t.push(cc[k]);
     if (a.type === 'oauth2') {
       t.push(a.tokenUrl, a.clientId, a.clientSecret, a.scope || '', a.audience || '', a.authUrl || '');
       for (const kv of enabled(a.extraParams)) t.push(kv.name, kv.value);
@@ -404,19 +409,22 @@
     return out;
   }
 
+  let certMode = 'pem';
   function authEditor() {
     const a = req.auth;
     const out = h('div', { class: 'pane-body' }, seg(AUTH_TYPES, a.type, (t) => {
       if (t === 'basic') req.auth = { type: 'basic', username: '', password: '' };
       else if (t === 'bearer') req.auth = { type: 'bearer', token: '' };
+      else if (t === 'digest') req.auth = { type: 'digest', username: '', password: '' };
+      else if (t === 'awsv4') req.auth = { type: 'awsv4', accessKeyId: '', secretAccessKey: '', region: '', service: '' };
       else if (t === 'oauth2') req.auth = { type: 'oauth2', grant: 'client_credentials', tokenUrl: '', clientId: '', clientSecret: '', clientAuth: 'basic' };
       else req.auth = { type: 'none' };
       scheduleSave(); renderRequest();
     }, 'Auth type'));
     const field = (label, key, type) => h('label', { class: 'row' }, h('span', { class: 'w' }, label),
-      h('input', { type: type || 'text', class: 't grow mono', spellcheck: 'false', 'aria-label': label, value: a[key] || '', placeholder: key === 'token' || key === 'password' || key === 'clientSecret' ? 'use {{VAR}} from .env for secrets' : '', oninput: (e) => {
+      h('input', { type: type || 'text', class: 't grow mono', spellcheck: 'false', 'aria-label': label, value: a[key] || '', placeholder: key === 'token' || key === 'password' || key === 'clientSecret' || key === 'secretAccessKey' || key === 'sessionToken' ? 'use {{VAR}} from .env for secrets' : key === 'region' ? 'e.g. us-east-1' : key === 'service' ? 'e.g. execute-api, s3, lambda' : '', oninput: (e) => {
         const v = e.target.value;
-        if (!v && (key === 'scope' || key === 'audience' || key === 'redirectUri')) delete a[key]; else a[key] = v;
+        if (!v && (key === 'scope' || key === 'audience' || key === 'redirectUri' || key === 'sessionToken')) delete a[key]; else a[key] = v;
         scheduleSave();
       } }));
     if (a.type === 'basic') out.append(field('Username', 'username'), field('Password', 'password', 'password'));
@@ -424,6 +432,15 @@
       out.append(field('Token', 'token', 'password'));
       out.append(h('label', { class: 'row' }, h('span', { class: 'w' }, 'Prefix'),
         h('input', { class: 't grow mono', value: a.prefix === undefined ? 'Bearer' : a.prefix, oninput: (e) => { if (e.target.value === 'Bearer') delete a.prefix; else a.prefix = e.target.value; scheduleSave(); } })));
+    }
+    if (a.type === 'digest') {
+      out.append(field('Username', 'username'), field('Password', 'password', 'password'),
+        h('p', { class: 'muted' }, 'Sent once without credentials; when the server answers 401 with a Digest challenge (SHA-256 or MD5, qop=auth), the request is repeated once with the computed Authorization header. The password itself is never sent.'));
+    }
+    if (a.type === 'awsv4') {
+      out.append(field('Access key ID', 'accessKeyId'), field('Secret access key', 'secretAccessKey', 'password'), field('Session token (optional)', 'sessionToken', 'password'),
+        field('Region', 'region'), field('Service', 'service'),
+        h('p', { class: 'muted' }, 'Signed on send (Signature Version 4) over the final method, URL, headers and body bytes. Plainwire does not read ~/.aws or any credential chain; keys come only from this request, usually {{vars}} from .env.'));
     }
     if (a.type === 'oauth2') {
       const code = a.grant === 'authorization_code';
@@ -513,7 +530,38 @@
       h('label', { class: 'row' }, h('span', { class: 'w' }, 'Timeout (ms)'),
         h('input', { type: 'number', class: 't num', min: '1', max: '3600000', placeholder: 'default', value: st.timeoutMs !== undefined ? String(st.timeoutMs) : '', oninput: intSetting('timeoutMs', 1, 3600000) }),
         h('span', { class: 'muted' }, 'empty: the plainwire.timeoutMs setting (CLI: --timeout)')),
+      clientCertSettings(),
       h('p', { class: 'muted' }, 'Host confirmation and redirect safety rules (no https to http, credentials dropped on cross-origin hops) apply whatever these settings are.'));
+  }
+  function setCert(k, v) {
+    const cc = Object.assign({}, (req.settings && req.settings.clientCert) || {});
+    if (v) cc[k] = v; else delete cc[k];
+    setSetting('clientCert', Object.keys(cc).length ? cc : undefined);
+  }
+  function clientCertSettings() {
+    const cc = (req.settings && req.settings.clientCert) || {};
+    const usePfx = !!cc.pfx;
+    const pathRow = (label, k, hint) => h('label', { class: 'row' }, h('span', { class: 'w' }, label),
+      h('input', { class: 't grow mono', spellcheck: 'false', 'aria-label': label, value: cc[k] || '', placeholder: hint, oninput: (e) => setCert(k, e.target.value.trim()) }),
+      h('button', { class: 'ib', title: 'Choose file', 'aria-label': 'Choose ' + label, onclick: () => pickFile('cert:' + k) }, '\u2026'));
+    const problems = [];
+    if (cc.pfx && (cc.cert || cc.key)) problems.push('use either a PFX file or a certificate + key, not both');
+    if (!cc.pfx && !!cc.cert !== !!cc.key) problems.push('certificate and key must both be set');
+    return h('div', { class: 'client-cert' },
+      h('div', { class: 'label' }, 'Client certificate (mutual TLS)'),
+      seg([['pem', 'PEM certificate + key'], ['pfx', 'PFX / PKCS#12']], usePfx ? 'pfx' : 'pem', (v) => {
+        const next = Object.assign({}, cc);
+        if (v === 'pfx') { delete next.cert; delete next.key; next.pfx = next.pfx || ''; } else { delete next.pfx; }
+        for (const k of Object.keys(next)) if (!next[k]) delete next[k];
+        setSetting('clientCert', Object.keys(next).length ? next : undefined);
+        certMode = v; renderRequest();
+      }, 'Client certificate format'),
+      (usePfx || certMode === 'pfx') ? pathRow('PFX file', 'pfx', 'e.g. certs/client.p12') : h('div', null, pathRow('Certificate', 'cert', 'e.g. certs/client.crt'), pathRow('Private key', 'key', 'e.g. certs/client.key')),
+      h('label', { class: 'row' }, h('span', { class: 'w' }, 'Passphrase'),
+        h('input', { type: 'password', class: 't grow mono', 'aria-label': 'Passphrase', value: cc.passphrase || '', placeholder: 'use {{VAR}} from .env', oninput: (e) => setCert('passphrase', e.target.value) })),
+      pathRow('Extra CA (optional)', 'ca', 'PEM, added to the system roots'),
+      problems.length ? h('p', { class: 'note err' }, 'Not sendable: ' + problems.join('; ') + '.') : null,
+      h('p', { class: 'muted' }, 'Paths are relative to the workspace folder; files elsewhere need confirmation on send. Contents are read only when sending and never stored or shown. HTTP requests only (not WebSocket, SSE, gRPC or Socket.IO yet).'));
   }
 
   // ---------- tests (declarative assertions) ----------
@@ -1272,6 +1320,7 @@
       case 'pickedFile': {
         if (!req || typeof m.path !== 'string') break;
         if (m.target === 'binary' && req.body.type === 'binary') req.body.file = m.path;
+        else if (typeof m.target === 'string' && m.target.startsWith('cert:') && CERT_KEYS.includes(m.target.slice(5))) setCert(m.target.slice(5), m.path);
         else if (typeof m.target === 'number' && req.body.form && req.body.form[m.target] && req.body.form[m.target].type === 'file') req.body.form[m.target].value = m.path;
         else break;
         scheduleSave(); renderRequest();

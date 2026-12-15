@@ -209,7 +209,7 @@ describe.each(POSTMAN.map((f) => [path.relative(FX, f), f]))('Postman %s', (_n, 
 
   it('every lossy feature is reported against the right request', () => {
     if (v1) return;
-    const SUPPORTED = new Set(['noauth', 'basic', 'bearer', 'apikey', 'inherit']);
+    const SUPPORTED = new Set(['digest', 'awsv4', 'noauth', 'basic', 'bearer', 'apikey', 'inherit']);
     for (const it of postmanLeaves(src.item)) {
       const name = it.name || 'Untitled';
       const w = warnsFor(res, name).join('\n');

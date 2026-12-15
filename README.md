@@ -160,6 +160,19 @@ clear error instead of sending them unauthenticated. Full contract: [docs/SCHEMA
 - **CLI:** it cannot open a browser, so requests with this grant fail with a clear reason and are never sent. In CI, use client credentials, or put a token in an environment variable and use bearer auth with `{{ACCESS_TOKEN}}`.
 - Extra parameters are added to the authorization URL (for example `prompt=consent` or `access_type=offline`). Details: [docs/OAUTH2_AUTHCODE.md](docs/OAUTH2_AUTHCODE.md).
 
+### AWS Signature v4, Digest and client certificates
+
+```json
+"auth": { "type": "awsv4", "accessKeyId": "{{AWS_ACCESS_KEY_ID}}", "secretAccessKey": "{{AWS_SECRET_ACCESS_KEY}}", "region": "us-east-1", "service": "execute-api" }
+"auth": { "type": "digest", "username": "ada", "password": "{{DIGEST_PASSWORD}}" }
+"settings": { "clientCert": { "cert": "certs/client.crt", "key": "certs/client.key", "ca": "certs/ca.crt" } }
+```
+
+- **SigV4** signs the final method, URL, headers and body bytes on send (optional `sessionToken`). Plainwire never reads `~/.aws` or any credential chain.
+- **Digest** answers one 401 Digest challenge (SHA-256 or MD5, `qop=auth`) and retries once. The password is never sent.
+- **Client certificates** (mutual TLS): PEM `cert` + `key` or a `pfx`, an optional `passphrase` (use a `{{var}}`) and an optional extra `ca` added to the system roots, so verification stays on. Paths work like file uploads (inside the workspace, or confirmed).
+- All three work in the editor, Run Collection and the CLI. Streaming requests refuse them with a clear message. Details: [docs/AUTH_SIGV4_DIGEST_MTLS.md](docs/AUTH_SIGV4_DIGEST_MTLS.md).
+
 ### Assertions
 
 ```json
@@ -296,6 +309,7 @@ Settings tab, "Network (this request only)". Stored under `settings` only when d
 | `followRedirects` | `true` | `false` returns the 3xx response as-is. |
 | `maxRedirects` | `10` | 0 to 50. |
 | `timeoutMs` | `plainwire.timeoutMs` / `--timeout` | 1 to 3600000. |
+| `clientCert` | none | Client certificate for mutual TLS: `cert` + `key` or `pfx`, optional `passphrase` and `ca`. See above. |
 
 Host confirmation, `--allow-host` pinning and redirect safety (no https to http, credentials dropped on cross-origin hops) apply whatever these settings are. Imported from Postman `protocolProfileBehavior` (`strictSSL`, `followRedirects`, `maxRedirects`) and cURL `-k` / `--max-time`; cURL export adds `--insecure` / `--max-time`.
 
@@ -394,9 +408,9 @@ Not converted yet (reported in the output, per request): OAuth2 grants other tha
 
 Run **Plainwire: Import Postman Collection / Environment** and select a collection exported as **v2.1** (v2.0 also works) and/or environment files.
 
-Converted: nested folders, URL (string or object form) with query params and `:path` variables, headers, raw/urlencoded/form-data/GraphQL bodies, `noauth`/basic/bearer auth with collection and folder inheritance, API key auth (as a header or query param), OAuth2 client credentials auth (secret moved to `.env`), simple `pm.test` / `pm.expect` checks on status, headers, response time, body text and JSON fields as declarative assertions (scripts are pattern-matched, never run; a script with control flow is not partially converted), collection variables (as an environment) and environment files (secret-typed values go to `.env.<environment>`).
+Converted: nested folders, URL (string or object form) with query params and `:path` variables, headers, raw/urlencoded/form-data/GraphQL bodies, `noauth`/basic/bearer auth with collection and folder inheritance, API key auth (as a header or query param), Digest and AWS Signature v4 auth (secrets moved to `.env`), OAuth2 client credentials auth (secret moved to `.env`), simple `pm.test` / `pm.expect` checks on status, headers, response time, body text and JSON fields as declarative assertions (scripts are pattern-matched, never run; a script with control flow is not partially converted), collection variables (as an environment) and environment files (secret-typed values go to `.env.<environment>`).
 
-Not converted yet (reported per request): pre-request and folder/collection scripts, test statements outside the recognised patterns, OAuth2 grants other than client credentials, Digest/AWS and other auth types, file uploads, saved example responses. Postman v1 collections are refused with a message to re-export as v2.1.
+Not converted yet (reported per request): pre-request and folder/collection scripts, test statements outside the recognised patterns, OAuth2 grants other than client credentials, NTLM, Hawk and other auth types, file uploads, saved example responses. Postman v1 collections are refused with a message to re-export as v2.1.
 
 ### Importing OpenAPI 3.0 / 3.1
 

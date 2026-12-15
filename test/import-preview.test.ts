@@ -50,7 +50,8 @@ function workspace() {
 }
 
 const strip = (r: ReturnType<typeof writeImport>) => {
-  const { dryRun: _d, ...rest } = r;
+  const rest: Partial<typeof r> = { ...r };
+  delete rest.dryRun;
   return rest;
 };
 

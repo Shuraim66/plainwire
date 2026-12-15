@@ -43,7 +43,8 @@ type Body struct {
 	File string
 }
 
-// Auth settings. Type is none, basic, bearer or oauth2.
+// Auth settings. Type is none, basic, bearer, digest, awsv4 or oauth2.
+// digest uses Username/Password.
 type Auth struct {
 	Type      string
 	Username  string
@@ -52,6 +53,36 @@ type Auth struct {
 	Prefix    string
 	HasPrefix bool
 	OAuth2    *OAuth2
+	AWS       *AwsV4
+}
+
+// AwsV4 is AWS Signature Version 4 (docs/AUTH_SIGV4_DIGEST_MTLS.md).
+type AwsV4 struct {
+	AccessKeyID     string
+	SecretAccessKey string
+	SessionToken    string
+	Region          string
+	Service         string
+}
+
+// ClientCert mirrors settings.clientCert: PEM cert+key or a PFX file, an
+// optional passphrase and an optional extra CA (added to the system roots).
+type ClientCert struct {
+	Cert, Key, Pfx, Passphrase, CA string
+}
+
+// Problem reports why the client certificate settings cannot be used, or "".
+// Checked on send (not on parse), mirroring clientCertProblem in schema.ts.
+func (c *ClientCert) Problem() string {
+	switch {
+	case c.Pfx != "" && (c.Cert != "" || c.Key != ""):
+		return "use either pfx or cert + key, not both"
+	case c.Pfx == "" && (c.Cert != "") != (c.Key != ""):
+		return "cert and key must both be set"
+	case c.Pfx == "" && c.Cert == "" && c.CA == "":
+		return "no certificate file set"
+	}
+	return ""
 }
 
 // OAuth2 settings: client credentials (docs/SCHEMA_PRELAUNCH.md section 1) or
@@ -110,6 +141,8 @@ type Settings struct {
 	MaxRedirects *int
 	// TimeoutMs is 0 when unset (use --timeout).
 	TimeoutMs int
+	// ClientCert is nil when unset.
+	ClientCert *ClientCert
 }
 
 func parseSettings(v any) (Settings, error) {
@@ -150,6 +183,30 @@ func parseSettings(v any) (Settings, error) {
 			return s, ferr("\"settings.timeoutMs\" must be an integer from 1 to 3600000")
 		}
 		s.TimeoutMs = int(n)
+	}
+	if x, present := o["clientCert"]; present && x != nil {
+		co, ok := x.(map[string]any)
+		if !ok {
+			return s, ferr("\"settings.clientCert\" must be an object")
+		}
+		c := &ClientCert{}
+		for _, f := range []struct {
+			k string
+			p *string
+		}{{"cert", &c.Cert}, {"key", &c.Key}, {"pfx", &c.Pfx}, {"passphrase", &c.Passphrase}, {"ca", &c.CA}} {
+			v, present := co[f.k]
+			if !present || v == nil {
+				continue
+			}
+			str, ok := v.(string)
+			if !ok {
+				return s, ferr("\"settings.clientCert.%s\" must be a string", f.k)
+			}
+			*f.p = str
+		}
+		if *c != (ClientCert{}) {
+			s.ClientCert = c
+		}
 	}
 	return s, nil
 }
@@ -352,6 +409,11 @@ func parseAuth(v any) (Auth, error) {
 		return Auth{Type: "none"}, nil
 	case "basic":
 		return Auth{Type: "basic", Username: jsString(o["username"], ""), Password: jsString(o["password"], "")}, nil
+	case "digest":
+		return Auth{Type: "digest", Username: jsString(o["username"], ""), Password: jsString(o["password"], "")}, nil
+	case "awsv4":
+		return Auth{Type: "awsv4", AWS: &AwsV4{AccessKeyID: jsString(o["accessKeyId"], ""), SecretAccessKey: jsString(o["secretAccessKey"], ""),
+			SessionToken: jsString(o["sessionToken"], ""), Region: jsString(o["region"], ""), Service: jsString(o["service"], "")}}, nil
 	case "bearer":
 		a := Auth{Type: "bearer", Token: jsString(o["token"], "")}
 		if p, ok := o["prefix"]; ok {

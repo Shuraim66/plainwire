@@ -37,6 +37,17 @@ export interface SendOptions {
    * per-request setting; callers must surface a warning). Default true.
    */
   verifyTls?: boolean;
+  /** Client certificate (mTLS) and extra CA for this send. Contents never logged. */
+  tls?: TlsMaterial;
+}
+
+/** File contents read by the caller (settings.clientCert). */
+export interface TlsMaterial {
+  cert?: Uint8Array;
+  key?: Uint8Array;
+  pfx?: Uint8Array;
+  passphrase?: string;
+  ca?: Uint8Array;
 }
 
 export type Sender = (req: BuiltRequest, opts?: SendOptions) => Promise<ResponseData>;
@@ -115,11 +126,40 @@ export async function getInsecureDispatcher(): Promise<unknown> {
   return insecureDispatcher;
 }
 
+function agentClass(): Promise<new (o: unknown) => { close?: () => Promise<void> }> {
+  return (async () => {
+    const g = globalThis as Record<symbol, unknown>;
+    if (!g[GLOBAL_DISPATCHER]) await fetch('data:,').catch(() => undefined);
+    const d = g[GLOBAL_DISPATCHER] as { constructor?: new (o: unknown) => { close?: () => Promise<void> } } | undefined;
+    if (!d || typeof d.constructor !== 'function' || d.constructor.name !== 'Agent') {
+      throw new Error('Client certificates are not supported in this runtime; the request was not sent.');
+    }
+    return d.constructor;
+  })();
+}
+
+/**
+ * A one-off undici Agent presenting a client certificate (and optional extra
+ * CA, added to Node's default roots). Verification stays as requested.
+ */
+export async function clientCertDispatcher(m: TlsMaterial, verifyTls: boolean): Promise<{ close?: () => Promise<void> }> {
+  const Agent = await agentClass();
+  const tls = await import('node:tls');
+  const connect: Record<string, unknown> = { rejectUnauthorized: verifyTls };
+  if (m.pfx) connect.pfx = Buffer.from(m.pfx);
+  if (m.cert) connect.cert = Buffer.from(m.cert);
+  if (m.key) connect.key = Buffer.from(m.key);
+  if (m.passphrase) connect.passphrase = m.passphrase;
+  if (m.ca) connect.ca = [...tls.rootCertificates, Buffer.from(m.ca).toString('utf8')];
+  return new Agent({ connect });
+}
+
 export const sendRequest: Sender = async (req, opts = {}) => {
   const started = performance.now();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(new Error(`Timed out after ${opts.timeoutMs ?? 30000} ms`)), opts.timeoutMs ?? 30000);
   opts.signal?.addEventListener('abort', () => ctrl.abort(new Error('Cancelled')));
+  let oneOff: { close?: () => Promise<void> } | undefined;
   try {
     let url = new URL(req.url);
     checkScheme(url);
@@ -128,7 +168,15 @@ export const sendRequest: Sender = async (req, opts = {}) => {
     let body = req.body;
     let res: Response;
     const maxRedirects = opts.maxRedirects ?? MAX_REDIRECTS;
-    const extra: Record<string, unknown> = opts.verifyTls === false ? { dispatcher: await getInsecureDispatcher() } : {};
+    const extra: Record<string, unknown> = {};
+    if (opts.tls) {
+      try {
+        oneOff = await clientCertDispatcher(opts.tls, opts.verifyTls !== false);
+      } catch (e) {
+        throw Object.assign(new Error(`Client certificate could not be loaded: ${(e as Error).message}. Nothing was sent.`), { local: true });
+      }
+      extra.dispatcher = oneOff;
+    } else if (opts.verifyTls === false) extra.dispatcher = await getInsecureDispatcher();
     for (let hop = 0; ; hop++) {
       const jar = opts.cookieJar;
       const sendHeaders = jar ? mergeCookieHeader(hdrs, jar.header(url)) : hdrs;
@@ -161,7 +209,7 @@ export const sendRequest: Sender = async (req, opts = {}) => {
     };
   } catch (e) {
     const err = e as Error & { cause?: Error };
-    const reason = ctrl.signal.aborted && ctrl.signal.reason instanceof Error ? ctrl.signal.reason.message : friendlyNetworkError(err);
+    const reason = (err as { local?: boolean }).local ? err.message : ctrl.signal.aborted && ctrl.signal.reason instanceof Error ? ctrl.signal.reason.message : friendlyNetworkError(err);
     return {
       ok: false,
       status: 0,
@@ -177,6 +225,7 @@ export const sendRequest: Sender = async (req, opts = {}) => {
     };
   } finally {
     clearTimeout(timer);
+    void oneOff?.close?.().catch(() => undefined);
   }
 };
 

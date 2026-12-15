@@ -16,6 +16,8 @@
 - [x] Socket.IO on WebSocket (post-launch 4).
 - [ ] Socket.IO: emit with acknowledgement, `auth` handshake payload, multiple/binary arguments, CLI execution.
 - [x] Import preview step (post-launch 5).
+- [x] AWS SigV4, Digest auth, client certificates / mTLS (post-launch 6).
+- [ ] SigV4/Digest/mTLS: support on WebSocket, SSE, gRPC (mTLS) and Socket.IO; Digest `auth-int`, `SHA-512-256`, `userhash`; re-sign on same-origin redirects; cURL import of `--digest` / `--aws-sigv4` / `--cert`; Thunder Client AWS/NTLM import; NTLM auth.
 - [ ] Import preview: per-item include/exclude checkboxes, choose a target folder from the preview.
 - [x] OAuth2 authorization code + PKCE (post-launch 2, loopback redirect).
 - [ ] OAuth2: device code grant (would let the CLI sign in), token revocation on clear, OpenID Connect discovery (`.well-known`) to fill URLs.
@@ -39,6 +41,7 @@
 - [ ] Manual GUI check of post-launch 3: gRPC method picker (URL scheme flip), gRPC tab fields + Load methods table + datalists, Message tab JSON, Invoke/Cancel, timeline for unary/streaming/error, TLS OFF marker, tree RPC badge; against a real server (e.g. grpcb.in over TLS).
 - [ ] Manual GUI check of post-launch 4: Socket.IO method picker (scheme kept), Emit tab event field validation, Emit with Text/JSON/empty, Settings path field, timeline event names, tree SIO badge; against a real server over TLS.
 - [ ] Manual GUI check of post-launch 5: Import preview panel layout light/dark, Import/Cancel buttons (disable after click), closing the panel cancels, report replaces the preview in the same panel.
+- [ ] Manual GUI check of post-launch 6: Auth tab Digest and AWS SigV4 fields, Settings tab Client certificate section (PEM/PFX switch, Choose file buttons, invalid-combination note), outside-workspace dialog wording for certificates; against a real AWS API Gateway / S3 endpoint and a real mTLS server.
 - [ ] Manual GUI check of launch polish 1: Send-anyway modal, Copy as cURL button, guided environment creation.
 - [x] CLI: plain-language network error headlines (launch polish 3).
 - [ ] macOS / Windows binary smoke tests for the CLI.

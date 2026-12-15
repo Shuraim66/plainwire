@@ -603,6 +603,23 @@ export function toCurl(req: ApiRequest, maps?: VarMap[]): string {
   const b = buildRequest(req, maps ?? []);
   const parts: string[] = req.protocol === 'sse' ? ['curl', '-N'] : ['curl'];
   if (req.settings?.verifySsl === false) parts.push('--insecure');
+  const csub = (x: string | undefined) => substitute(x ?? '', ...(maps ?? [])).text;
+  const hasAuthHeader = b.headers.some(([k]) => k.toLowerCase() === 'authorization');
+  if (!hasAuthHeader && req.auth.type === 'digest') parts.push('--digest', '-u', shellQuote(`${csub(req.auth.username)}:${csub(req.auth.password)}`));
+  if (!hasAuthHeader && req.auth.type === 'awsv4') {
+    parts.push('--aws-sigv4', shellQuote(`aws:amz:${csub(req.auth.region)}:${csub(req.auth.service)}`), '-u', shellQuote(`${csub(req.auth.accessKeyId)}:${csub(req.auth.secretAccessKey)}`));
+    if (req.auth.sessionToken) parts.push('-H', shellQuote(`X-Amz-Security-Token: ${csub(req.auth.sessionToken)}`));
+  }
+  const cc = req.settings?.clientCert;
+  if (cc) {
+    if (cc.pfx) parts.push('--cert-type', 'P12', '--cert', shellQuote(cc.passphrase ? `${csub(cc.pfx)}:${csub(cc.passphrase)}` : csub(cc.pfx)));
+    else if (cc.cert) {
+      parts.push('--cert', shellQuote(csub(cc.cert)));
+      if (cc.key) parts.push('--key', shellQuote(csub(cc.key)));
+      if (cc.passphrase) parts.push('--pass', shellQuote(csub(cc.passphrase)));
+    }
+    if (cc.ca) parts.push('--cacert', shellQuote(csub(cc.ca)));
+  }
   // No --location: curl -L forwards custom headers (API keys) to other hosts on redirect, which
   // Plainwire never does. The exported command does not follow redirects; add -L yourself if safe.
   if (req.settings?.timeoutMs !== undefined) parts.push('--max-time', String(req.settings.timeoutMs / 1000));

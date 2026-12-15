@@ -136,6 +136,12 @@ export function scrubRequest(req: ApiRequest, sink: SecretSink): void {
   const hint = slugify(req.name);
   if (req.auth.type === 'bearer') req.auth.token = sink.stash(`${hint}_token`, req.auth.token);
   if (req.auth.type === 'basic') req.auth.password = sink.stash(`${hint}_password`, req.auth.password);
+  if (req.auth.type === 'digest') req.auth.password = sink.stash(`${hint}_password`, req.auth.password);
+  if (req.auth.type === 'awsv4') {
+    req.auth.secretAccessKey = sink.stash(`${hint}_aws_secret_access_key`, req.auth.secretAccessKey);
+    if (req.auth.sessionToken) req.auth.sessionToken = sink.stash(`${hint}_aws_session_token`, req.auth.sessionToken);
+  }
+  if (req.settings?.clientCert?.passphrase) req.settings.clientCert.passphrase = sink.stash(`${hint}_cert_passphrase`, req.settings.clientCert.passphrase);
   if (req.auth.type === 'oauth2') req.auth.clientSecret = sink.stash(`${hint}_client_secret`, req.auth.clientSecret);
   for (const h of req.headers) {
     if (SECRET_HEADERS.test(h.name) && h.value && !isTemplate(h.value)) {

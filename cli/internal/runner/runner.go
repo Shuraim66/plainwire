@@ -5,6 +5,8 @@ package runner
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"net"
 	"net/http"
@@ -191,6 +193,8 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 		// Register the client secret before anything can be printed.
 		fetcher.RegisterSecrets(tr)
 	}
+	sg := resolveSigning(it.Request, o.Maps, o.Redactor)
+	b.MissingVars = appendUnique(b.MissingVars, sg.missing...)
 	setHeaders := func() {
 		r.RequestHeaders = r.RequestHeaders[:0]
 		for _, h := range b.Headers {
@@ -230,11 +234,28 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 		r.Reason = o.Redactor.Redact(b.FileError) + " (not sent)"
 		return r
 	}
+	var clientCerts []tls.Certificate
+	var rootCAs *x509.CertPool
+	if sg.cert != nil {
+		var cerr error
+		if clientCerts, rootCAs, cerr = loadClientCert(sg.cert, o.ReadFile); cerr != nil {
+			r.Reason = o.Redactor.Redact(cerr.Error()) + " (not sent)"
+			return r
+		}
+	}
+	if sg.aws != nil {
+		if serr := signAWS(ctx, b, sg.aws, time.Now()); serr != nil {
+			r.Reason = o.Redactor.Redact(serr.Error()) + " (not sent)"
+			return r
+		}
+		setHeaders()
+	}
 
 	send := func() (*httpx.Response, error) {
 		st := it.Request.Settings
 		ho := httpx.Options{Timeout: o.Timeout, CheckHost: checkHost, Transport: o.Transport, UserAgent: o.UserAgent,
-			KeepBody: len(it.Request.Assertions) > 0 || len(it.Request.Captures) > 0, Jar: o.Jar, NoRedirects: st.NoRedirects, MaxRedirects: st.MaxRedirects}
+			KeepBody: len(it.Request.Assertions) > 0 || len(it.Request.Captures) > 0, Jar: o.Jar, NoRedirects: st.NoRedirects, MaxRedirects: st.MaxRedirects,
+			ClientCerts: clientCerts, RootCAs: rootCAs}
 		if st.TimeoutMs > 0 {
 			ho.Timeout = time.Duration(st.TimeoutMs) * time.Millisecond
 		}
@@ -285,6 +306,20 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 		setHeaders()
 	} else {
 		res, err = send()
+		if sg.isDigest && err == nil && res.Status == http.StatusUnauthorized && !hasHeader(b.Headers, "authorization") {
+			v, derr := digestRetry(res.Headers, b.Method, b.URL, sg.digestUser, sg.digestPass)
+			if derr != nil {
+				err = derr
+			} else if v != "" {
+				b.Headers = append(b.Headers, build.Header{Name: "Authorization", Value: v})
+				setHeaders()
+				first := res.Duration
+				if res, err = send(); err == nil {
+					res.Duration += first
+					notes = append(notes, "digest challenge answered (one retry)")
+				}
+			}
+		}
 	}
 	if err != nil {
 		r.Reason = strings.Join(append([]string{err.Error()}, notes...), "; ")
@@ -326,6 +361,31 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 }
 
 // applyBearer sets Authorization: Bearer <token>, replacing any user Authorization header.
+func appendUnique(list []string, more ...string) []string {
+	for _, m := range more {
+		dup := false
+		for _, x := range list {
+			if x == m {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			list = append(list, m)
+		}
+	}
+	return list
+}
+
+func hasHeader(hs []build.Header, name string) bool {
+	for _, h := range hs {
+		if strings.EqualFold(h.Name, name) {
+			return true
+		}
+	}
+	return false
+}
+
 func applyBearer(b *build.Built, token string) {
 	kept := b.Headers[:0:0]
 	for _, h := range b.Headers {

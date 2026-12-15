@@ -48,7 +48,8 @@ describe('Postman v2.1 import', () => {
     expect(find(col, 'List pets')!.expect).toEqual({ status: 200 });
     const w = res.warnings.join('\n');
     expect(w).toMatch(/Upload": 1 file upload\(s\) imported with the original path \(\/tmp\/x\.png\)/);
-    expect(w).toMatch(/Digest thing.*digest/);
+    expect(w).not.toMatch(/Digest thing.*digest/);
+    expect(find(col, 'Digest thing')!.auth).toEqual({ type: 'digest', username: '', password: '' });
     expect(w).toMatch(/Trace.*TRACE not supported/);
     expect(w).toMatch(/Collection-level scripts/);
     expect(find(col, 'Trace')!.method).toBe('GET');

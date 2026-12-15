@@ -6,8 +6,8 @@
  *
  * No vscode import: unit-testable with an injected Sender.
  */
-import { ApiRequest } from '../model/schema';
-import { unresolvedMessage, VarMap } from '../model/variables';
+import { ApiRequest, clientCertProblem } from '../model/schema';
+import { substitute, unresolvedMessage, VarMap } from '../model/variables';
 import { buildRequest, BuiltRequest } from '../http/build';
 import type { FileReader } from '../http/files';
 import { ResponseData, Sender, SendOptions } from '../http/send';
@@ -17,6 +17,7 @@ import { authorizeWithBrowser } from './authcode';
 import { Redactor } from '../security/redact';
 import { evaluateExpect, ExpectResult } from '../assert/evaluate';
 import { evaluateCaptures } from '../assert/capture';
+import { digestAuthorization, digestUri, pickDigestChallenge, signAwsV4 } from './sign';
 
 export interface ExecuteOptions {
   timeoutMs?: number;
@@ -107,8 +108,24 @@ export async function executeRequest(req: ApiRequest, maps: VarMap[], send: Send
     maxRedirects: st.maxRedirects,
     verifyTls: st.verifySsl !== false,
   };
-  const built = buildRequest(req, maps, opts.readFile);
+  let built = buildRequest(req, maps, opts.readFile);
   const missing = [...built.missingVars];
+  const sub = (v: string | undefined) => {
+    const r = substitute(v ?? '', ...maps);
+    for (const m of r.missing) if (!missing.includes(m)) missing.push(m);
+    return r.text;
+  };
+  // Signing auth and client certificate: resolve now so unresolved {{vars}} block the send.
+  const a = req.auth;
+  const aws = a.type === 'awsv4'
+    ? { accessKeyId: sub(a.accessKeyId).trim(), secretAccessKey: sub(a.secretAccessKey), sessionToken: sub(a.sessionToken) || undefined, region: sub(a.region).trim(), service: sub(a.service).trim() }
+    : undefined;
+  const digest = a.type === 'digest' ? { username: sub(a.username), password: sub(a.password) } : undefined;
+  const cc = st.clientCert;
+  const ccPaths = cc ? { cert: sub(cc.cert).trim(), key: sub(cc.key).trim(), pfx: sub(cc.pfx).trim(), ca: sub(cc.ca).trim() } : undefined;
+  const passphrase = cc?.passphrase ? sub(cc.passphrase) : undefined;
+  // Register secrets before anything can echo them.
+  for (const v of [aws?.secretAccessKey, aws?.sessionToken, digest?.password, passphrase]) if (v) redactor.add(v);
   const finish = (raw: ResponseData, notSent: boolean): ExecuteResult => {
     // Evaluate on the raw response, then redact the outputs (contract section 2).
     const ar = { status: raw.status, headers: raw.headers, bodyText: raw.body, timeMs: raw.timeMs, error: raw.error };
@@ -129,6 +146,38 @@ export async function executeRequest(req: ApiRequest, maps: VarMap[], send: Send
 
   if (missing.length && !opts.allowUnresolved) return finish(errorResponse(unresolvedMessage(missing, ...maps)), true);
   if (built.fileError) return finish(errorResponse(`${built.fileError} Nothing was sent.`), true);
+  if (ccPaths && cc) {
+    const problem = clientCertProblem(cc);
+    if (problem) return finish(errorResponse(`Client certificate settings: ${problem}. Nothing was sent.`), true);
+    if (!opts.readFile) return finish(errorResponse('Client certificate files can only be read when sending from the editor, the runner or the CLI. Nothing was sent.'), true);
+    const tls: NonNullable<SendOptions['tls']> = {};
+    try {
+      for (const k of ['cert', 'key', 'pfx', 'ca'] as const) if (ccPaths[k]) tls[k] = opts.readFile(ccPaths[k]).data;
+    } catch (e) {
+      return finish(errorResponse(`Client certificate: ${(e as Error).message} Nothing was sent.`), true);
+    }
+    if (passphrase) tls.passphrase = passphrase;
+    sendOpts.tls = tls;
+  }
+  if (aws) {
+    if (!aws.accessKeyId || !aws.secretAccessKey || !aws.region || !aws.service) return finish(errorResponse('AWS Signature v4 needs an access key ID, secret access key, region and service. Nothing was sent.'), true);
+    try {
+      built = await signAwsV4(built, aws);
+    } catch (e) {
+      return finish(errorResponse(`AWS Signature v4 signing failed: ${(e as Error).message} Nothing was sent.`), true);
+    }
+    return finish(await send(built, sendOpts), false);
+  }
+  if (digest) {
+    const userAuth = built.headers.some(([k]) => k.toLowerCase() === 'authorization');
+    const first = await send(built, sendOpts);
+    if (userAuth || first.status !== 401 || first.error) return finish(first, false);
+    const ch = pickDigestChallenge(first.headers.filter(([k]) => k.toLowerCase() === 'www-authenticate').map(([, v]) => v));
+    if (!ch) return finish(first, false);
+    const value = digestAuthorization(ch, digest.username, digest.password, built.method, digestUri(built.url));
+    const second = await send({ ...built, headers: [...built.headers, ['Authorization', value]] }, sendOpts);
+    return finish({ ...second, timeMs: second.timeMs + first.timeMs }, false);
+  }
   if (req.auth.type !== 'oauth2') return finish(await send(built, sendOpts), false);
 
   const tok = buildTokenRequest(req.auth, maps);

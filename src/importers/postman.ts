@@ -58,6 +58,16 @@ function convertAuth(a: Any, warn: (m: string) => void, name: string): RequestAu
     const p = authParams(a, 'bearer');
     return { type: 'bearer', token: p.token ?? '' };
   }
+  if (type === 'digest') {
+    const p = authParams(a, 'digest');
+    return { type: 'digest', username: p.username ?? '', password: p.password ?? '' };
+  }
+  if (type === 'awsv4') {
+    const p = authParams(a, 'awsv4');
+    const out: RequestAuth = { type: 'awsv4', accessKeyId: p.accessKey ?? '', secretAccessKey: p.secretKey ?? '', region: p.region ?? '', service: p.service ?? '' };
+    if (p.sessionToken) out.sessionToken = p.sessionToken;
+    return out;
+  }
   if (type === 'apikey') {
     // Represented as a header/query param on the request (handled by caller via returned marker).
     return { type: 'none', ...{ __apikey: authParams(a, 'apikey') } } as Any;

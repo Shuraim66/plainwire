@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Post-launch 6: AWS SigV4, Digest auth, client certificates
+
+- New auth types `awsv4` (AWS Signature Version 4, optional session token) and `digest` (RFC 7616: SHA-256 and MD5, `qop=auth`, one retry after the 401 challenge).
+- New `settings.clientCert` for mutual TLS: PEM cert + key or PFX, optional passphrase and an extra CA added to the system roots (verification stays on).
+- Works in the editor, Run Collection and the CLI. Streaming requests refuse them clearly. Secrets and passphrases are masked everywhere; certificate files follow the upload rules (outside the workspace needs confirmation).
+- Postman `awsv4` / `digest` auth now import. cURL export emits `--aws-sigv4`, `--digest`, `--cert`/`--key`/`--cacert`.
+- Libraries: aws4 (MIT) in the extension; aws-sdk-go-v2 signer (Apache-2.0), icholy/digest (MIT), go-pkcs12 (BSD-3-Clause), youmark/pkcs8 (MIT) in the CLI.
+
 ### Post-launch 5: import preview
 
 - Every import (Thunder Client, Postman, OpenAPI, cURL) opens an Import preview before anything is written. It shows the exact files, conflicts with their new names, the .env files and secret variable names, fill-in variables, warnings and skipped items, with Import and Cancel buttons. It replaces the old count-only confirmation dialog.

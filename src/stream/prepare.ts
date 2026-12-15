@@ -67,6 +67,11 @@ export function registerStreamSecrets(req: ApiRequest, maps: VarMap[], headers: 
 export async function prepareStream(req: ApiRequest, maps: VarMap[], opts: PrepareOptions): Promise<PrepareResult> {
   const built = buildRequest({ ...req, method: 'GET', body: { type: 'none' } }, maps);
   const missing = [...built.missingVars];
+  const kindLabel = req.protocol === 'grpc' ? 'gRPC' : req.protocol === 'socketio' ? 'Socket.IO' : req.protocol === 'sse' ? 'SSE' : 'WebSocket';
+  if (req.auth.type === 'awsv4' || req.auth.type === 'digest') {
+    return { ok: false, error: `${req.auth.type === 'awsv4' ? 'AWS Signature v4' : 'Digest'} auth is not supported for ${kindLabel} requests yet; not connected.`, missingVars: missing };
+  }
+  if (req.settings?.clientCert) return { ok: false, error: `Client certificates (mTLS) are not supported for ${kindLabel} requests yet; not connected.`, missingVars: missing };
   let url = built.url;
   if (!url) return { ok: false, error: 'URL is empty.', missingVars: missing };
   const want = req.protocol === 'websocket' ? ['ws:', 'wss:'] : req.protocol === 'grpc' ? ['grpc:', 'grpcs:'] : req.protocol === 'socketio' ? ['http:', 'https:', 'ws:', 'wss:'] : ['http:', 'https:'];

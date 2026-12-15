@@ -170,7 +170,7 @@ describe('realistic Postman v2.1 collection + environment', () => {
     expect(countRequests(col)).toBe(9);
   });
 
-  it('auth inheritance: collection bearer, folder noauth, request basic, apikey as header, unsupported digest -> none', () => {
+  it('auth inheritance: collection bearer, folder noauth, request basic, apikey as header, digest folder auth inherited', () => {
     expect(find(col, 'List products').auth).toEqual({ type: 'bearer', token: '{{accessToken}}' });
     expect(find(col, 'GraphQL search').auth).toEqual({ type: 'bearer', token: '{{accessToken}}' });
     expect(find(col, 'Login').auth).toEqual({ type: 'none' });
@@ -178,7 +178,7 @@ describe('realistic Postman v2.1 collection + environment', () => {
     const k = find(col, 'API key whoami');
     expect(k.auth).toEqual({ type: 'none' });
     expect(k.headers).toEqual([{ name: 'X-Api-Key', value: 'pk_live_literal_77' }]);
-    expect(find(col, 'Create order').auth).toEqual({ type: 'none' });
+    expect(find(col, 'Create order').auth).toEqual({ type: 'digest', username: 'x', password: '' });
   });
 
   it('url objects, path variables, disabled query/header kept disabled', () => {
@@ -203,7 +203,7 @@ describe('realistic Postman v2.1 collection + environment', () => {
 
   it('warnings cover every lossy conversion; collection variables become an environment', () => {
     const w = res.warnings.join('\n');
-    for (const s of ['"Login": 1 script(s)', '"Upload image": 1 file upload(s) imported with the original path', '"Orders": auth type "digest"', '"Create order": 2 script(s)', '"Upload binary": 1 file upload(s) imported with the original path (/tmp/a.bin)', '"Purge (LINK)": method LINK', 'Collection variables were imported', 'Collection-level scripts']) {
+    for (const s of ['"Login": 1 script(s)', '"Upload image": 1 file upload(s) imported with the original path', '"Create order": 2 script(s)', '"Upload binary": 1 file upload(s) imported with the original path (/tmp/a.bin)', '"Purge (LINK)": method LINK', 'Collection variables were imported', 'Collection-level scripts']) {
       expect(w).toContain(s);
     }
     expect(res.environments).toEqual([{ name: 'Shop API (Postman)', vars: { baseUrl: 'https://api.shop.example.test', apiVersion: 'v2' }, unreadable: [] }]);

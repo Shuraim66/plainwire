@@ -44,6 +44,13 @@ export function uploadPaths(req: ApiRequest, maps: VarMap[]): string[] {
   return (req.body.form ?? []).filter((f) => f.type === 'file' && f.enabled !== false && f.name.trim() && f.value.trim()).map((f) => sub(f.value));
 }
 
+/** Client certificate / CA paths from settings.clientCert, {{vars}} substituted. Read, never uploaded. */
+export function clientCertPaths(req: ApiRequest, maps: VarMap[]): string[] {
+  const cc = req.settings?.clientCert;
+  if (!cc) return [];
+  return (['cert', 'key', 'pfx', 'ca'] as const).filter((k) => cc[k]?.trim()).map((k) => substitute(cc[k] as string, ...maps).text.trim());
+}
+
 function isInside(root: string, p: string): boolean {
   const rel = path.relative(root, p);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));

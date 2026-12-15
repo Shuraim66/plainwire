@@ -51,7 +51,42 @@ export type RequestAuth =
   | { type: 'none' }
   | { type: 'basic'; username: string; password: string }
   | { type: 'bearer'; token: string; prefix?: string }
+  | AwsV4Auth
+  | { type: 'digest'; username: string; password: string }
   | OAuth2Auth;
+
+/** AWS Signature Version 4 (docs/AUTH_SIGV4_DIGEST_MTLS.md). Keys belong in .env as {{vars}}. */
+export interface AwsV4Auth {
+  type: 'awsv4';
+  accessKeyId: string;
+  secretAccessKey: string;
+  /** Temporary credentials (STS). Sent as X-Amz-Security-Token. */
+  sessionToken?: string;
+  region: string;
+  service: string;
+}
+
+/**
+ * Client certificate for mutual TLS (settings.clientCert). Paths resolve like
+ * file uploads (relative to the workspace root; outside needs confirmation).
+ * Either cert + key (PEM) or pfx (PKCS#12). passphrase usually {{var}}.
+ */
+/** Why a clientCert cannot be used (checked on send, not on parse, so half-typed settings still load), or undefined. */
+export function clientCertProblem(c: ClientCert): string | undefined {
+  if (c.pfx && (c.cert || c.key)) return 'use either pfx or cert + key, not both';
+  if (!c.pfx && !!c.cert !== !!c.key) return 'cert and key must both be set';
+  if (!c.pfx && !c.cert && !c.ca) return 'no certificate file set';
+  return undefined;
+}
+
+export interface ClientCert {
+  cert?: string;
+  key?: string;
+  pfx?: string;
+  passphrase?: string;
+  /** Extra CA certificate (PEM) trusted for this request, added to the system roots. */
+  ca?: string;
+}
 
 /** OAuth2 client credentials (docs/SCHEMA_PRELAUNCH.md) or authorization code + PKCE (docs/OAUTH2_AUTHCODE.md). */
 export interface OAuth2Auth {
@@ -266,6 +301,7 @@ export interface RequestSettings {
   maxRedirects?: number;
   /** 1..3600000 ms. */
   timeoutMs?: number;
+  clientCert?: ClientCert;
 }
 
 export const MAX_REDIRECTS_LIMIT = 50;
@@ -292,6 +328,18 @@ export function parseSettings(v: unknown): RequestSettings | undefined {
     if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > MAX_TIMEOUT_MS) throw new FormatError(`"settings.timeoutMs" must be an integer from 1 to ${MAX_TIMEOUT_MS}`);
     s.timeoutMs = n;
   }
+  if (o.clientCert !== undefined && o.clientCert !== null) {
+    const c = o.clientCert;
+    if (typeof c !== 'object' || Array.isArray(c)) throw new FormatError('"settings.clientCert" must be an object');
+    const co = c as Record<string, unknown>;
+    const cc: ClientCert = {};
+    for (const k of ['cert', 'key', 'pfx', 'passphrase', 'ca'] as const) {
+      if (co[k] === undefined || co[k] === null || co[k] === '') continue;
+      if (typeof co[k] !== 'string') throw new FormatError(`"settings.clientCert.${k}" must be a string`);
+      cc[k] = co[k] as string;
+    }
+    if (Object.keys(cc).length) s.clientCert = cc;
+  }
   return Object.keys(s).length ? s : undefined;
 }
 
@@ -302,6 +350,11 @@ function serializeSettings(s: RequestSettings | undefined): Record<string, unkno
   if (s.followRedirects === false) out.followRedirects = false;
   if (s.maxRedirects !== undefined && s.maxRedirects !== 10) out.maxRedirects = s.maxRedirects;
   if (s.timeoutMs !== undefined) out.timeoutMs = s.timeoutMs;
+  if (s.clientCert) {
+    const c: Record<string, unknown> = {};
+    for (const k of ['cert', 'key', 'pfx', 'passphrase', 'ca'] as const) if (s.clientCert[k]) c[k] = s.clientCert[k];
+    if (Object.keys(c).length) out.clientCert = c;
+  }
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -457,6 +510,13 @@ function parseAuth(v: unknown): RequestAuth {
       if (o.prefix !== undefined) a.prefix = str(o.prefix);
       return a;
     }
+    case 'awsv4': {
+      const a: AwsV4Auth = { type: 'awsv4', accessKeyId: str(o.accessKeyId), secretAccessKey: str(o.secretAccessKey), region: str(o.region), service: str(o.service) };
+      if (o.sessionToken) a.sessionToken = str(o.sessionToken);
+      return a;
+    }
+    case 'digest':
+      return { type: 'digest', username: str(o.username), password: str(o.password) };
     case 'oauth2': {
       const grant = str(o.grant, 'client_credentials');
       if (grant !== 'client_credentials' && grant !== 'authorization_code') throw new FormatError(`unsupported oauth2 grant "${grant}"`);
@@ -663,6 +723,15 @@ export function serializeRequest(req: ApiRequest): string {
       auth = req.auth.prefix !== undefined
         ? { type: 'bearer', token: req.auth.token, prefix: req.auth.prefix }
         : { type: 'bearer', token: req.auth.token };
+      break;
+    case 'awsv4':
+      auth = { type: 'awsv4', accessKeyId: req.auth.accessKeyId, secretAccessKey: req.auth.secretAccessKey };
+      if (req.auth.sessionToken) auth.sessionToken = req.auth.sessionToken;
+      auth.region = req.auth.region;
+      auth.service = req.auth.service;
+      break;
+    case 'digest':
+      auth = { type: 'digest', username: req.auth.username, password: req.auth.password };
       break;
     case 'oauth2':
       auth = serializeOAuth2(req.auth);

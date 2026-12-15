@@ -59,6 +59,11 @@ type Options struct {
 	// InsecureSkipVerify turns TLS certificate verification off for this send
 	// only (per-request settings.verifySsl = false). Callers must warn.
 	InsecureSkipVerify bool
+	// ClientCerts are presented in the TLS handshake (settings.clientCert).
+	ClientCerts []tls.Certificate
+	// RootCAs replaces the trusted roots when non-nil (system roots plus
+	// settings.clientCert.ca, built by the caller).
+	RootCAs *x509.CertPool
 	// MaxRedirects overrides MaxRedirects when non-nil.
 	MaxRedirects *int
 	UserAgent    string
@@ -156,29 +161,32 @@ func Send(ctx context.Context, b *build.Built, opts Options) (*Response, error) 
 	started := time.Now()
 
 	rt := opts.Transport
+	custom := opts.InsecureSkipVerify || len(opts.ClientCerts) > 0 || opts.RootCAs != nil
+	var base *http.Transport
 	if rt == nil {
-		t := http.DefaultTransport.(*http.Transport).Clone()
-		t.Proxy = http.ProxyFromEnvironment
-		if opts.InsecureSkipVerify {
+		base = http.DefaultTransport.(*http.Transport).Clone()
+		base.Proxy = http.ProxyFromEnvironment
+	} else if t, ok := rt.(*http.Transport); ok && custom {
+		base = t.Clone()
+	}
+	if base != nil {
+		if custom {
 			cfg := &tls.Config{}
-			if t.TLSClientConfig != nil {
-				cfg = t.TLSClientConfig.Clone()
+			if base.TLSClientConfig != nil {
+				cfg = base.TLSClientConfig.Clone()
 			}
-			cfg.InsecureSkipVerify = true // #nosec G402 -- explicit per-request opt-in, warned loudly
-			t.TLSClientConfig = cfg
-		}
-		rt = t
-	} else if opts.InsecureSkipVerify {
-		if t, ok := rt.(*http.Transport); ok {
-			t = t.Clone()
-			cfg := &tls.Config{}
-			if t.TLSClientConfig != nil {
-				cfg = t.TLSClientConfig.Clone()
+			if opts.InsecureSkipVerify {
+				cfg.InsecureSkipVerify = true // #nosec G402 -- explicit per-request opt-in, warned loudly
 			}
-			cfg.InsecureSkipVerify = true // #nosec G402 -- explicit per-request opt-in, warned loudly
-			t.TLSClientConfig = cfg
-			rt = t
+			if len(opts.ClientCerts) > 0 {
+				cfg.Certificates = opts.ClientCerts
+			}
+			if opts.RootCAs != nil {
+				cfg.RootCAs = opts.RootCAs
+			}
+			base.TLSClientConfig = cfg
 		}
+		rt = base
 	}
 	maxRedirects := MaxRedirects
 	if opts.MaxRedirects != nil {

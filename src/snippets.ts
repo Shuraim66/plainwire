@@ -35,6 +35,8 @@ interface Ir {
   headers: [string, string][];
   basic?: { user: string; pass: string };
   oauth2TokenUrl?: string;
+  /** Auth / TLS the snippet does not implement (digest, SigV4, client certificate). */
+  unsupported?: string[];
   body: Body;
   insecure: boolean;
   noRedirects: boolean;
@@ -60,6 +62,11 @@ function toIr(req: ApiRequest): Ir {
     maxRedirects: req.settings?.maxRedirects,
     timeoutMs: req.settings?.timeoutMs,
   };
+  const un: string[] = [];
+  if (req.auth.type === 'digest') un.push('Digest auth');
+  if (req.auth.type === 'awsv4') un.push('AWS Signature v4');
+  if (req.settings?.clientCert) un.push('the client certificate (mTLS)');
+  if (un.length) ir.unsupported = un;
   if (!hasAuthHeader) {
     if (req.auth.type === 'basic') ir.basic = { user: req.auth.username, pass: req.auth.password };
     else if (req.auth.type === 'bearer') {
@@ -83,6 +90,7 @@ function toIr(req: ApiRequest): Ir {
 
 function notes(ir: Ir, c: string): string[] {
   const out: string[] = [];
+  if (ir.unsupported) out.push(`${c} Not included: ${ir.unsupported.join(', ')}. Add it with your HTTP library (cURL export supports all three).`);
   if (ir.oauth2TokenUrl !== undefined) out.push(`${c} ${OAUTH2_PLACEHOLDER}: get a client_credentials token from ${ir.oauth2TokenUrl || '(token URL)'} first.`);
   if (/\{\{[^}]+\}\}/.test(JSON.stringify(ir))) out.push(`${c} Replace {{variables}} with real values (Plainwire does not resolve them into snippets, so secrets stay out).`);
   if (ir.insecure) out.push(`${c} WARNING: TLS certificate verification is OFF for this request (settings.verifySsl = false).`);
