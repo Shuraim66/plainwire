@@ -8,6 +8,10 @@ import { buildRequest } from '../http/build';
 import { ResponseData, sendRequest } from '../http/send';
 import { storablePath } from '../http/files';
 import { uploadReader } from './uploads';
+import { introspectionRequest, parseIntrospectionResponse, SchemaCache } from '../graphql/introspect';
+
+/** Introspection results for this VS Code session (memory only). */
+export const graphqlSchemaCache = new SchemaCache();
 import { executeRequest } from '../auth/execute';
 import { authCodeOptions } from './authCodeHost';
 import { sessionTokenCache } from '../auth/oauth2';
@@ -198,6 +202,47 @@ export class RequestPanel {
       void this.panel.webview.postMessage({ type: 'error', message: (e as Error).message });
       return undefined;
     }
+  }
+
+  /** Resolved URL used as the schema cache key. */
+  private schemaKey(req: ApiRequest): string {
+    return buildRequest({ ...req, body: { type: 'none' } }, this.env.varMaps()).url;
+  }
+
+  private postCachedSchema(raw: unknown): void {
+    const req = this.save(raw);
+    if (!req || req.body.type !== 'graphql') return;
+    const hit = graphqlSchemaCache.get(this.schemaKey(req));
+    void this.panel.webview.postMessage(hit ? { type: 'graphqlSchema', ok: true, data: hit.data, fetchedAt: hit.fetchedAt } : { type: 'graphqlSchema', ok: false });
+  }
+
+  /** Introspection with the same confirmations as Send (unresolved vars, host, files). */
+  private async fetchSchema(raw: unknown): Promise<void> {
+    const fail = (error: string) => void this.panel.webview.postMessage({ type: 'graphqlSchema', ok: false, error });
+    const saved = this.save(raw);
+    if (!saved) return fail('Request could not be saved.');
+    const req = introspectionRequest(saved);
+    const maps = this.env.varMaps();
+    const built = buildRequest(req, maps);
+    if (!built.url) return fail('URL is empty.');
+    let allowUnresolved = false;
+    if (built.missingVars.length) {
+      const msg = unresolvedMessage(built.missingVars, ...maps);
+      const choice = await vscode.window.showWarningMessage(msg.replace(/; nothing was sent\.$/, '.'), { modal: true }, 'Send anyway');
+      if (choice !== 'Send anyway') return fail(msg);
+      allowUnresolved = true;
+    }
+    if (!(await confirmHosts(this.ctx, [{ name: req.name, request: req }], maps))) return fail('Schema fetch cancelled: host not confirmed.');
+    const readFile = await uploadReader(this.env.root, [{ name: req.name, request: req }], maps);
+    if (!readFile) return fail('Schema fetch cancelled: file outside the workspace not confirmed.');
+    const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
+    const cj = await jarFor(this.env.active);
+    const x = await executeRequest(req, maps, sendRequest, { timeoutMs, cache: sessionTokenCache, redactor: sessionRedactor, allowUnresolved, cookieJar: cj?.jar, onCookiesChanged: cj?.changed, readFile, authCode: authCodeOptions(this.ctx) });
+    const r = parseIntrospectionResponse(x.response);
+    if (!r.ok) return fail(r.error + (x.tlsWarning ? ` (${x.tlsWarning})` : ''));
+    const fetchedAt = new Date().toLocaleTimeString();
+    graphqlSchemaCache.set(built.url, r.data, fetchedAt);
+    void this.panel.webview.postMessage({ type: 'graphqlSchema', ok: true, data: r.data, fetchedAt });
   }
 
   /** Trigger a send from outside (command/keybinding). */
@@ -557,6 +602,12 @@ export class RequestPanel {
         if (h) void this.panel.webview.postMessage({ type: 'response', entry: h, history: this.historyItems(), selected: idx, missing: [] });
         break;
       }
+      case 'graphqlSchema':
+        await this.fetchSchema(m.request);
+        break;
+      case 'graphqlSchemaCached':
+        this.postCachedSchema(m.request);
+        break;
       case 'cookies':
         await vscode.commands.executeCommand('plainwire.manageCookies');
         break;

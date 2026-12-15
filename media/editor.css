@@ -118,3 +118,16 @@ select.method.WS { color: var(--patch); } select.method.SSE { color: var(--teal)
 .tl-row.k-close .tl-kind, .tl-row.k-open .tl-kind { color: var(--warn); }
 .tl-row.k-ping .tl-kind, .tl-row.k-pong .tl-kind, .tl-row.k-info .tl-kind { color: var(--muted); }
 .tl-sticky { position: sticky; top: 0; z-index: 2; background: var(--bg); }
+
+/* GraphQL schema toolbar and explorer (post-launch 7) */
+.gql-bar { gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.gql-status { flex: 1 1 240px; }
+.gql-explorer { border: 1px solid var(--vscode-panel-border, var(--vscode-input-border, transparent)); padding: 6px 8px; max-height: 360px; overflow: auto; }
+.gql-list { list-style: none; margin: 4px 0 8px; padding: 0; }
+.gql-list li { padding: 2px 0; }
+.gql-field.deprecated > .strong { text-decoration: line-through; }
+.gql-explorer .desc { margin: 0 0 2px 12px; white-space: pre-wrap; }
+.linkish { background: none; border: none; padding: 0; color: var(--vscode-textLink-foreground); cursor: pointer; font: inherit; }
+.linkish:hover, .linkish:focus-visible { text-decoration: underline; color: var(--vscode-textLink-activeForeground); }
+.strong { font-weight: 600; }
+.gql .gql-explorer { grid-column: 1 / -1; order: 2; }

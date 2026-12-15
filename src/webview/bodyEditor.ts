@@ -12,6 +12,10 @@ import { syntaxHighlighting, HighlightStyle, bracketMatching, indentOnInput } fr
 import { json } from '@codemirror/lang-json';
 import { xml } from '@codemirror/lang-xml';
 import { tags as t } from '@lezer/highlight';
+import { autocompletion, closeBrackets } from '@codemirror/autocomplete';
+import { linter, Diagnostic } from '@codemirror/lint';
+import { completion as gqlCompletion, graphqlLanguageSupport, stateExtensions as gqlState, updateSchema as gqlUpdateSchema, getSchema as gqlGetSchema } from 'cm6-graphql';
+import * as gqlSchema from './gqlSchema';
 import { contentTypeFor, formatJson, formatXml, languageFor, maskVars, validateJson, validateXml } from '../model/bodyFormat';
 
 const highlight = HighlightStyle.define([
@@ -34,6 +38,11 @@ const theme = EditorView.theme({
   '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': { backgroundColor: 'var(--vscode-editor-selectionBackground)' },
   '.cm-pw-var': { color: 'var(--vscode-textLink-foreground)', fontWeight: '600' },
   '.cm-pw-err': { textDecoration: 'underline wavy var(--vscode-editorError-foreground)' },
+  '.cm-tooltip': { backgroundColor: 'var(--vscode-editorSuggestWidget-background, var(--vscode-editorWidget-background))', color: 'var(--vscode-editorSuggestWidget-foreground, var(--vscode-editor-foreground))', border: '1px solid var(--vscode-editorSuggestWidget-border, var(--vscode-widget-border, transparent))' },
+  '.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: 'var(--vscode-editorSuggestWidget-selectedBackground, var(--vscode-list-activeSelectionBackground))', color: 'var(--vscode-editorSuggestWidget-selectedForeground, var(--vscode-list-activeSelectionForeground))' },
+  '.cm-completionDetail': { color: 'var(--vscode-descriptionForeground)', fontStyle: 'normal', marginLeft: '8px' },
+  '.cm-diagnostic-error': { borderLeft: '3px solid var(--vscode-editorError-foreground)' },
+  '.cm-lintRange-error': { backgroundImage: 'none', textDecoration: 'underline wavy var(--vscode-editorError-foreground)' },
 });
 
 const varMatcher = new MatchDecorator({ regexp: /\{\{\s*[A-Za-z0-9_.$-]+\s*\}\}/g, decoration: Decoration.mark({ class: 'cm-pw-var' }) });
@@ -43,9 +52,23 @@ const varPlugin = ViewPlugin.fromClass(class {
   update(u: ViewUpdate) { this.decorations = varMatcher.updateDeco(u, this.decorations); }
 }, { decorations: (v) => v.decorations });
 
-function langExt(lang: string): Extension {
+// Schema validation that tolerates {{vars}} (masked before parsing), instead of cm6-graphql's lint.
+const gqlLint = linter((view) => {
+  const schema = gqlGetSchema(view.state);
+  if (!schema) return [];
+  const doc = view.state.doc;
+  return gqlSchema.validateQuery(schema, doc.toString()).map((p): Diagnostic => {
+    let from = 0;
+    if (p.line && p.line <= doc.lines) from = Math.min(doc.line(p.line).from + Math.max(0, (p.column ?? 1) - 1), doc.length);
+    const to = Math.min(doc.length, from + Math.max(1, /^\w+/.exec(doc.sliceString(from, from + 64))?.[0].length ?? 1));
+    return { from, to, severity: 'error', message: p.message };
+  });
+}, { delay: 400 });
+
+function langExt(lang: string, schema?: gqlSchema.GraphQLSchema): Extension {
   if (lang === 'json') return json();
   if (lang === 'xml') return xml();
+  if (lang === 'graphql') return [graphqlLanguageSupport(), gqlState(schema), gqlCompletion, autocompletion({ activateOnTyping: true }), closeBrackets(), gqlLint];
   return [];
 }
 
@@ -54,6 +77,8 @@ export interface CreateOptions {
   mode: string; // body mode or 'json' for GraphQL variables
   label: string;
   onChange: (text: string) => void;
+  /** GraphQL query editor: schema for autocomplete and validation. */
+  schema?: gqlSchema.GraphQLSchema;
 }
 
 export function create(parent: HTMLElement, opts: CreateOptions): EditorView {
@@ -71,7 +96,7 @@ export function create(parent: HTMLElement, opts: CreateOptions): EditorView {
       { key: 'Mod-Enter', run: () => true },
       indentWithTab, ...defaultKeymap, ...historyKeymap,
     ]),
-    langExt(languageFor(opts.mode)),
+    langExt(opts.mode === 'graphql' ? 'graphql' : languageFor(opts.mode), opts.schema),
     EditorView.updateListener.of((u) => { if (u.docChanged) opts.onChange(u.state.doc.toString()); }),
   ];
   return new EditorView({ parent, state: EditorState.create({ doc: opts.doc, extensions }) });
@@ -81,4 +106,21 @@ export function setText(view: EditorView, text: string): void {
   view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
 }
 
+/** Set or clear the schema of a GraphQL query editor. */
+export function setSchema(view: EditorView, schema?: gqlSchema.GraphQLSchema): void {
+  gqlUpdateSchema(view, schema);
+}
+
+/** Insert text at the cursor (replacing the selection) and focus. */
+export function insertAtCursor(view: EditorView, text: string): void {
+  const r = view.state.selection.main;
+  view.dispatch({ changes: { from: r.from, to: r.to, insert: text }, selection: { anchor: r.from + text.length } });
+  view.focus();
+}
+
+export function getText(view: EditorView): string {
+  return view.state.doc.toString();
+}
+
+export { gqlSchema };
 export { contentTypeFor, formatJson, formatXml, languageFor, maskVars, validateJson, validateXml };

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Post-launch 7: GraphQL schema explorer and autocomplete
+
+- **Fetch schema** runs an introspection query with the request's own headers, auth, cookies and client certificate, after the usual host confirmation. The schema is cached in memory per URL for the session and never written to disk.
+- The GraphQL query editor gets syntax highlighting, schema autocomplete (fields, arguments, types, enum values) and inline validation that tolerates `{{variables}}`.
+- A schema Explorer: root fields with arguments and types, type browsing, deprecations, search, and click-to-insert (a whole operation with variables in an empty query).
+- Libraries: graphql 16 and cm6-graphql 1.0 (with graphql-language-service), @codemirror/autocomplete and @codemirror/lint, all MIT and bundled.
+
 ### Post-launch 6: AWS SigV4, Digest auth, client certificates
 
 - New auth types `awsv4` (AWS Signature Version 4, optional session token) and `digest` (RFC 7616: SHA-256 and MD5, `qop=auth`, one retry after the 401 challenge).

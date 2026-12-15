@@ -362,10 +362,12 @@
     "smoke": "node esbuild.mjs && node scripts/smoke-activate.cjs"
   },
   "devDependencies": {
+    "@codemirror/autocomplete": "6.20.4",
     "@codemirror/commands": "6.11.2",
     "@codemirror/lang-json": "6.0.2",
     "@codemirror/lang-xml": "6.1.0",
     "@codemirror/language": "6.13.1",
+    "@codemirror/lint": "6.9.8",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.3",
     "@eslint/js": "^10.0.1",
@@ -378,8 +380,10 @@
     "@types/vscode": "^1.85.0",
     "@types/ws": "^8.18.2",
     "@vscode/vsce": "^3.9.2",
+    "cm6-graphql": "1.0.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
+    "graphql": "16.15.0",
     "socket.io": "4.8.4",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.75.0",
@@ -389,7 +393,7 @@
   "dependencies": {
     "@apidevtools/json-schema-ref-parser": "16.1.1",
     "@grpc/grpc-js": "1.14.7",
-    "aws4": "^1.13.2",
+    "aws4": "1.13.2",
     "grpc-js-reflection-client": "1.4.3",
     "js-yaml": "5.6.0",
     "openapi-sampler": "1.7.12",
