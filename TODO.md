@@ -61,6 +61,9 @@
 - [ ] macOS / Windows binary smoke tests for the CLI.
 
 ## Release (Shuraim)
+- [ ] Capture the 5 README screenshots listed in the README comment; confirm galleryBanner colour.
+- [ ] Re-check docs/COMPARISON.md competitor cells on release day; set the CHANGELOG 0.1.0 date.
+- [ ] Dedupe protobufjs and consider dropping google-protobuf (~340 KB of bundle).
 - [ ] Publisher accounts (VS Code Marketplace, Open VSX).
 - [ ] GitHub repo + push.
 - [ ] Paddle setup.
