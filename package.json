@@ -1,14 +1,22 @@
 {
   "name": "plainwire",
-  "displayName": "Plainwire - Git-Native REST Client, No Login",
-  "description": "Git-native, offline REST/HTTP client with no login. Requests are plain JSON files in your workspace that diff cleanly in git. Imports Thunder Client and Postman collections.",
+  "displayName": "Plainwire - Git-Native API Client, No Login",
+  "description": "Git-native, offline API client with no login: REST, GraphQL, WebSocket, SSE, Socket.IO and gRPC. Requests are plain JSON files in your repo. Imports Thunder Client, Postman, OpenAPI and cURL. CLI for CI.",
   "version": "0.1.0",
   "publisher": "shuraim",
   "license": "MIT",
   "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1e1e1e",
+    "theme": "dark"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/Shuraim66/plainwire.git"
+  },
+  "homepage": "https://github.com/Shuraim66/plainwire#readme",
+  "bugs": {
+    "url": "https://github.com/Shuraim66/plainwire/issues"
   },
   "engines": {
     "vscode": "^1.85.0"
@@ -22,12 +30,22 @@
     "api",
     "http",
     "client",
+    "rest client",
+    "api client",
+    "graphql",
+    "websocket",
+    "grpc",
+    "sse",
+    "socket.io",
+    "openapi",
     "git",
     "collections",
     "postman import",
-    "thunder import",
+    "thunder client import",
     "no login",
-    "offline"
+    "offline",
+    "cli",
+    "mock server"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [

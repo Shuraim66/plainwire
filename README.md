@@ -1,19 +1,43 @@
-# Plainwire - Git-Native REST Client, No Login
+# Plainwire - Git-Native API Client, No Login
 
-**The git-native, no-login, offline REST client for VS Code.**
+**The git-native, no-login, offline API client for VS Code.** REST, GraphQL, WebSocket, SSE, Socket.IO and gRPC, with requests stored as plain JSON files in your repo.
 
-Plainwire keeps your requests as **plain JSON files in your repo**.
 No account. No sign-in. No telemetry. Works fully offline. Free core, forever - file storage will never be paywalled.
 
-- Requests live in `plainwire/` in your workspace (configurable): one readable JSON file per request, folders are collections.
-- Diff them, review them in pull requests, commit them next to the code they test.
-- A real GUI editor (method, URL, params, headers, body, auth) with a pretty-printed response view.
-- Environments with `{{variables}}`, with secrets kept in `.env` files that stay out of git.
-- Imports Thunder Client and Postman collections and environments in one step, moving any secrets it finds into `.env`.
-- Run a whole folder as a collection with pass/fail on status codes.
-- Paste a cURL command to create a request, or copy any request as cURL.
+<!-- SCREENSHOTS: placeholders, to be captured by Shuraim before publishing.
+     Marketplace images must be https URLs (or repo-relative paths that resolve on the published repo).
+     1. media/screenshots/editor.png   - request editor + JSON response (dark theme)
+     2. media/screenshots/tree.png     - Requests tree next to a git diff of a request file
+     3. media/screenshots/runner.png   - collection run with pass/fail and assertions
+     4. media/screenshots/import.png   - Thunder Client import preview
+     5. media/screenshots/graphql.png  - GraphQL schema explorer + autocomplete
+-->
 
-## Getting started
+## Features
+
+- **Files, not a database.** One readable JSON file per request under `plainwire/` (configurable); folders are collections. Diff them, review them in pull requests, commit them next to the code they test.
+- **Full request editor**: params, headers, body (JSON, text, XML, form, multipart with files, binary file, GraphQL), and a pretty-printed, highlighted response view.
+- **Auth**: basic, bearer (API keys go in a header), OAuth2 (client credentials, authorization code + PKCE with a loopback redirect), AWS SigV4, Digest, and client certificates (mTLS).
+- **Environments** with `{{variables}}`; secrets live in `.env` files that stay out of git.
+- **Protocols**: HTTP, GraphQL (schema explorer and autocomplete), WebSocket, Server-Sent Events, Socket.IO, gRPC (unary and server streaming, proto files or reflection).
+- **Tests and chaining**: status, header and JSONPath assertions; capture values from one response into the next request.
+- **Collection runner**: run a folder, with data files (CSV/JSON), iterations, parallel runs and a standalone HTML report.
+- **CLI for CI**: `plainwire run` (table, JSON, JUnit, HTML output) and `plainwire load` for small load tests, same files as the extension.
+- **Import** Thunder Client, Postman (collections and environments), OpenAPI 3 (with later re-sync), and cURL; secrets found are moved to `.env`. Copy any request as cURL, fetch, Python requests or Go.
+- **Mock server** on 127.0.0.1 from your request files or an OpenAPI file.
+- **Safety by default**: a hostile request file in a shared repo cannot quietly send your secrets to a new host - the first send to any new host asks first.
+
+## Install
+
+- VS Code: Extensions view, search for **Plainwire**, Install. (Marketplace and Open VSX listings: pending first publish.)
+- From a file: `code --install-extension plainwire-<version>.vsix`.
+- CLI: see [Command line runner (CLI)](#command-line-runner-cli).
+
+## Privacy
+
+No telemetry, no analytics, no account, no license server, no cloud sync. Plainwire makes no network calls except the requests you send. Your requests, environments and history stay in local files and VS Code storage on your machine (details under [Privacy](#privacy-details)).
+
+## Getting started (quickstart)
 
 1. Open a folder in VS Code.
 2. Click the **Plainwire** icon in the activity bar.
@@ -545,17 +569,17 @@ jobs:
 
 ## Security notes
 
-- Only `http` and `https` URLs are sent. Redirects are followed manually (max 10): a redirect to another origin drops all headers except `Accept`, `Accept-Language`, `User-Agent`, `Content-Type` and `Cache-Control`, and an `https` to `http` downgrade is refused.
+- Only `http`/`https` (plus `ws`/`wss` and `grpc`/`grpcs` for those request types) URLs are sent. Redirects are followed manually (max 10): a redirect to another origin drops all headers except `Accept`, `Accept-Language`, `User-Agent`, `Content-Type` and `Cache-Control`, and an `https` to `http` downgrade is refused.
 - Response bodies are capped at 50 MB after decompression.
-- TLS certificate checks are always on.
+- TLS certificate checks are on by default. A request can turn them off for itself only (`settings.verifySsl: false`); this is always loudly marked, and OAuth2 token requests always verify.
 - Opening a repository never sends a request.
-- **First send to a new host asks first.** A request file from someone else can reference any `{{variable}}` in your `.env` or environments. Before Send, Run Collection or running all requests, Plainwire resolves the final URL (after variable substitution) and checks its origin (scheme + host + port). If the origin is not trusted in this workspace, a modal dialog names the host, the request(s) and the environment variable *names* the request uses (never their values). Choose **Allow once**, **Always allow this host** or **Cancel** (nothing is sent). A run asks once for all new hosts before any request goes out.
+- **First send to a new host asks first** (HTTP, WebSocket, SSE, Socket.IO, gRPC, GraphQL schema fetch and OAuth2 token/sign-in endpoints). A request file from someone else can reference any `{{variable}}` in your `.env` or environments. Before Send, Run Collection or running all requests, Plainwire resolves the final URL (after variable substitution) and checks its origin (scheme + host + port). If the origin is not trusted in this workspace, a modal dialog names the host, the request(s) and the environment variable *names* the request uses (never their values). Choose **Allow once**, **Always allow this host** or **Cancel** (nothing is sent). A run asks once for all new hosts before any request goes out.
   - Trusted hosts are stored in VS Code's per-workspace storage, not in a file in the repo, so a shared repository cannot pre-trust a host. Review or remove them with **Plainwire: Manage Trusted Hosts**.
   - `localhost`, `127.0.0.1` and `[::1]` (any port) are trusted by default: they are your own machine, local dev servers are the most common target, and prompting for them would train people to click through the dialog. They are shown as built-in in Manage Trusted Hosts.
   - Redirects are not prompted mid-flight. A redirect to another origin already drops `Authorization`, cookies and custom headers (see above), so secrets in headers do not follow it. Values placed in the URL or body of the original request go only to the confirmed host.
   - `plainwire.confirmNewHosts` (default `true`) turns this off. Disabling it removes the protection. It is a user-level setting, so a repository's `.vscode/settings.json` cannot disable it.
 
-## Privacy
+## Privacy details
 
 - No account, no sign-in, no license server.
 - No telemetry or analytics of any kind.
@@ -579,7 +603,7 @@ jobs:
 | Secrets | `.env` files kept out of git | Vendor vault or app storage |
 | Price of file storage | Free, never paywalled | Sometimes a paid feature |
 
-Plainwire is deliberately small: no scripting, OAuth2 client credentials only (no browser flows) and no cloud sync in this release (see the importer notes for what is skipped).
+Plainwire is deliberately small: no scripting and no cloud sync (see the importer notes for what is skipped). A factual, dated comparison with Thunder Client, Bruno and Postman is in [docs/COMPARISON.md](docs/COMPARISON.md); migration guides: [from Thunder Client](docs/MIGRATING_FROM_THUNDER.md), [from Postman](docs/MIGRATING_FROM_POSTMAN.md).
 
 ## Settings
 

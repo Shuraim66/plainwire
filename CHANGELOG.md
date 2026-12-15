@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.0 - first public release (DRAFT, date set at publish)
+
+Release notes draft. Everything under "Unreleased" and "0.1.0 - unreleased" below ships in this release; this section is the short version for the Marketplace.
+
+- Requests as plain JSON files in your repo (one file per request, folders are collections). No account, no sign-in, no telemetry, works offline. The free core stays free.
+- Request editor with params, headers, bodies (JSON, text, XML, form, multipart with files, binary file, GraphQL), highlighted responses, in-memory history.
+- Auth: basic, bearer, OAuth2 (client credentials, authorization code + PKCE), AWS SigV4, Digest, client certificates (mTLS).
+- Protocols: HTTP, GraphQL with schema explorer and autocomplete, WebSocket, SSE, Socket.IO, gRPC (unary and server streaming).
+- Environments with `{{variables}}`, secrets in `.env` files; assertions and response captures for chaining.
+- Collection runner with data files, iterations, parallel runs and standalone HTML reports. Go CLI `plainwire run` / `plainwire load` for CI.
+- Importers: Thunder Client, Postman, OpenAPI 3 (with re-sync), cURL, all with a preview and secrets moved to `.env`. Code snippets: cURL, fetch, Python requests, Go.
+- Local mock server (127.0.0.1 only) from request files or OpenAPI.
+- Security: first send to a new host asks first, cross-origin redirects drop secret headers, writes confined to the requests folder, secrets masked in outputs and reports.
+- Final audit fixes: the mock server refuses non-loopback `Host` headers (DNS rebinding) and no longer throws on invalid configured headers; gRPC proto imports are only resolved inside the workspace; the CLI is built with Go 1.27.5 (stdlib security fixes).
+
 ## Unreleased
 
 ### Post-launch 12: licensing code (offline)
