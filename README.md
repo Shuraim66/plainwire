@@ -351,6 +351,15 @@ Plainwire imports Thunder Client and Postman collections and environments, and O
 
 The importer only **reads** the source. It never modifies or deletes Thunder Client or Postman data, and never overwrites existing files in your workspace (a second import of the same collection lands in `name-2/`). A summary with counts, plus everything that was skipped, is written to the **Plainwire** output channel.
 
+**Preview before writing.** Every import first opens an **Import preview** and writes nothing until you press **Import**. The preview lists:
+
+- every file that will be created, with its exact path;
+- name conflicts, with the new name each one will get (for example, a collection folder that will be written as `pets-api-2/`, or an environment added as `dev-2`);
+- the `.env` files and variable *names* that secrets will move to, including names that are already present and will be left unchanged;
+- variables you need to fill in, warnings and skipped items.
+
+**Cancel** (or closing the panel) writes nothing. The preview is a dry run of the same code that does the import, so the paths match. If the workspace changes in between, the final report says so and lists what was actually written.
+
 Postman and Thunder Client have no WebSocket request type in their exports. An item whose URL starts with `ws://` or `wss://` is imported as a WebSocket request (a `Sec-WebSocket-Protocol` header becomes the subprotocol list; methods other than GET, form bodies and test assertions are dropped and reported). A GET with `Accept: text/event-stream` and no body is imported as an SSE request. Each mapping is listed in the import output.
 
 Secret handling during import:

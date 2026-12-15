@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Post-launch 5: import preview
+
+- Every import (Thunder Client, Postman, OpenAPI, cURL) opens an Import preview before anything is written. It shows the exact files, conflicts with their new names, the .env files and secret variable names, fill-in variables, warnings and skipped items, with Import and Cancel buttons. It replaces the old count-only confirmation dialog.
+- The preview is a dry run of the real writer. Sources imported together share planned names, so the preview matches the sequential import. If the workspace changes between preview and import, the report says so.
+
 ### Post-launch 4: Socket.IO
 
 - Socket.IO requests (`"protocol": "socketio"`), built on socket.io-client 4.8 (MIT). They use the WebSocket transport only and never reconnect automatically. The namespace comes from the URL path, and the `socketio.path` setting is supported.

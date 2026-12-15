@@ -17,12 +17,18 @@ export interface ImportReportInput {
   entries: ImportReportEntry[];
   /** Skip reasons from sources that produced nothing importable. */
   skippedSources: string[];
+  /** Preview (dry run): nothing written yet; shows Import / Cancel buttons. */
+  preview?: boolean;
+  /** Shown above the report after a real import when it differs from the preview. */
+  notice?: string;
 }
 
 export interface ImportReportAssets {
   cspSource: string;
   baseCss: string;
   importCss: string;
+  /** Script nonce; required for the preview buttons. */
+  nonce?: string;
 }
 
 const e = escapeHtml;
@@ -60,16 +66,21 @@ export function importReportHtml(input: ImportReportInput, assets: ImportReportA
   const unreadable = entries.flatMap((x) => (x.report.unreadable ?? []).map((u) => ({ ...u, source: x.source })));
   const unreadableCount = unreadable.reduce((n, u) => n + u.keys.length, 0);
 
+  const pv = !!input.preview;
+  const w = (done: string, will: string) => (pv ? will : done);
+  const renamed = entries.flatMap((x) => (x.report.renamed ?? []).map((r) => ({ ...r, source: x.source })));
+  const bytes = sum((r) => r.bytes ?? 0);
   const stat = (cls: string, n: number, label: string) =>
     `<tr><td class="n ${n ? cls : 'muted'}">${n}</td><td>${e(label)}</td></tr>`;
 
   const summary = `<table class="rep">
-${stat('ok', requests, 'requests imported')}
-${stat('ok', collections, 'collections created')}
-${stat('ok', folders, 'sub-folders created')}
-${stat('ok', environments, 'environments added to environments.json')}
-${stat('ok', files.length, 'files written')}
-${stat('muted', secretsMoved, 'secret values moved to .env files (names listed below)')}
+${stat('ok', requests, w('requests imported', 'requests to import'))}
+${stat('ok', collections, w('collections created', 'collections to create'))}
+${stat('ok', folders, w('sub-folders created', 'sub-folders to create'))}
+${stat('ok', environments, w('environments added to environments.json', 'environments to add to environments.json'))}
+${stat('ok', files.length, w('files written', 'files to write'))}
+${stat('warn', renamed.length, w('names changed to avoid overwriting', 'names that will change to avoid overwriting'))}
+${stat('muted', secretsMoved, w('secret values moved to .env files (names listed below)', 'secret values to move to .env files (names listed below)'))}
 ${stat('warn', unreadableCount, 'encrypted environment variables not imported')}
 ${stat('warn', warnings.length, 'warnings')}
 ${stat('muted', skipped.length, 'items skipped')}
@@ -92,15 +103,14 @@ ${stat('muted', skipped.length, 'items skipped')}
   const secretRows = secrets
     .map((s) => {
       const kept = s.keys.filter((k) => !s.added.includes(k));
-      const note = kept.length ? `<div class="muted">Already present, left unchanged: ${names(kept)}</div>` : '';
+      const note = kept.length ? `<div class="muted">Already present, ${w('left', 'will be left')} unchanged: ${names(kept)}</div>` : '';
       return `<tr><td class="mono">${e(rel(root, s.file))}</td><td>${s.environment !== undefined ? `environment <span class="pill">${e(s.environment)}</span>` : 'request auth/headers'}</td><td>${names(s.keys)}${note}</td></tr>`;
     })
     .join('');
   const secretsHtml = secretRows
-    ? `<p class="muted">Secret values were replaced with <code>{{NAME}}</code> placeholders and written only to the .env files below. New names are appended; existing names are never overwritten. Keep these files out of git. Values are not shown here.</p>
+    ? `<p class="muted">${pv ? 'Secret values will be replaced with <code>{{NAME}}</code> placeholders and written only to the .env files below.' : 'Secret values were replaced with <code>{{NAME}}</code> placeholders and written only to the .env files below.'} New names are appended; existing names are never overwritten. Keep these files out of git. Values are not shown here.</p>
 <table class="grid"><thead><tr><th>File</th><th>For</th><th>Variable names</th></tr></thead><tbody>${secretRows}</tbody></table>`
-    : '<p class="muted none">No secrets were detected.</p>';
-
+    : `<p class="muted none">${w('No secrets were detected.', 'No secrets detected.')}</p>`;
   const unreadableHtml = unreadable.length
     ? `<table class="grid"><thead><tr><th>Environment</th><th>Variables (add values to)</th><th>Names</th></tr></thead><tbody>${unreadable
         .map((u) => `<tr><td><span class="pill">${e(u.environment)}</span></td><td class="mono">.env.${e(slugify(u.environment))}</td><td>${names(u.keys)}</td></tr>`)
@@ -117,20 +127,34 @@ ${stat('muted', skipped.length, 'items skipped')}
 
   const sources = entries.map((x) => x.source);
   const head = requests || environments ? '<span class="ok">&#10003;</span>' : '<span class="warn">&#9888;</span>';
+  const renamedHtml = renamed.length
+    ? `<ul class="items">${renamed.map((r) => `<li>${tag(r.source)}${r.kind} <code>${e(r.from)}</code> ${w('was', 'will be')} ${r.kind === 'collection' ? 'written as' : 'added as'} <code>${e(r.to)}</code> (the name is taken)</li>`).join('')}</ul>`
+    : `<p class="muted none">No conflicts: every name is free.</p>`;
+  const csp = pv && assets.nonce ? `default-src 'none'; style-src ${assets.cspSource}; script-src 'nonce-${e(assets.nonce)}';` : `default-src 'none'; style-src ${assets.cspSource};`;
+  const actions = pv
+    ? `<div class="actions"><button class="btn" type="button" data-act="import">Import</button> <button class="btn2" type="button" data-act="cancel">Cancel</button> <span class="muted">Nothing has been written yet. ${bytes ? `About ${Math.max(1, Math.round(bytes / 1024))} KB of request files.` : ''}</span></div>`
+    : '';
+  const script = pv && assets.nonce
+    ? `<script nonce="${e(assets.nonce)}">(function(){const v=acquireVsCodeApi();const d=(t)=>{for(const b of document.querySelectorAll('.actions button'))b.disabled=true;v.postMessage({type:t});};for(const b of document.querySelectorAll('.actions button'))b.addEventListener('click',()=>d(b.dataset.act==='import'?'import':'cancel'));})();</script>`
+    : '';
 
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${assets.cspSource};">
-<link rel="stylesheet" href="${e(assets.baseCss)}"><link rel="stylesheet" href="${e(assets.importCss)}"><title>Import report</title></head>
+<meta http-equiv="Content-Security-Policy" content="${csp}">
+<link rel="stylesheet" href="${e(assets.baseCss)}"><link rel="stylesheet" href="${e(assets.importCss)}"><title>${pv ? 'Import preview' : 'Import report'}</title></head>
 <body><div class="page">
-<h2>${head} Imported ${requests} request(s) and ${environments} environment(s)</h2>
-<p class="muted">From ${sources.map((s) => `<span class="pill">${e(s)}</span>`).join(' ') || 'nothing'}. Source data was only read, never changed. Existing files were never overwritten.</p>
+${input.notice ? `<p class="banner warn" role="alert">${e(input.notice)}</p>` : ''}
+<h2>${pv ? `Import preview: ${requests} request(s) and ${environments} environment(s)` : `${head} Imported ${requests} request(s) and ${environments} environment(s)`}</h2>
+<p class="muted">From ${sources.map((s) => `<span class="pill">${e(s)}</span>`).join(' ') || 'nothing'}. ${pv ? 'Source data is only read, never changed. Existing files are never overwritten. Review the plan, then Import or Cancel.' : 'Source data was only read, never changed. Existing files were never overwritten.'}</p>
+${actions}
 ${summary}
+<h3>Conflicts (${renamed.length})</h3>${renamedHtml}
 <h3>Collections</h3>${collectionsHtml}
 <h3>Environments</h3>${envHtml}
-<h3>Files written (${files.length})</h3>${list(files.map((f) => rel(root, f)), 'None.', 'mono')}
+<h3>${w('Files written', 'Files to write')} (${files.length})</h3>${list(files.map((f) => rel(root, f)), 'None.', 'mono')}
 <h3>Secrets</h3>${secretsHtml}
 <h3>Unreadable environment variables</h3>${unreadableHtml}
 <h3>Warnings (${warnings.length})</h3>${warnHtml}
 <h3>Skipped (${skipped.length})</h3>${skipHtml}
-</div></body></html>`;
+${actions}
+</div>${script}</body></html>`;
 }

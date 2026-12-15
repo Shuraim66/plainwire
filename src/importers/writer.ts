@@ -13,6 +13,7 @@ import { ApiRequest, slugify, uniqueName } from '../model/schema';
 import { emptyEnvironments, ENV_FILE, EnvironmentsFile, parseEnvironments, serializeEnvironments } from '../model/environments';
 import { looksSecret, parseDotenv, serializeDotenv, VarMap } from '../model/variables';
 import { createFolder, createRequestFile } from '../model/store';
+import { serializeRequest } from '../model/schema';
 import { assertSafeTarget, safeWriteFile } from '../model/safefs';
 import { countFolders, countRequests, ImportFolder, ImportResult } from './types';
 
@@ -32,6 +33,69 @@ export interface WriteReport {
   unreadable?: { environment: string; keys: string[] }[];
   /** Variables the user must fill in (commented `# KEY=` lines added to `.env`). */
   fillIn?: { file: string; keys: string[] };
+  /** True when nothing was written (preview). Paths and names are what a real import would use now. */
+  dryRun?: boolean;
+  /** Names changed to avoid clobbering existing folders or environments. */
+  renamed?: { kind: 'collection' | 'environment'; from: string; to: string }[];
+  /** Total bytes of request files that would be / were written. */
+  bytes?: number;
+}
+
+/**
+ * File operations used by writeImport. The dry-run variant writes nothing and
+ * tracks names it would have taken, so a preview lists the exact paths.
+ */
+export interface ImportOps {
+  dry: boolean;
+  folder(parent: string, name: string): string;
+  request(dir: string, req: ApiRequest): { file: string; bytes: number };
+  /** File text, or undefined when it does not exist. */
+  read(file: string): string | undefined;
+  write(root: string, file: string, data: string): void;
+}
+type Ops = ImportOps;
+
+const diskRead = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined);
+
+function realOps(): Ops {
+  return {
+    dry: false,
+    read: diskRead,
+    write: (root, file, data) => safeWriteFile(root, file, data),
+    folder: (parent, name) => createFolder(parent, name),
+    request: (dir, req) => {
+      const file = createRequestFile(dir, req.name, req);
+      return { file, bytes: Buffer.byteLength(serializeRequest(req), 'utf8') };
+    },
+  };
+}
+
+/** Writes nothing; remembers planned names and file contents so later steps (and later sources) see them. */
+export function dryImportOps(): ImportOps {
+  const overlay = new Map<string, string>();
+  const taken = new Map<string, Set<string>>();
+  const namesIn = (dir: string) => {
+    let t = taken.get(dir);
+    if (!t) {
+      try {
+        t = new Set(fs.readdirSync(dir).map((n) => n.toLowerCase()));
+      } catch {
+        t = new Set();
+      }
+      taken.set(dir, t);
+    }
+    return t;
+  };
+  return {
+    dry: true,
+    read: (file) => (overlay.has(file) ? overlay.get(file) : diskRead(file)),
+    write: (root, file, data) => {
+      assertSafeTarget(root, file);
+      overlay.set(file, data);
+    },
+    folder: (parent, name) => path.join(parent, uniqueName(slugify(name), namesIn(parent))),
+    request: (dir, req) => ({ file: path.join(dir, uniqueName(slugify(req.name), namesIn(dir), '.json')), bytes: Buffer.byteLength(serializeRequest(req), 'utf8') }),
+  };
 }
 
 const SECRET_HEADERS = /^(authorization|proxy-authorization|x-api-key|api-key|apikey|x-auth-token|cookie|x-access-token)$/i;
@@ -87,33 +151,40 @@ function scrubFolder(f: ImportFolder, sink: SecretSink): void {
   f.folders.forEach((c) => scrubFolder(c, sink));
 }
 
-function writeFolder(dir: string, f: ImportFolder, files: string[] = []): void {
+function writeFolder(ops: Ops, dir: string, f: ImportFolder, report: WriteReport): void {
   f.requests.forEach((r, i) => {
     if (r.seq === undefined) r.seq = (i + 1) * 10;
-    files.push(createRequestFile(dir, r.name, r));
+    const w = ops.request(dir, r);
+    report.files!.push(w.file);
+    report.bytes = (report.bytes ?? 0) + w.bytes;
   });
-  for (const child of f.folders) writeFolder(createFolder(dir, child.name), child, files);
+  for (const child of f.folders) writeFolder(ops, ops.folder(dir, child.name), child, report);
 }
 
+
+
 /** Append keys that don't already exist. Returns true if the file changed. */
-export function appendDotenv(file: string, vars: VarMap, header: string, root = path.dirname(file), added?: string[]): boolean {
+export function appendDotenv(file: string, vars: VarMap, header: string, root = path.dirname(file), added?: string[], ops: Ops = realOps()): boolean {
   assertSafeTarget(root, file);
-  let existing: VarMap = {};
-  let text = '';
-  if (fs.existsSync(file)) {
-    text = fs.readFileSync(file, 'utf8');
-    existing = parseDotenv(text);
-  }
+  const text = ops.read(file) ?? '';
+  const existing: VarMap = text ? parseDotenv(text) : {};
   const fresh: VarMap = {};
   for (const [k, v] of Object.entries(vars)) if (!Object.hasOwn(existing, k)) fresh[k] = v;
   if (added) added.push(...Object.keys(fresh));
   if (Object.keys(fresh).length === 0) return false;
   const sep = text && !text.endsWith('\n') ? '\n' : '';
-  safeWriteFile(root, file, text + sep + (text ? '\n' : '') + serializeDotenv(fresh, header));
+  ops.write(root, file, text + sep + (text ? '\n' : '') + serializeDotenv(fresh, header));
   return true;
 }
 
-export function writeImport(result: ImportResult, workspaceRoot: string, apiDir: string): WriteReport {
+/**
+ * Write an import into the workspace, or with `dryRun` compute exactly what would be
+ * written (paths, renames, .env keys) without touching the disk or the input.
+ */
+export function writeImport(result: ImportResult, workspaceRoot: string, apiDir: string, opts: { dryRun?: boolean; ops?: ImportOps } = {}): WriteReport {
+  const ops = opts.ops ?? (opts.dryRun ? dryImportOps() : realOps());
+  // Scrubbing and seq numbering mutate requests; a preview works on a copy.
+  if (ops.dry) result = structuredClone(result);
   const report: WriteReport = {
     collections: [],
     requests: 0,
@@ -125,16 +196,20 @@ export function writeImport(result: ImportResult, workspaceRoot: string, apiDir:
     files: [],
     secrets: [],
     unreadable: [],
+    renamed: [],
+    bytes: 0,
   };
+  if (ops.dry) report.dryRun = true;
   assertSafeTarget(workspaceRoot, path.join(apiDir, ENV_FILE));
-  fs.mkdirSync(apiDir, { recursive: true });
+  if (!ops.dry) fs.mkdirSync(apiDir, { recursive: true });
 
   const sharedSink = new SecretSink('');
   for (const col of result.collections) scrubFolder(col, sharedSink);
 
   for (const col of result.collections) {
-    const dir = createFolder(apiDir, col.name);
-    writeFolder(dir, col, report.files);
+    const dir = ops.folder(apiDir, col.name);
+    if (path.basename(dir) !== slugify(col.name)) report.renamed!.push({ kind: 'collection', from: slugify(col.name), to: path.basename(dir) });
+    writeFolder(ops, dir, col, report);
     const n = countRequests(col);
     report.collections.push({ name: col.name, dir, requests: n, folders: countFolders(col) });
     report.requests += n;
@@ -145,9 +220,10 @@ export function writeImport(result: ImportResult, workspaceRoot: string, apiDir:
     const envPath = path.join(apiDir, ENV_FILE);
     let envFile: EnvironmentsFile = emptyEnvironments();
     let envWritable = true;
-    if (fs.existsSync(envPath)) {
+    const envText = ops.read(envPath);
+    if (envText !== undefined) {
       try {
-        envFile = parseEnvironments(fs.readFileSync(envPath, 'utf8'));
+        envFile = parseEnvironments(envText);
       } catch (e) {
         report.warnings.push(`Existing ${ENV_FILE} could not be parsed (${(e as Error).message}); environments were not imported.`);
         result = { ...result, environments: [] };
@@ -156,7 +232,9 @@ export function writeImport(result: ImportResult, workspaceRoot: string, apiDir:
     }
     const taken = new Set(Object.keys(envFile.environments).map((k) => k.toLowerCase()));
     for (const env of result.environments) {
-      const name = uniqueName(env.name.trim() || 'imported', taken);
+      const wanted = env.name.trim() || 'imported';
+      const name = uniqueName(wanted, taken);
+      if (name !== wanted) report.renamed!.push({ kind: 'environment', from: wanted, to: name });
       const plain: VarMap = {};
       const secret: VarMap = {};
       for (const [k, v] of Object.entries(env.vars)) {
@@ -168,7 +246,7 @@ export function writeImport(result: ImportResult, workspaceRoot: string, apiDir:
       if (Object.keys(secret).length) {
         const dot = path.join(workspaceRoot, `.env.${slugify(name)}`);
         const added: string[] = [];
-        if (appendDotenv(dot, secret, `Secrets imported from ${result.source} for environment "${name}".\nKeep this file out of git.`, workspaceRoot, added)) {
+        if (appendDotenv(dot, secret, `Secrets imported from ${result.source} for environment "${name}".\nKeep this file out of git.`, workspaceRoot, added, ops)) {
           report.dotenvFiles.push(dot);
         }
         report.secrets!.push({ file: dot, environment: name, keys: Object.keys(secret), added });
@@ -181,7 +259,7 @@ export function writeImport(result: ImportResult, workspaceRoot: string, apiDir:
       }
     }
     if (envWritable) {
-      safeWriteFile(workspaceRoot, envPath, serializeEnvironments(envFile));
+      ops.write(workspaceRoot, envPath, serializeEnvironments(envFile));
       report.files!.push(envPath);
     }
   }
@@ -189,7 +267,7 @@ export function writeImport(result: ImportResult, workspaceRoot: string, apiDir:
   if (sharedSink.count) {
     const dot = path.join(workspaceRoot, '.env');
     const added: string[] = [];
-    if (appendDotenv(dot, sharedSink.vars, `Secrets extracted from requests imported from ${result.source}.\nKeep this file out of git.`, workspaceRoot, added)) {
+    if (appendDotenv(dot, sharedSink.vars, `Secrets extracted from requests imported from ${result.source}.\nKeep this file out of git.`, workspaceRoot, added, ops)) {
       report.dotenvFiles.push(dot);
     }
     report.secrets!.push({ file: dot, keys: Object.keys(sharedSink.vars), added });
@@ -198,7 +276,7 @@ export function writeImport(result: ImportResult, workspaceRoot: string, apiDir:
   if (result.dotenvHints?.length) {
     const dot = path.join(workspaceRoot, '.env');
     const keys = [...new Set(result.dotenvHints)].filter((k) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k));
-    if (appendDotenvHints(dot, keys, `Values needed by requests imported from ${result.source}.\nUncomment and fill in; requests using an empty variable are blocked until it has a value.\nKeep this file out of git.`, workspaceRoot)) {
+    if (appendDotenvHints(dot, keys, `Values needed by requests imported from ${result.source}.\nUncomment and fill in; requests using an empty variable are blocked until it has a value.\nKeep this file out of git.`, workspaceRoot, ops)) {
       if (!report.dotenvFiles.includes(dot)) report.dotenvFiles.push(dot);
     }
     report.fillIn = { file: dot, keys };
@@ -207,16 +285,22 @@ export function writeImport(result: ImportResult, workspaceRoot: string, apiDir:
 }
 
 /** Append commented `# KEY=` lines for keys not already set or hinted. Returns true if the file changed. */
-export function appendDotenvHints(file: string, keys: string[], header: string, root = path.dirname(file)): boolean {
+export function appendDotenvHints(file: string, keys: string[], header: string, root = path.dirname(file), ops: ImportOps = realOps()): boolean {
   assertSafeTarget(root, file);
-  const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const text = ops.read(file) ?? '';
   const existing = parseDotenv(text);
   const fresh = keys.filter((k) => !Object.hasOwn(existing, k) && !new RegExp(`^#\\s*${k}=`, 'm').test(text));
   if (!fresh.length) return false;
   const sep = text && !text.endsWith('\n') ? '\n' : '';
   const block = [...header.split(/\r\n?|\n/).map((h) => `# ${h}`), ...fresh.map((k) => `# ${k}=`)].join('\n') + '\n';
-  safeWriteFile(root, file, text + sep + (text ? '\n' : '') + block);
+  ops.write(root, file, text + sep + (text ? '\n' : '') + block);
   return true;
+}
+
+/** Dry-run several sources in order, sharing planned names, exactly as a sequential import would. */
+export function planImports(results: ImportResult[], workspaceRoot: string, apiDir: string): WriteReport[] {
+  const ops = dryImportOps();
+  return results.map((r) => writeImport(r, workspaceRoot, apiDir, { ops }));
 }
 
 export function formatReport(r: WriteReport): string {

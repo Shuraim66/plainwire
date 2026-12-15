@@ -12,3 +12,5 @@ ul.items.mono li { font-family: var(--mono); font-size: var(--mfs); }
 ul.warn-list li::before { content: "\26A0  "; color: var(--warn); }
 .none { margin: 2px 0; }
 code { font-family: var(--mono); font-size: var(--mfs); }
+.actions { display: flex; gap: 8px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
+.banner.warn { border: 1px solid var(--warn); border-left-width: 4px; padding: 6px 10px; margin: 8px 0; }

@@ -7,7 +7,7 @@ import { createFolder, createRequestFile, flattenRequests, FolderNode, readReque
 import { importPath, importPathAsync } from './importers';
 import { thunderCandidateDirs } from './importers/thunder';
 import { countRequests, ImportResult } from './importers/types';
-import { appendDotenv, formatReport, writeImport } from './importers/writer';
+import { appendDotenv, formatReport, planImports, writeImport } from './importers/writer';
 import { RunItem, runCollection } from './runner/runner';
 import { sendRequest } from './http/send';
 import { uploadReader } from './ui/uploads';
@@ -259,31 +259,43 @@ export function activate(ctx: vscode.ExtensionContext): void {
       return;
     }
     const reqs = nonEmpty.reduce((n, r) => n + r.collections.reduce((m, c) => m + countRequests(c), 0), 0);
-    const cols = nonEmpty.reduce((n, r) => n + r.collections.length, 0);
-    const envs = nonEmpty.reduce((n, r) => n + r.environments.length, 0);
-    const rel = path.relative(p.root, p.apiDir) || '.';
-    const ok = await vscode.window.showInformationMessage(
-      `Import ${reqs} request(s) in ${cols} collection(s) and ${envs} environment(s) into ${rel}/? Source data is only read, never changed. Existing files are never overwritten.`,
-      { modal: true },
-      'Import',
-    );
-    if (ok !== 'Import') return;
-    const entries: { source: string; report: ReturnType<typeof writeImport> }[] = [];
-    for (const r of nonEmpty) {
-      const report = writeImport(r, p.root, p.apiDir);
-      entries.push({ source: r.source, report });
-      out.appendLine(`[import] ${new Date().toISOString()} from ${r.source}`);
-      out.appendLine(formatReport(report));
-      out.appendLine('');
-    }
     // Skip reasons of sources that produced nothing (non-empty sources carry theirs in their report).
     const skippedSources = results.filter((r) => !nonEmpty.includes(r)).flatMap((r) => r.skipped);
+    const { ImportReportPanel } = await import('./ui/importReport');
+    // Preview first: a dry run computes every path, rename and .env key without writing.
+    let plan: { source: string; report: ReturnType<typeof writeImport> }[];
+    try {
+      const reports = planImports(nonEmpty, p.root, p.apiDir);
+      plan = nonEmpty.map((r, i) => ({ source: r.source, report: reports[i] }));
+    } catch (e) {
+      void vscode.window.showErrorMessage(`Import not possible: ${(e as Error).message}`);
+      return;
+    }
+    if (!(await ImportReportPanel.preview(ctx, { root: p.root, entries: plan, skippedSources }))) {
+      void vscode.window.setStatusBarMessage('Plainwire: import cancelled, nothing was written.', 4000);
+      return;
+    }
+    const entries: { source: string; report: ReturnType<typeof writeImport> }[] = [];
+    try {
+      for (const r of nonEmpty) {
+        const report = writeImport(r, p.root, p.apiDir);
+        entries.push({ source: r.source, report });
+        out.appendLine(`[import] ${new Date().toISOString()} from ${r.source}`);
+        out.appendLine(formatReport(report));
+        out.appendLine('');
+      }
+    } catch (e) {
+      void vscode.window.showErrorMessage(`Import stopped: ${(e as Error).message}`);
+      if (!entries.length) return;
+    }
+    const planned = plan.flatMap((x) => x.report.files ?? []).join('\n');
+    const actual = entries.flatMap((x) => x.report.files ?? []).join('\n');
+    const notice = planned !== actual ? 'The workspace changed between the preview and the import, so some paths differ from the preview. The list below is what was actually written; nothing was overwritten.' : undefined;
     if (skipped.length) out.appendLine(`[import] skipped sources:\n  ${skipped.join('\n  ')}`);
     out.show(true);
     tree.refresh();
     env.notifyChanged();
-    const { ImportReportPanel } = await import('./ui/importReport');
-    ImportReportPanel.show(ctx, { root: p.root, entries, skippedSources });
+    ImportReportPanel.show(ctx, { root: p.root, entries, skippedSources, notice });
     void vscode.window.showInformationMessage(`Imported ${reqs} request(s). See the "Plainwire" output for details and anything skipped.`);
   };
 

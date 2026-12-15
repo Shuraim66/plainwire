@@ -15,7 +15,8 @@
 - [ ] gRPC phase 2: client and bidirectional streaming, CLI runner support (google.golang.org/grpc), assertions on responses, mTLS client certs, `grpc-web`, dedupe the protobufjs v7 copy pulled in by @grpc/proto-loader (~108 KB).
 - [x] Socket.IO on WebSocket (post-launch 4).
 - [ ] Socket.IO: emit with acknowledgement, `auth` handshake payload, multiple/binary arguments, CLI execution.
-- [ ] Import preview step (dry-run plan: files, conflicts, warnings before writing).
+- [x] Import preview step (post-launch 5).
+- [ ] Import preview: per-item include/exclude checkboxes, choose a target folder from the preview.
 - [x] OAuth2 authorization code + PKCE (post-launch 2, loopback redirect).
 - [ ] OAuth2: device code grant (would let the CLI sign in), token revocation on clear, OpenID Connect discovery (`.well-known`) to fill URLs.
 - [ ] Assertions: JSONPath wildcards/filters, numeric comparisons (greater/less than), regex match - only if asked for.
@@ -37,6 +38,7 @@
 - [ ] Manual GUI check of post-launch 2: grant selector, Authorization URL / Redirect URI / PKCE fields, browser opens via openExternal (URL not double-encoded), real provider sign-in (e.g. a local Keycloak or a test GitHub OAuth app), refresh after VS Code restart, Clear OAuth2 Tokens.
 - [ ] Manual GUI check of post-launch 3: gRPC method picker (URL scheme flip), gRPC tab fields + Load methods table + datalists, Message tab JSON, Invoke/Cancel, timeline for unary/streaming/error, TLS OFF marker, tree RPC badge; against a real server (e.g. grpcb.in over TLS).
 - [ ] Manual GUI check of post-launch 4: Socket.IO method picker (scheme kept), Emit tab event field validation, Emit with Text/JSON/empty, Settings path field, timeline event names, tree SIO badge; against a real server over TLS.
+- [ ] Manual GUI check of post-launch 5: Import preview panel layout light/dark, Import/Cancel buttons (disable after click), closing the panel cancels, report replaces the preview in the same panel.
 - [ ] Manual GUI check of launch polish 1: Send-anyway modal, Copy as cURL button, guided environment creation.
 - [x] CLI: plain-language network error headlines (launch polish 3).
 - [ ] macOS / Windows binary smoke tests for the CLI.
