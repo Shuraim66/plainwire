@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
+import * as http from 'node:http';
 import { pathPattern, routesFromRequests, routesFromOpenApi, matchRoute, pickResponse } from '../src/mock/routes';
 import { startMockServer, MockServer } from '../src/mock/server';
 import { loadOpenApiSpec } from '../src/importers/openapi';
@@ -107,6 +108,32 @@ describe('mock routes', () => {
 describe('mock server', () => {
   let srv: MockServer | undefined;
   afterEach(async () => { await srv?.close(); srv = undefined; });
+
+  const rawGet = (port: number, path: string, host: string) =>
+    new Promise<{ status: number; body: string }>((ok, ko) => {
+      const rq = http.request({ host: '127.0.0.1', port, path, headers: { Host: host } }, (res) => {
+        let b = '';
+        res.on('data', (c) => (b += c));
+        res.on('end', () => ok({ status: res.statusCode ?? 0, body: b }));
+      });
+      rq.on('error', ko);
+      rq.end();
+    });
+
+  it('final audit: refuses non-loopback Host headers (DNS rebinding) and survives invalid configured headers', async () => {
+    const a = newRequest('a', 'GET', '/a');
+    a.mock = { status: 200, headers: [{ name: 'X-Bad', value: 'x\r\nSet-Cookie: pwn=1' }], body: 'ok' };
+    const b = newRequest('b', 'GET', '/b');
+    b.mock = { status: 200, headers: [], body: 'fine' };
+    srv = await startMockServer(routesFromRequests([{ label: 'a', request: a }, { label: 'b', request: b }]).routes, { port: 0 });
+    const rebind = await rawGet(srv.port, '/b', 'attacker.example:' + srv.port);
+    expect(rebind.status).toBe(421);
+    expect(rebind.body).not.toContain('fine');
+    for (const h of ['localhost:' + srv.port, '127.0.0.1:' + srv.port, '[::1]:' + srv.port, '127.0.0.1']) expect((await rawGet(srv.port, '/b', h)).status).toBe(200);
+    const bad = await rawGet(srv.port, '/a', '127.0.0.1');
+    expect(bad.status).toBe(500);
+    expect((await rawGet(srv.port, '/b', '127.0.0.1')).body).toBe('fine');
+  });
 
   it('serves routes on 127.0.0.1 with delay, HEAD, 404/405 JSON, CORS for loopback origins only, 413 on huge bodies', async () => {
     const a = newRequest('get user', 'GET', '{{baseUrl}}/users/{{id}}');
