@@ -53,9 +53,13 @@ type Auth struct {
 	OAuth2    *OAuth2
 }
 
-// OAuth2 client credentials settings (docs/SCHEMA_PRELAUNCH.md section 1).
+// OAuth2 settings: client credentials (docs/SCHEMA_PRELAUNCH.md section 1) or
+// authorization code (docs/OAUTH2_AUTHCODE.md; parsed, never run by the CLI).
 type OAuth2 struct {
-	Grant        string // always client_credentials
+	Grant        string // client_credentials or authorization_code
+	AuthURL      string // authorization_code
+	RedirectURI  string // authorization_code, optional loopback URL
+	NoPKCE       bool   // authorization_code: "pkce": false
 	TokenURL     string
 	ClientID     string
 	ClientSecret string
@@ -350,7 +354,7 @@ func parseAuth(v any) (Auth, error) {
 		return a, nil
 	case "oauth2":
 		grant := jsString(o["grant"], "client_credentials")
-		if grant != "client_credentials" {
+		if grant != "client_credentials" && grant != "authorization_code" {
 			return Auth{}, ferr("unsupported oauth2 grant \"%s\"", grant)
 		}
 		clientAuth := jsString(o["clientAuth"], "basic")
@@ -371,6 +375,23 @@ func parseAuth(v any) (Auth, error) {
 				return Auth{}, err
 			}
 			a.ExtraParams = list
+		}
+		if grant == "authorization_code" {
+			a.AuthURL = jsString(o["authUrl"], "")
+			if ru, present := o["redirectUri"]; present && ru != nil && ru != "" {
+				s, ok := ru.(string)
+				if !ok || !LoopbackRedirectRE.MatchString(s) {
+					return Auth{}, ferr("\"auth.redirectUri\" must be a loopback URL like http://127.0.0.1:8765/callback")
+				}
+				a.RedirectURI = s
+			}
+			if pk, present := o["pkce"]; present && pk != nil {
+				b, ok := pk.(bool)
+				if !ok {
+					return Auth{}, ferr("\"auth.pkce\" must be true or false")
+				}
+				a.NoPKCE = !b
+			}
 		}
 		return Auth{Type: "oauth2", OAuth2: a}, nil
 	default:
@@ -428,6 +449,9 @@ func NormalizeRequest(raw any) (*Request, error) {
 	}
 	return r, nil
 }
+
+// LoopbackRedirectRE mirrors LOOPBACK_REDIRECT_RE in src/model/schema.ts.
+var LoopbackRedirectRE = regexp.MustCompile(`^http://(127\.0\.0\.1|localhost|\[::1\]):([1-9][0-9]{0,4})(/[A-Za-z0-9._~/-]*)?$`)
 
 var subprotocolRe = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 

@@ -12,7 +12,8 @@ import { buildRequest, BuiltRequest } from '../http/build';
 import type { FileReader } from '../http/files';
 import { ResponseData, Sender, SendOptions } from '../http/send';
 import { CookieJar, maskSetCookie } from '../http/cookies';
-import { buildTokenRequest, fetchToken, TokenCache, tokenCacheKey } from './oauth2';
+import { buildRefresh, buildTokenRequest, fetchToken, TokenCache, tokenCacheKey, TokenResult } from './oauth2';
+import { authorizeWithBrowser } from './authcode';
 import { Redactor } from '../security/redact';
 import { evaluateExpect, ExpectResult } from '../assert/evaluate';
 import { evaluateCaptures } from '../assert/capture';
@@ -35,6 +36,22 @@ export interface ExecuteOptions {
    * `maps` so later requests resolve {{var}} from it.
    */
   captured?: VarMap;
+  /**
+   * OAuth2 authorization code support. Without it such requests are not sent
+   * (CLI, tests). `refreshTokens` is SecretStorage in the extension.
+   */
+  authCode?: {
+    openBrowser: (url: string) => Promise<boolean>;
+    refreshTokens?: RefreshTokenStore;
+    waitMs?: number;
+  };
+}
+
+/** Refresh tokens by token-cache key. Values are secrets: SecretStorage only. */
+export interface RefreshTokenStore {
+  get(key: string): Promise<string | undefined>;
+  set(key: string, token: string): Promise<void>;
+  delete(key: string): Promise<void>;
 }
 
 export interface ExecuteResult {
@@ -125,13 +142,31 @@ export async function executeRequest(req: ApiRequest, maps: VarMap[], send: Send
   if (!tok.url) return finish(errorResponse('oauth2 token URL is empty; nothing was sent'), true);
   const key = tokenCacheKey(tok);
 
+  const isCode = req.auth.grant === 'authorization_code';
+  const fetchOpts = { timeoutMs: opts.timeoutMs, signal: opts.signal, redactor };
   const obtain = async (): Promise<{ token: string } | { error: string }> => {
     const cached = cache.get(key);
     if (cached) {
       redactor.add(cached);
       return { token: cached };
     }
-    const r = await fetchToken(tok, send, { timeoutMs: opts.timeoutMs, signal: opts.signal, redactor });
+    let r: TokenResult;
+    if (!isCode) r = await fetchToken(tok, send, fetchOpts);
+    else {
+      const store = opts.authCode?.refreshTokens;
+      const rt = store ? await store.get(key) : undefined;
+      r = { ok: false, error: '' };
+      if (rt) {
+        redactor.add(rt);
+        r = await fetchToken(buildRefresh(tok, rt), send, fetchOpts);
+        if (!r.ok) await store?.delete(key);
+      }
+      if (!r.ok) {
+        if (!opts.authCode) return { error: 'oauth2 authorization code needs a browser sign-in; send this request from the VS Code editor or Run Collection (the CLI cannot sign in); nothing was sent' };
+        r = await authorizeWithBrowser(tok, { openBrowser: opts.authCode.openBrowser, send, redactor, timeoutMs: opts.timeoutMs, signal: opts.signal, waitMs: opts.authCode.waitMs });
+      }
+      if (r.ok && r.refreshToken) await store?.set(key, r.refreshToken);
+    }
     if (!r.ok) return { error: r.error };
     cache.set(key, r.token, r.expiresIn);
     return { token: r.token };

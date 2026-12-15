@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Post-launch 2: OAuth2 authorization code + PKCE
+
+- New OAuth2 grant `authorization_code`. It uses browser sign-in with a loopback redirect (random port, or a fixed `redirectUri`), PKCE S256 on by default, 256-bit `state` checked in constant time, and public clients (no secret) supported.
+- The access token stays in memory. A refresh token is kept in VS Code SecretStorage and used before asking you to sign in again. **Plainwire: Clear OAuth2 Tokens** clears both.
+- The sign-in and token hosts go through host confirmation. The callback page is static, with a strict CSP. Code, verifier, tokens and secret are masked everywhere.
+- The CLI parses these requests but fails them with a clear reason and never sends them.
+
 ### Post-launch 1: variable chaining
 
 - Capture response values into variables (`capture` in the request file: `json` path, `header` or `status`, optional `secret`). Editable in the Tests tab, used by later requests as `{{var}}`, in the extension (Send and Run Collection) and the CLI. Golden parity fixture shared by both.

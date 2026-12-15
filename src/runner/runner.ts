@@ -8,7 +8,7 @@
 import { ApiRequest, isStreaming } from '../model/schema';
 import { VarMap } from '../model/variables';
 import { ResponseData, Sender } from '../http/send';
-import { executeRequest } from '../auth/execute';
+import { executeRequest, ExecuteOptions } from '../auth/execute';
 import type { CookieJar } from '../http/cookies';
 import type { FileReader } from '../http/files';
 import { TokenCache } from '../auth/oauth2';
@@ -85,6 +85,8 @@ export async function runCollection(
      * re-check host trust when a captured value changes a request's host.
      */
     beforeSend?: (req: ApiRequest, maps: VarMap[]) => Promise<string | undefined>;
+    /** OAuth2 authorization code support (browser sign-in, refresh tokens). */
+    authCode?: ExecuteOptions['authCode'];
   } = {},
 ): Promise<RunSummary> {
   const captured = opts.captured ?? {};
@@ -110,7 +112,7 @@ export async function runCollection(
     } else if ((blocked = opts.beforeSend ? await opts.beforeSend(it.request, maps) : undefined) !== undefined) {
       r = { label: it.label, file: it.file, method: it.request.method, url: redactor.redact(it.request.url), status: 0, expected: '-', passed: false, timeMs: 0, message: redactor.redact(blocked) };
     } else {
-      const x = await executeRequest(it.request, maps, send, { timeoutMs: opts.timeoutMs, cache: tokenCache, redactor, cookieJar: opts.cookieJar, onCookiesChanged: opts.onCookiesChanged, readFile: opts.readFile, captured });
+      const x = await executeRequest(it.request, maps, send, { timeoutMs: opts.timeoutMs, cache: tokenCache, redactor, cookieJar: opts.cookieJar, onCookiesChanged: opts.onCookiesChanged, readFile: opts.readFile, captured, authCode: opts.authCode });
       const res = x.response;
       const check = checkStatus(it.request, res);
       const msgs: string[] = [];

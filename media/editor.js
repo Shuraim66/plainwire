@@ -15,6 +15,7 @@
     body: ['contains', 'notContains'],
   };
   const JSON_TYPES = ['string', 'number', 'boolean', 'null', 'object', 'array'];
+  const LOOPBACK_RE = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):([1-9][0-9]{0,4})(\/[A-Za-z0-9._~/-]*)?$/;
   const PATH_RE = /^\$(?:\.[A-Za-z_$][A-Za-z0-9_$-]*|\[\d+\]|\["(?:[^"\\]|\\.)*"\])*$/;
   const WIDE_PX = 1100;
   // Mirror of src/model/varTokens.ts tokenize(); keep the regex in sync.
@@ -131,7 +132,7 @@
     if (a.type === 'basic') t.push(a.username, a.password);
     if (a.type === 'bearer') t.push(a.token, a.prefix || '');
     if (a.type === 'oauth2') {
-      t.push(a.tokenUrl, a.clientId, a.clientSecret, a.scope || '', a.audience || '');
+      t.push(a.tokenUrl, a.clientId, a.clientSecret, a.scope || '', a.audience || '', a.authUrl || '');
       for (const kv of enabled(a.extraParams)) t.push(kv.name, kv.value);
     }
     for (const as of (req.expect && req.expect.assertions) || []) if (typeof as.value === 'string') t.push(as.value);
@@ -402,7 +403,7 @@
     const field = (label, key, type) => h('label', { class: 'row' }, h('span', { class: 'w' }, label),
       h('input', { type: type || 'text', class: 't grow mono', spellcheck: 'false', 'aria-label': label, value: a[key] || '', placeholder: key === 'token' || key === 'password' || key === 'clientSecret' ? 'use {{VAR}} from .env for secrets' : '', oninput: (e) => {
         const v = e.target.value;
-        if (!v && (key === 'scope' || key === 'audience')) delete a[key]; else a[key] = v;
+        if (!v && (key === 'scope' || key === 'audience' || key === 'redirectUri')) delete a[key]; else a[key] = v;
         scheduleSave();
       } }));
     if (a.type === 'basic') out.append(field('Username', 'username'), field('Password', 'password', 'password'));
@@ -412,15 +413,40 @@
         h('input', { class: 't grow mono', value: a.prefix === undefined ? 'Bearer' : a.prefix, oninput: (e) => { if (e.target.value === 'Bearer') delete a.prefix; else a.prefix = e.target.value; scheduleSave(); } })));
     }
     if (a.type === 'oauth2') {
-      out.append(h('div', { class: 'label' }, 'Client credentials grant'),
-        field('Token URL', 'tokenUrl'), field('Client ID', 'clientId'), field('Client secret', 'clientSecret', 'password'),
-        field('Scope', 'scope'), field('Audience', 'audience'),
-        h('div', { class: 'row' }, h('span', { class: 'w' }, 'Send credentials'),
+      const code = a.grant === 'authorization_code';
+      out.append(h('div', { class: 'row' }, h('span', { class: 'w' }, 'Grant'),
+        seg([['client_credentials', 'Client credentials'], ['authorization_code', 'Authorization code (browser)']], a.grant || 'client_credentials', (v) => {
+          a.grant = v;
+          if (v === 'authorization_code') { a.authUrl = a.authUrl || ''; } else { delete a.authUrl; delete a.redirectUri; delete a.pkce; }
+          scheduleSave(); renderRequest();
+        }, 'OAuth2 grant')));
+      if (code) out.append(field('Authorization URL', 'authUrl'));
+      out.append(field('Token URL', 'tokenUrl'), field('Client ID', 'clientId'), field(code ? 'Client secret (optional)' : 'Client secret', 'clientSecret', 'password'),
+        field('Scope', 'scope'), field('Audience', 'audience'));
+      if (code) {
+        const redirect = h('input', { class: 't grow mono', spellcheck: 'false', 'aria-label': 'Redirect URI', value: a.redirectUri || '', placeholder: 'empty = http://127.0.0.1:<random port>/callback',
+          oninput: (e) => {
+            const v = e.target.value.trim();
+            const ok = !v || LOOPBACK_RE.test(v);
+            note.textContent = ok ? '' : 'Not saved: must be a loopback URL with a port, e.g. http://127.0.0.1:8765/callback';
+            if (!ok) return;
+            if (v) a.redirectUri = v; else delete a.redirectUri;
+            scheduleSave();
+          } });
+        const note = h('span', { class: 'note err' });
+        const pk = h('input', { type: 'checkbox', 'aria-label': 'PKCE', onchange: (e) => { if (e.target.checked) delete a.pkce; else a.pkce = false; scheduleSave(); } });
+        pk.checked = a.pkce !== false;
+        out.append(h('label', { class: 'row' }, h('span', { class: 'w' }, 'Redirect URI'), redirect), note,
+          h('label', { class: 'row' }, h('span', { class: 'w' }, 'PKCE (S256)'), pk, h('span', { class: 'muted' }, ' recommended; turn off only if the server rejects it')));
+      }
+      out.append(h('div', { class: 'row' }, h('span', { class: 'w' }, 'Send credentials'),
           seg([['basic', 'Basic auth header'], ['body', 'In request body']], a.clientAuth || 'basic', (v) => { a.clientAuth = v; scheduleSave(); renderRequest(); }, 'Client authentication')),
-        h('div', { class: 'label' }, 'Extra token parameters'));
+        h('div', { class: 'label' }, code ? 'Extra authorization parameters' : 'Extra token parameters'));
       a.extraParams = a.extraParams || [];
       out.append(kvTable(a.extraParams, ['parameter', 'value']));
-      out.append(h('p', { class: 'muted' }, 'The token is fetched on send, kept in memory for this VS Code session only (never saved or shown), refreshed when it expires and once after a 401. The token host is confirmed like any new host. Clear it with "Plainwire: Clear OAuth2 Tokens".'));
+      out.append(h('p', { class: 'muted' }, a.grant === 'authorization_code'
+        ? 'On send without a valid token, your browser opens the sign-in page; Plainwire listens on 127.0.0.1 for the redirect (5 minutes). The access token is kept in memory for this VS Code session; a refresh token, if the server gives one, is kept in VS Code SecretStorage (never in files). Sign-in and token hosts are confirmed like any new host. "Plainwire: Clear OAuth2 Tokens" removes both. The CLI cannot sign in and does not send these requests.'
+        : 'The token is fetched on send, kept in memory for this VS Code session only (never saved or shown), refreshed when it expires and once after a 401. The token host is confirmed like any new host. Clear it with "Plainwire: Clear OAuth2 Tokens".'));
     }
     if (a.type !== 'none') out.append(h('p', { class: 'muted' }, 'Tip: keep secrets out of git. Put them in .env (e.g. API_TOKEN=...) and reference them as {{API_TOKEN}}.'));
     return out;

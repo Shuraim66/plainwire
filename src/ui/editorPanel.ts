@@ -9,6 +9,7 @@ import { ResponseData, sendRequest } from '../http/send';
 import { storablePath } from '../http/files';
 import { uploadReader } from './uploads';
 import { executeRequest } from '../auth/execute';
+import { authCodeOptions } from './authCodeHost';
 import { sessionTokenCache } from '../auth/oauth2';
 import { sessionRedactor } from '../security/redact';
 import { AssertionCheck } from '../assert/evaluate';
@@ -232,7 +233,7 @@ export class RequestPanel {
     const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
     // OAuth2 token (if any) comes from the in-memory session cache; everything returned is redacted.
     const cj = await jarFor(this.env.active);
-    const x = await executeRequest(req, maps, sendRequest, { timeoutMs, signal: ctrl.signal, cache: sessionTokenCache, redactor: sessionRedactor, allowUnresolved, cookieJar: cj?.jar, onCookiesChanged: cj?.changed, readFile, captured: maps[0] });
+    const x = await executeRequest(req, maps, sendRequest, { timeoutMs, signal: ctrl.signal, cache: sessionTokenCache, redactor: sessionRedactor, allowUnresolved, cookieJar: cj?.jar, onCookiesChanged: cj?.changed, readFile, captured: maps[0], authCode: authCodeOptions(this.ctx) });
     if (x.captured?.length) this.env.notifyChanged();
     if (this.inflight !== ctrl) return; // superseded
     this.inflight = undefined;

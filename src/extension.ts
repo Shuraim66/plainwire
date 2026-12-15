@@ -15,6 +15,7 @@ import { sessionTokenCache } from './auth/oauth2';
 import { sessionRedactor } from './security/redact';
 import { SNIPPET_LANGS, SnippetLang, toSnippet } from './snippets';
 import { confirmHosts, getTrustedHosts, setTrustedHosts } from './ui/hostGate';
+import { authCodeOptions, refreshTokenStore } from './ui/authCodeHost';
 import { BUILTIN_TRUSTED_HOSTNAMES, collectUntrusted } from './security/hostTrust';
 import { EnvManager } from './ui/env';
 import { RequestPanel } from './ui/editorPanel';
@@ -521,9 +522,10 @@ export function activate(ctx: vscode.ExtensionContext): void {
   });
 
   // OAuth2 tokens live in memory only (per VS Code session). Secret values are never shown here.
-  reg('plainwire.clearOAuth2Tokens', () => {
+  reg('plainwire.clearOAuth2Tokens', async () => {
     const n = sessionTokenCache.clear();
-    void vscode.window.showInformationMessage(`Plainwire: cleared ${n} cached OAuth2 token(s).`);
+    const r = await refreshTokenStore(ctx.secrets).clear();
+    void vscode.window.showInformationMessage(`Plainwire: cleared ${n} cached OAuth2 token(s) and ${r} stored refresh token(s).`);
   });
 
   // ---------- Runner ----------
@@ -586,6 +588,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
       redactor: sessionRedactor,
       readFile,
       captured: maps[0],
+      authCode: authCodeOptions(ctx),
       beforeSend: async (request, current) => {
         if (!vscode.workspace.getConfiguration('plainwire').get<boolean>('confirmNewHosts', true)) return undefined;
         const item = [{ name: request.name, request }];

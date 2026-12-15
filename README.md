@@ -134,7 +134,31 @@ clear error instead of sending them unauthenticated. Full contract: [docs/SCHEMA
   pinning (CLI) as the request. Redirects from the token endpoint are not followed.
 - Already have a token? Paste it into `.env` (for example `ACCESS_TOKEN=...`) and use bearer auth with
   `{{ACCESS_TOKEN}}`.
-- Authorization code / PKCE, password and implicit grants are not supported yet (authorization code is planned).
+- Password and implicit grants are not supported (both are discouraged by OAuth 2.0 Security BCP).
+
+### OAuth2 (authorization code + PKCE)
+
+```json
+"auth": {
+  "type": "oauth2",
+  "grant": "authorization_code",
+  "authUrl": "https://auth.example.com/authorize",
+  "tokenUrl": "https://auth.example.com/oauth/token",
+  "clientId": "{{CLIENT_ID}}",
+  "clientSecret": "",
+  "scope": "openid profile read",
+  "redirectUri": "http://127.0.0.1:8765/callback",
+  "clientAuth": "basic"
+}
+```
+
+- When you send without a valid token, your browser opens the sign-in page. Plainwire listens on `127.0.0.1` for the redirect for up to 5 minutes, checks `state`, and exchanges the code (with the PKCE verifier) at `tokenUrl`.
+- **PKCE (S256)** is on by default (`"pkce": false` turns it off). The client secret is optional: with an empty secret, Plainwire acts as a public client and sends `client_id` in the body.
+- **Redirect URI:** leave it out to use a random free port (`http://127.0.0.1:<port>/callback`, allowed for loopback by RFC 8252). Set it when your provider needs an exact registered URI. Only `http://127.0.0.1`, `localhost` or `[::1]` with a port is accepted.
+- **Tokens:** the access token stays in memory for the VS Code session. A refresh token, if the server returns one, is stored in VS Code **SecretStorage** (OS keychain), never in files. It is used before asking you to sign in again. **Plainwire: Clear OAuth2 Tokens** removes both.
+- The sign-in host and the token host are confirmed like any new host. The callback page is static and never shows request data.
+- **CLI:** it cannot open a browser, so requests with this grant fail with a clear reason and are never sent. In CI, use client credentials, or put a token in an environment variable and use bearer auth with `{{ACCESS_TOKEN}}`.
+- Extra parameters are added to the authorization URL (for example `prompt=consent` or `access_type=offline`). Details: [docs/OAUTH2_AUTHCODE.md](docs/OAUTH2_AUTHCODE.md).
 
 ### Assertions
 

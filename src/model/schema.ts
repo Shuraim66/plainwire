@@ -53,10 +53,16 @@ export type RequestAuth =
   | { type: 'bearer'; token: string; prefix?: string }
   | OAuth2Auth;
 
-/** OAuth2 client credentials. See docs/SCHEMA_PRELAUNCH.md. */
+/** OAuth2 client credentials (docs/SCHEMA_PRELAUNCH.md) or authorization code + PKCE (docs/OAUTH2_AUTHCODE.md). */
 export interface OAuth2Auth {
   type: 'oauth2';
-  grant: 'client_credentials';
+  grant: 'client_credentials' | 'authorization_code';
+  /** authorization_code: the authorization endpoint opened in the browser. */
+  authUrl?: string;
+  /** authorization_code: loopback redirect (http://127.0.0.1:<port>/<path>). Default: random port, /callback. */
+  redirectUri?: string;
+  /** authorization_code: PKCE S256. Default true; only `false` is written. */
+  pkce?: boolean;
   tokenUrl: string;
   clientId: string;
   clientSecret: string;
@@ -421,17 +427,30 @@ function parseAuth(v: unknown): RequestAuth {
     }
     case 'oauth2': {
       const grant = str(o.grant, 'client_credentials');
-      if (grant !== 'client_credentials') throw new FormatError(`unsupported oauth2 grant "${grant}"`);
+      if (grant !== 'client_credentials' && grant !== 'authorization_code') throw new FormatError(`unsupported oauth2 grant "${grant}"`);
       const clientAuth = str(o.clientAuth, 'basic');
       if (clientAuth !== 'basic' && clientAuth !== 'body') throw new FormatError(`unsupported oauth2 clientAuth "${clientAuth}"`);
       const a: OAuth2Auth = {
         type: 'oauth2',
-        grant: 'client_credentials',
+        grant,
         tokenUrl: str(o.tokenUrl),
         clientId: str(o.clientId),
         clientSecret: str(o.clientSecret),
         clientAuth,
       };
+      if (grant === 'authorization_code') {
+        a.authUrl = str(o.authUrl);
+        if (o.redirectUri !== undefined && o.redirectUri !== null && o.redirectUri !== '') {
+          if (typeof o.redirectUri !== 'string' || !LOOPBACK_REDIRECT_RE.test(o.redirectUri)) {
+            throw new FormatError('"auth.redirectUri" must be a loopback URL like http://127.0.0.1:8765/callback');
+          }
+          a.redirectUri = o.redirectUri;
+        }
+        if (o.pkce !== undefined && o.pkce !== null) {
+          if (typeof o.pkce !== 'boolean') throw new FormatError('"auth.pkce" must be true or false');
+          if (!o.pkce) a.pkce = false;
+        }
+      }
       if (o.scope) a.scope = str(o.scope);
       if (o.audience) a.audience = str(o.audience);
       if (o.extraParams !== undefined) {
@@ -594,17 +613,21 @@ export function serializeRequest(req: ApiRequest): string {
   return JSON.stringify(out, null, 2) + '\n';
 }
 
+/** Loopback redirect URIs only (RFC 8252 section 7.3); the port is required. */
+export const LOOPBACK_REDIRECT_RE = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):([1-9][0-9]{0,4})(\/[A-Za-z0-9._~/-]*)?$/;
+
 /** OAuth2 auth object in stable key order. */
 export function serializeOAuth2(a: OAuth2Auth): Record<string, unknown> {
-  const out: Record<string, unknown> = {
-    type: 'oauth2',
-    grant: 'client_credentials',
-    tokenUrl: a.tokenUrl,
-    clientId: a.clientId,
-    clientSecret: a.clientSecret,
-  };
+  const code = a.grant === 'authorization_code';
+  const out: Record<string, unknown> = { type: 'oauth2', grant: code ? 'authorization_code' : 'client_credentials' };
+  if (code) out.authUrl = a.authUrl ?? '';
+  out.tokenUrl = a.tokenUrl;
+  out.clientId = a.clientId;
+  out.clientSecret = a.clientSecret;
   if (a.scope) out.scope = a.scope;
   if (a.audience) out.audience = a.audience;
+  if (code && a.redirectUri) out.redirectUri = a.redirectUri;
+  if (code && a.pkce === false) out.pkce = false;
   out.clientAuth = a.clientAuth ?? 'basic';
   if (a.extraParams?.length) out.extraParams = kvOut(a.extraParams);
   return out;

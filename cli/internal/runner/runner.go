@@ -174,6 +174,10 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 	if o.Hosts != nil {
 		checkHost = o.Hosts.Check
 	}
+	if a := it.Request.Auth.OAuth2; it.Request.Auth.Type == "oauth2" && a != nil && a.Grant == "authorization_code" {
+		r.Reason = "oauth2 authorization code needs a browser sign-in, which the CLI cannot do (not sent); run this request from the VS Code extension"
+		return r
+	}
 	var tr *oauth2.TokenRequest
 	fetcher := &oauth2.Fetcher{Timeout: o.Timeout, CheckHost: checkHost, Transport: o.Transport, UserAgent: o.UserAgent,
 		AddSecret: o.Redactor.Add, Redact: o.Redactor.Redact}

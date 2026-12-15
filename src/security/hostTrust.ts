@@ -65,7 +65,12 @@ export function collectUntrusted(
   for (const { name, request } of reqs) {
     const urls: { url: string; label: string }[] = [];
     // OAuth2: the token endpoint receives the client credentials, so it is gated too (checked first: it is contacted first).
-    if (request.auth.type === 'oauth2') urls.push({ url: buildTokenRequest(request.auth, maps).url, label: `${name} (OAuth2 token)` });
+    if (request.auth.type === 'oauth2') {
+      const t = buildTokenRequest(request.auth, maps);
+      // Authorization code: the sign-in page receives the client id and scopes in the browser.
+      if (t.resolved.grant === 'authorization_code' && t.resolved.authUrl) urls.push({ url: t.resolved.authUrl, label: `${name} (OAuth2 sign-in)` });
+      urls.push({ url: t.url, label: `${name} (OAuth2 token)` });
+    }
     urls.push({ url: buildRequest(request, maps).url, label: name });
     for (const { url, label } of urls) {
       const o = extractOrigin(url);
