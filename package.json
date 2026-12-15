@@ -125,6 +125,21 @@
         "category": "Plainwire"
       },
       {
+        "command": "plainwire.enterLicense",
+        "title": "Enter License Key...",
+        "category": "Plainwire"
+      },
+      {
+        "command": "plainwire.removeLicense",
+        "title": "Remove License Key",
+        "category": "Plainwire"
+      },
+      {
+        "command": "plainwire.licenseStatus",
+        "title": "License Status",
+        "category": "Plainwire"
+      },
+      {
         "command": "plainwire.syncOpenApi",
         "title": "Sync with OpenAPI File...",
         "category": "Plainwire"

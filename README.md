@@ -438,6 +438,10 @@ Click the run icon on a folder (or **Plainwire: Run Collection**). Requests run 
 
 Run **Plainwire: Import from cURL** with a command on the clipboard (or paste one). The command is parsed, never executed. Bearer tokens, basic-auth passwords and secret-looking headers are moved to `.env` like the other importers. Secrets in the URL query string or body are not detected - check them before committing. **Copy as cURL** leaves `{{variables}}` unresolved, so values from `.env` never reach the clipboard.
 
+### License
+
+Plainwire's core is free forever. A future Pro tier will use an offline license key (**Plainwire: Enter License Key...**). It is checked on your machine with Ed25519 and stored in VS Code secret storage. It never phones home, and a missing or expired key simply means the free plan. Details: [docs/LICENSING.md](docs/LICENSING.md).
+
 ### OpenAPI sync
 
 **Plainwire: Sync with OpenAPI File...** re-imports an updated spec into a collection imported from OpenAPI. Fields you have not edited take the spec's changes. Fields changed on both sides keep your version and are reported as conflicts. New operations are added, and removed ones are listed (never deleted). You get a preview before anything is written. Details: [docs/OPENAPI_SYNC.md](docs/OPENAPI_SYNC.md).

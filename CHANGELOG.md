@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Post-launch 12: licensing code (offline)
+
+- Offline Ed25519 license keys (`PW1.<payload>.<sig>`): Enter / Remove License Key and License Status commands, key in SecretStorage only, `plainwire.pro` context key. Missing, invalid or expired means free; nothing is gated yet. No public key is shipped yet, so every key is free in this build.
+- Issuer-side Paddle webhook signature check and license signing (not bundled). No account, no network calls, no production keys.
+
 ### Post-launch 11: OpenAPI sync
 
 - **Plainwire: Sync with OpenAPI File...** (palette or collection context menu): per-field three-way merge against the new spec using a new additive `origin` field (operation key, operationId, base hashes) written by OpenAPI import.

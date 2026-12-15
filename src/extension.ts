@@ -6,6 +6,7 @@ import { ApiRequest, HTTP_METHODS, HttpMethod, isStreaming, newRequest, newStrea
 import { createFolder, createRequestFile, flattenRequests, FolderNode, readRequest, renameFolder, renameRequestFile, RequestNode } from './model/store';
 import { importPath, importPathAsync } from './importers';
 import { formatSyncPlan, syncOpenApi } from './importers/sync';
+import { describeLicense, LicenseState, verifyLicense } from './licensing/license';
 import { thunderCandidateDirs } from './importers/thunder';
 import { countRequests, ImportResult } from './importers/types';
 import { appendDotenv, formatReport, planImports, writeImport } from './importers/writer';
@@ -603,6 +604,42 @@ export function activate(ctx: vscode.ExtensionContext): void {
   });
 
   // ---------- Runner ----------
+  // ---------- License (docs/LICENSING.md) ----------
+  // Offline only: the key lives in SecretStorage and is verified locally with Ed25519.
+  // Missing, invalid or expired keys mean the free plan; nothing free is ever gated.
+  const LICENSE_SECRET = 'plainwire.licenseKey';
+  let license: LicenseState = { status: 'none', plan: 'free' };
+  const loadLicense = async () => {
+    try {
+      license = verifyLicense(await ctx.secrets.get(LICENSE_SECRET));
+    } catch {
+      license = { status: 'none', plan: 'free' }; // secret storage unavailable: free, never a crash
+    }
+    void vscode.commands.executeCommand('setContext', 'plainwire.pro', license.status === 'valid');
+    return license;
+  };
+  void loadLicense();
+  reg('plainwire.enterLicense', async () => {
+    const key = await vscode.window.showInputBox({ title: 'Plainwire Pro license key', prompt: 'Paste the key from your purchase email. It is checked on this machine only and stored in VS Code secret storage.', password: true, ignoreFocusOut: true });
+    if (!key?.trim()) return;
+    const st = verifyLicense(key);
+    if (st.status === 'invalid') {
+      void vscode.window.showErrorMessage(`Plainwire: ${describeLicense(st)} The key was not saved.`);
+      return;
+    }
+    await ctx.secrets.store(LICENSE_SECRET, key.replace(/\s+/g, ''));
+    await loadLicense();
+    void vscode.window.showInformationMessage(`Plainwire: ${describeLicense(license)}`);
+  });
+  reg('plainwire.removeLicense', async () => {
+    await ctx.secrets.delete(LICENSE_SECRET);
+    await loadLicense();
+    void vscode.window.showInformationMessage('Plainwire: license key removed. Free plan.');
+  });
+  reg('plainwire.licenseStatus', async () => {
+    void vscode.window.showInformationMessage(`Plainwire: ${describeLicense(await loadLicense())}`);
+  });
+
   // ---------- Mock server ----------
   let mock: { server: MockServer; label: string } | undefined;
   const mockLog = vscode.window.createOutputChannel('Plainwire Mock');

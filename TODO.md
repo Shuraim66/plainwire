@@ -14,6 +14,9 @@
 - [x] Socket.IO on WebSocket (post-launch 4).
 - [ ] Socket.IO: emit with acknowledgement, `auth` handshake payload, multiple/binary arguments, CLI execution.
 - [x] Import preview step (post-launch 5).
+- [x] Licensing code: offline Ed25519 keys, Paddle fulfillment helpers (post-launch 12).
+- [ ] Licensing (needs Shuraim): generate the production key pair offline and add the public key; Paddle account, products/prices and webhook secret; host the issuer and email delivery; decide what Pro gates.
+- [ ] Manual GUI check of post-launch 12: Enter License Key password box, error on invalid key, License Status text, Remove.
 - [x] OpenAPI sync: re-import diff, update without clobbering (post-launch 11).
 - [ ] OpenAPI sync: sync environments from servers, per-conflict "take spec" action, CLI command, remember the spec path per collection.
 - [ ] Manual GUI check of post-launch 11: folder context menu entry, collection quick pick, preview in output, Apply Sync modal, tree refresh after added files.
