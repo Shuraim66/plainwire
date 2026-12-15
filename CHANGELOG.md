@@ -17,6 +17,13 @@ Release notes draft. Everything under "Unreleased" and "0.1.0 - unreleased" belo
 
 ## Unreleased
 
+### GUI pass 2 fixes (2026-12-16)
+- Fix: the "Unresolved variable" line under the URL stayed after the variable was defined in `.env` and the request sent fine. Editors now re-check variables when `.env`, `.env.<name>` or `environments.json` is created, changed, deleted or saved, and after every send.
+- Fix: the WebSocket/Socket.IO message pane could keep saying "Not connected" while connected (when the cursor was in the message editor), and a "Not connected" error from an earlier Send stayed visible after connecting.
+- Bearer auth: a token that already starts with `Bearer ` (any case) is sent as-is instead of `Bearer Bearer ...`. Same rule in the CLI.
+- OpenAPI/Swagger imports: an API key in the `Authorization` header (the usual swaggo setup) now imports as Auth type Bearer `{{VAR}}` instead of a raw `Authorization` header.
+- Swagger 2.0 (JSON or YAML) imports like OpenAPI 3: it is converted in memory with swagger2openapi (BSD-3-Clause), and the import report says so. `host` + `basePath` become the environment's `baseUrl` (http for local hosts, https otherwise when `schemes` is missing). The mock server accepts Swagger 2.0 too.
+
 ### GUI pass fixes (2026-12-15)
 - Body editor is now Monaco (the VS Code editor), bundled locally - no CDN, works offline. Line numbers, highlighting for JSON, XML and GraphQL, colors follow the VS Code light/dark theme (and update when it changes), `{{variables}}` highlighted, red squiggles for syntax errors with the message on hover, Format JSON/XML (button or Shift+Alt+F, one undo step), Ctrl+Enter sends from inside the editor. GraphQL keeps schema autocomplete and validation.
 - Fix: the body editor never loaded in the webview (its bundle in `dist/` was not an allowed resource root), so bodies were edited in a plain textarea. Replaces CodeMirror 6.

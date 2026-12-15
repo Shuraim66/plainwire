@@ -89,7 +89,7 @@ describe('mock routes', () => {
     if (!one || !('route' in one)) throw new Error('no route');
     expect(one.route.responses.map((r) => r.status)).toEqual([200, 404]);
     expect(matchRoute(routes, 'GET', '/pets/mine')).toMatchObject({ route: { source: 'GET /pets/mine' } });
-    await expect(loadOpenApiSpec('swagger: "2.0"')).rejects.toThrow(/Swagger 2.0/);
+    await expect(loadOpenApiSpec('swagger: "1.2"')).rejects.toThrow(/not an OpenAPI/);
     await expect(loadOpenApiSpec('{')).rejects.toThrow(/not valid JSON or YAML/);
   });
 

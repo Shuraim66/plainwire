@@ -6,7 +6,7 @@
 - [x] WebSocket + SSE requests in the extension (launch polish 4).
 - [ ] WebSocket/SSE: assertions on messages; CLI support (today SKIPPED); saved message drafts list; SSE auto-reconnect option.
 - [x] OpenAPI 3.0 / 3.1 import (launch polish 5).
-- [ ] OpenAPI: Swagger 2.0 input; multiple examples as separate requests; expected status/response assertions from `responses`; local multi-file specs with explicit opt-in for sibling `$ref` files; re-import sync (queue C11).
+- [ ] OpenAPI: multiple examples as separate requests; expected status/response assertions from `responses`; local multi-file specs with explicit opt-in for sibling `$ref` files; re-import sync (queue C11).
 - [x] Variable chaining / capture (post-launch 1).
 - [ ] Capture: regex/body-text source; persisting captured values to an environment on request (explicit, never secrets); capture from WebSocket/SSE messages.
 - [x] gRPC phase 1: unary + server streaming, proto files + reflection (post-launch 3).

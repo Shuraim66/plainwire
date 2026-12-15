@@ -23,7 +23,7 @@ No account. No sign-in. No telemetry. Works fully offline. Free core, forever - 
 - **Tests and chaining**: status, header and JSONPath assertions; capture values from one response into the next request.
 - **Collection runner**: run a folder, with data files (CSV/JSON), iterations, parallel runs and a standalone HTML report.
 - **CLI for CI**: `plainwire run` (table, JSON, JUnit, HTML output) and `plainwire load` for small load tests, same files as the extension.
-- **Import** Thunder Client, Postman (collections and environments), OpenAPI 3 (with later re-sync), and cURL; secrets found are moved to `.env`. Copy any request as cURL, fetch, Python requests or Go.
+- **Import** Thunder Client, Postman (collections and environments), OpenAPI 3 and Swagger 2.0 (with later re-sync), and cURL; secrets found are moved to `.env`. Copy any request as cURL, fetch, Python requests or Go.
 - **Mock server** on 127.0.0.1 from your request files or an OpenAPI file.
 - **Safety by default**: a hostile request file in a shared repo cannot quietly send your secrets to a new host - the first send to any new host asks first.
 
@@ -385,7 +385,7 @@ A request file can set `"protocol": "websocket"` or `"protocol": "sse"` (additiv
 
 ## Importing existing collections
 
-Plainwire imports Thunder Client and Postman collections and environments, and OpenAPI 3.0 / 3.1 descriptions.
+Plainwire imports Thunder Client and Postman collections and environments, and OpenAPI 3.0 / 3.1 or Swagger 2.0 descriptions.
 
 The importer only **reads** the source. It never modifies or deletes Thunder Client or Postman data, and never overwrites existing files in your workspace (a second import of the same collection lands in `name-2/`). A summary with counts, plus everything that was skipped, is written to the **Plainwire** output channel.
 
@@ -446,7 +446,7 @@ Run **Plainwire: Import OpenAPI (3.0 / 3.1)** and pick a JSON or YAML file. Runn
 - **Bodies:** the media type example, or a sample generated from the schema (read-only properties skipped). JSON (including `+json` types), form-urlencoded, multipart (binary properties become file fields to choose), XML, text and file bodies.
 - **Security schemes:** HTTP basic and bearer, API keys (header, query, cookie) and OAuth2 client credentials become auth that uses `{{PLACEHOLDER}}` variables, for example `{{BEARER_AUTH_TOKEN}}`. Those names are added to `.env` as commented `# NAME=` lines. Uncomment them and fill in the values. No secret is ever written to a committed file. Other OAuth2 flows and OpenID Connect become a bearer token placeholder, with a warning.
 - **Warnings (in the output):** callbacks, response links and webhooks are skipped, `oneOf` / `anyOf` / discriminator / complex `allOf` samples are best-effort, TRACE operations, extra content types, alternative security requirements, path- or operation-level servers.
-- **Safety:** only the file you pick is read. `$ref`s to other files or URLs are never followed (they are reported), YAML is parsed with the safe schema, and files over 20 MB are refused. Swagger 2.0 is refused with a message to convert it to OpenAPI 3 first.
+- **Safety:** only the file you pick is read. `$ref`s to other files or URLs are never followed (they are reported), YAML is parsed with the safe schema, and files over 20 MB are refused. Swagger 2.0 (JSON or YAML) is converted to OpenAPI 3 in memory with swagger2openapi and then imported the same way; the import report notes the conversion.
 
 ### Real-world importer validation
 

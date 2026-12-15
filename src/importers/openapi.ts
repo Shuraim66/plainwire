@@ -7,6 +7,9 @@
  * a URL or read another file); openapi-sampler (MIT) builds body samples
  * from schemas when the spec has no example.
  *
+ * Swagger 2.0 input is converted to OpenAPI 3.0 first with swagger2openapi
+ * (BSD-3-Clause), in memory, with $ref resolution off (no file or network access).
+ *
  * Mapping: tags -> folders (first tag), servers -> environments (baseUrl,
  * server variables at their defaults), parameters -> query params / headers
  * with example values, request body example or schema sample, security
@@ -387,6 +390,38 @@ export function convertOpenApi(spec: Any, source: string, external = 0): ImportR
   return res;
 }
 
+
+/**
+ * Convert a Swagger 2.0 document to OpenAPI 3.0 with swagger2openapi. In memory only:
+ * `resolve` stays off, so no file or URL is ever read. `patch` fixes common minor
+ * errors and `warnOnly` keeps going on others; both are reported as notes.
+ */
+export async function convertSwagger2(doc: Any): Promise<{ spec: Any; notes: string[] }> {
+  const { convertObj } = (await import('swagger2openapi')) as Any;
+  const options: Any = { patch: true, warnOnly: true, resolve: false, resolveInternal: false, direct: false };
+  let out: Any;
+  try {
+    out = await convertObj(structuredClone(doc), options);
+  } catch (e) {
+    throw new Error(`Swagger 2.0 conversion failed (${(e as Error).message.split('\n')[0]})`, { cause: e });
+  }
+  const spec = out?.openapi ?? options.openapi;
+  if (!isOpenApi(spec)) throw new Error('Swagger 2.0 conversion did not produce an OpenAPI 3 document');
+  const notes = [`Converted from Swagger 2.0 to OpenAPI ${spec.openapi} with swagger2openapi before import.`];
+  // No "schemes" in the Swagger document gives scheme-relative servers ("//host/base").
+  for (const sv of Array.isArray(spec.servers) ? spec.servers : []) {
+    const u = s(sv?.url);
+    if (!u.startsWith('//')) continue;
+    const local = /^\/\/(localhost|127\.|\[::1\]|0\.0\.0\.0)/i.test(u);
+    sv.url = (local ? 'http:' : 'https:') + u;
+    notes.push(`Swagger "schemes" not set; server ${sv.url} assumes ${local ? 'http (local host)' : 'https'}.`);
+  }
+  const patches = Number(options.patches ?? out?.patches ?? 0);
+  if (patches) notes.push(`swagger2openapi patched ${patches} minor error(s) in the Swagger document.`);
+  for (const w of (Array.isArray(options.warnings) ? options.warnings : []).slice(0, 20)) notes.push(`Swagger conversion: ${s(w?.message ?? w).split('\n')[0]}`);
+  return { spec, notes };
+}
+
 function countExternalRefs(o: Any, seen = new Set<Any>()): number {
   if (!o || typeof o !== 'object' || seen.has(o)) return 0;
   seen.add(o);
@@ -408,9 +443,13 @@ export async function loadOpenApiSpec(text: string): Promise<{ spec: Any; warnin
   } catch (e) {
     throw new Error(`not valid JSON or YAML (${(e as Error).message.split('\n')[0]})`, { cause: e });
   }
-  if (isSwagger2(doc)) throw new Error('Swagger 2.0 is not supported; convert it to OpenAPI 3 first');
-  if (!isOpenApi(doc)) throw new Error('not an OpenAPI 3.0 / 3.1 document');
   const warnings: string[] = [];
+  if (isSwagger2(doc)) {
+    const c = await convertSwagger2(doc);
+    doc = c.spec;
+    warnings.push(...c.notes);
+  }
+  if (!isOpenApi(doc)) throw new Error('not an OpenAPI 3.0 / 3.1 document (or Swagger 2.0)');
   let spec: Any = doc;
   try {
     spec = await dereference(structuredClone(doc), { resolve: { external: false, file: false, http: false }, dereference: { circular: 'ignore' }, continueOnError: false } as Any);
@@ -429,19 +468,25 @@ export async function importOpenApiText(text: string, source: string): Promise<I
     r.skipped.push(`${source}: not valid JSON or YAML (${(e as Error).message.split('\n')[0]})`);
     return r;
   }
+  const preWarn: string[] = [];
   if (isSwagger2(doc)) {
-    const r = emptyResult(source);
-    r.skipped.push(`${source}: Swagger 2.0 is not supported; convert it to OpenAPI 3 first (for example with swagger2openapi)`);
-    return r;
+    try {
+      const c = await convertSwagger2(doc);
+      doc = c.spec;
+      preWarn.push(...c.notes);
+    } catch (e) {
+      const r = emptyResult(source);
+      r.skipped.push(`${source}: ${(e as Error).message}`);
+      return r;
+    }
   }
   if (!isOpenApi(doc)) {
     const r = emptyResult(source);
-    r.skipped.push(`${source}: not an OpenAPI 3.0 / 3.1 document (missing or unsupported "openapi" version)`);
+    r.skipped.push(`${source}: not an OpenAPI 3.0 / 3.1 or Swagger 2.0 document (missing or unsupported "openapi" version)`);
     return r;
   }
   const external = countExternalRefs(doc);
   let spec: Any = doc;
-  const preWarn: string[] = [];
   try {
     spec = await dereference(structuredClone(doc), {
       resolve: { external: false, file: false, http: false },

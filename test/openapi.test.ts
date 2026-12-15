@@ -118,9 +118,11 @@ describe('OpenAPI 3.1 JSON edge cases', async () => {
 });
 
 describe('OpenAPI refusals and safety', () => {
-  it('Swagger 2.0 and non-OpenAPI YAML are refused with a reason', async () => {
-    expect((await importPathAsync(path.join(FX, 'swagger2.json'))).skipped[0]).toMatch(/Swagger 2.0 is not supported/);
-    expect((await importOpenApiText('a: 1\n', 'x.yaml')).skipped[0]).toMatch(/not an OpenAPI 3.0 \/ 3.1 document/);
+  it('non-OpenAPI YAML is refused with a reason; an empty Swagger 2.0 document converts but has no operations', async () => {
+    const sw = await importPathAsync(path.join(FX, 'swagger2.json'));
+    expect(sw.warnings.join('\n')).toMatch(/Converted from Swagger 2.0/);
+    expect(sw.skipped[0]).toMatch(/no operations/);
+    expect((await importOpenApiText('a: 1\n', 'x.yaml')).skipped[0]).toMatch(/not an OpenAPI 3.0 \/ 3.1 or Swagger 2.0 document/);
     expect((await importOpenApiText('openapi: [unclosed', 'x.yaml')).skipped[0]).toMatch(/not valid JSON or YAML/);
   });
 
@@ -185,5 +187,34 @@ describe('OpenAPI write: placeholders listed in .env as comments, never real val
     const again = fs.readFileSync(path.join(root, '.env'), 'utf8');
     expect(again.match(/# OAUTH_CLIENT_SECRET=/g)).toHaveLength(1);
     expect(fs.readdirSync(apiDir).sort()).toEqual(['environments.json', 'petstore', 'petstore-2']);
+  });
+});
+
+describe('Swagger 2.0 import (swaggo-style, converted with swagger2openapi)', () => {
+  for (const f of ['swaggo-2.0.yaml', 'swaggo-2.0.json']) {
+    it(`${f}: imports like OpenAPI 3 with a conversion note`, async () => {
+      const r = await importPathAsync(path.join(FX, f));
+      expect(r.skipped).toEqual([]);
+      expect(r.warnings[0]).toMatch(/Converted from Swagger 2.0 to OpenAPI 3\.0\.\d with swagger2openapi/);
+      const all = r.collections[0].folders.flatMap((x) => x.requests).concat(r.collections[0].requests);
+      const get = all.find((x) => x.name === 'Get user')!;
+      expect(get.url).toBe('{{baseUrl}}/users/{{id}}');
+      expect(get.auth).toEqual({ type: 'bearer', token: '{{BEARER_AUTH}}' });
+      expect(get.headers.find((h) => /authorization/i.test(h.name))).toBeUndefined();
+      const post = all.find((x) => x.name === 'Create user')!;
+      expect(post.method).toBe('POST');
+      expect(post.body.type).toBe('json');
+      expect(JSON.parse(post.body.content ?? '')).toEqual({ name: 'Ada' });
+      // host + basePath -> server URL
+      expect(r.environments[0].vars.baseUrl).toBe('http://localhost:8080/api/v1');
+      expect(r.dotenvHints).toContain('BEARER_AUTH');
+    });
+  }
+  it('loadOpenApiSpec (mock server) also accepts Swagger 2.0', async () => {
+    const { loadOpenApiSpec } = await import('../src/importers/openapi');
+    const fs = await import('node:fs');
+    const r = await loadOpenApiSpec(fs.readFileSync(path.join(FX, 'swaggo-2.0.yaml'), 'utf8'));
+    expect(r.spec.openapi).toMatch(/^3\.0\./);
+    expect(r.warnings[0]).toMatch(/Converted from Swagger 2.0/);
   });
 });
