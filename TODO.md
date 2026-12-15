@@ -40,10 +40,13 @@
 - [ ] Cookie jar: public-suffix list (today a Domain attribute only needs a dot and a host match); CLI persistence across runs (`--cookie-jar <file>`) if asked; CLI `__Secure-`/`__Host-` prefix enforcement (Go stdlib jar does not do it).
 - [x] Body editor: GraphQL syntax highlighting (post-launch 7, cm6-graphql).
 - [ ] Body editor: optional block-on-invalid-JSON setting.
+- [ ] Body editor (Monaco): GraphQL variables JSON autocomplete from the operation; hover docs for GraphQL fields; YAML/HTML body modes only if asked.
+- [ ] Auto-generated headers: show them for SSE / WebSocket / Socket.IO / gRPC too (today HTTP only); CLI parity (the Go CLI sends `Go-http-client/1.1` and Go's own defaults, not `Plainwire/x`).
 - [ ] Timing waterfall (DNS, TLS, TTFB, download) - needs real timing data from the HTTP layer first; today only total time exists.
 
 ## Validation
 - [ ] GUI screenshots for README (needs a display; placeholder section removed until they exist).
+- [ ] Manual GUI check of the Monaco fix (MONACO_FIX_STATUS.md): editor loads in the real webview (no textarea), JSON/XML/GraphQL highlighting, theme switch light/dark/high contrast while open, squiggle + hover message + status line for the Opensearch sample in JSON and XML, Format button and Shift+Alt+F (one undo step), Ctrl+Enter sends, `{{var}}` colour, save/dirty state, editor height growth, GraphQL autocomplete after Fetch schema; Headers tab Auto-generated section (collapse state kept, overridden rows struck through, masked Authorization/Cookie) against the Opensearch collection.
 - [ ] Manual GUI check of launch polish 2: body editor (highlighting, line numbers, validation line, Format, Content-Type line, mode switching, theme colours light/dark, Ctrl+Enter sends from inside the editor), Cookies button / Manage Cookies quick pick (reveal, edit, delete, clear all), SecretStorage persistence across a VS Code restart.
 - [ ] Manual GUI check of launch polish 3: Multipart table (Text/File select, Choose file picker, path stored relative), File body mode, outside-workspace confirm modal, Settings tab network section + TLS OFF banner/marker, response "TLS verification was OFF", runner banner, Code button quick pick + Open in Editor. Insecure send relies on Node's global undici Agent class; confirm it works inside the VS Code extension host (fails closed with a clear message if not).
 - [ ] Manual GUI check of launch polish 4: WS/SSE method picker scheme flip, Connect/Disconnect, unresolved-variable modal, Message tab Text/JSON + Format, Ping, timeline filter/copy/clear, timeline restore after webview reload, TLS OFF marker, tree WS/SSE badges.
