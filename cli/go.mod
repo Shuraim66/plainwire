@@ -2,6 +2,8 @@ module github.com/Shuraim66/plainwire/cli
 
 go 1.26.0
 
+toolchain go1.27.5
+
 require (
 	github.com/aws/aws-sdk-go-v2 v1.50.0
 	github.com/icholy/digest v1.2.1

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -39,13 +40,22 @@ func project(t *testing.T) string {
 	return dir
 }
 
-func server(t *testing.T, sawAuth *string) *httptest.Server {
+// lockedString is written by the test server goroutine and read by the test (race-free).
+type lockedString struct {
+	mu sync.Mutex
+	v  string
+}
+
+func (l *lockedString) Set(v string) { l.mu.Lock(); l.v = v; l.mu.Unlock() }
+func (l *lockedString) Get() string  { l.mu.Lock(); defer l.mu.Unlock(); return l.v }
+
+func server(t *testing.T, sawAuth *lockedString) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/ok":
 			w.WriteHeader(200)
 		case "/auth":
-			*sawAuth = r.Header.Get("Authorization") + "|" + r.URL.Query().Get("who")
+			sawAuth.Set(r.Header.Get("Authorization") + "|" + r.URL.Query().Get("who"))
 			if r.Header.Get("Authorization") != "Bearer "+e2eSecret {
 				w.WriteHeader(401)
 				return
@@ -95,7 +105,7 @@ func TestEndToEnd(t *testing.T) {
 		t.Skip("builds the binary")
 	}
 	bin := buildBinary(t)
-	var sawAuth string
+	var sawAuth lockedString
 	srv := server(t, &sawAuth)
 	dir := project(t)
 
@@ -104,8 +114,8 @@ func TestEndToEnd(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d, want 0\n%s", code, out)
 	}
-	if sawAuth != "Bearer "+e2eSecret+"|env-file" {
-		t.Errorf("server saw %q", sawAuth)
+	if got := sawAuth.Get(); got != "Bearer "+e2eSecret+"|env-file" {
+		t.Errorf("server saw %q", got)
 	}
 	order := []string{"Health", "Who am I", "users/Create user", "users/admin/Delete user"}
 	last := -1
@@ -142,10 +152,10 @@ func TestEndToEnd(t *testing.T) {
 	}
 
 	// Without --env, {{who}} is unresolved: that request fails without being sent.
-	sawAuth = ""
+	sawAuth.Set("")
 	out, code = run(t, bin, dir, "run", "--var", "baseUrl="+srv.URL, "--reporter", "json")
-	if code != 1 || sawAuth != "" || !strings.Contains(out, "unresolved: {{who}}") {
-		t.Fatalf("exit %d sawAuth=%q\n%s", code, sawAuth, out)
+	if code != 1 || sawAuth.Get() != "" || !strings.Contains(out, "unresolved: {{who}}") {
+		t.Fatalf("exit %d sawAuth=%q\n%s", code, sawAuth.Get(), out)
 	}
 	if strings.Contains(out, e2eSecret) {
 		t.Fatal("secret leaked in json output")
