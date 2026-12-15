@@ -7,6 +7,8 @@
 !media/editor.css
 !media/base.css
 !media/runner.css
+!media/load.js
+!media/load.css
 !media/import.css
 !media/methods/*.svg
 !media/icon.png
