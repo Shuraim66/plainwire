@@ -8,6 +8,7 @@
  */
 import { ApiRequest } from '../model/schema';
 import { listVariables, looksSecret, substitute, VarMap } from '../model/variables';
+import { PLAINWIRE_USER_AGENT } from '../http/autoHeaders';
 import { buildRequest } from '../http/build';
 import { Sender } from '../http/send';
 import { buildTokenRequest, fetchToken, TokenCache, tokenCacheKey } from '../auth/oauth2';
@@ -118,6 +119,8 @@ export async function prepareStream(req: ApiRequest, maps: VarMap[], opts: Prepa
   if (req.protocol === 'sse') {
     if (!headers.some(([k]) => k.toLowerCase() === 'accept')) headers.push(['Accept', 'text/event-stream']);
     if (!headers.some(([k]) => k.toLowerCase() === 'cache-control')) headers.push(['Cache-Control', 'no-cache']);
+    // Same User-Agent as HTTP sends (Node's fetch would send "node").
+    if (!headers.some(([k]) => k.toLowerCase() === 'user-agent')) headers.push(['User-Agent', PLAINWIRE_USER_AGENT]);
   }
   const st = req.settings ?? {};
   return {

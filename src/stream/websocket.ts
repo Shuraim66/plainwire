@@ -8,6 +8,7 @@
  */
 import WebSocket from 'ws';
 import { Redactor } from '../security/redact';
+import type { ClientRequest } from 'node:http';
 import { PreparedStream } from './prepare';
 
 export type StreamState = 'connecting' | 'open' | 'closing' | 'closed';
@@ -177,6 +178,8 @@ export class WsSession {
       return;
     }
     this.ws = ws;
+    // The handshake ClientRequest (ws keeps it in _req until the upgrade): shown in the Handshake info.
+    const handshakeReq = (ws as unknown as { _req?: ClientRequest | null })._req ?? undefined;
     // ws's handshakeTimeout covers the upgrade; this also covers DNS/TCP/TLS stalls.
     this.connectTimer = setTimeout(() => {
       if (this.ws === ws && ws.readyState === WebSocket.CONNECTING) {
@@ -188,7 +191,7 @@ export class WsSession {
     ws.on('upgrade', (res) => {
       if (!mine()) return;
       const lines = Object.entries(res.headers).map(([k, v]) => `${k}: ${redact(Array.isArray(v) ? v.join(', ') : String(v ?? ''))}`);
-      this.emit({ kind: 'info', text: `Handshake ${res.statusCode} ${res.statusMessage ?? ''}\n${lines.join('\n')}` });
+      this.emit({ kind: 'info', text: `${handshakeRequestText(handshakeReq, redact)}\n\nHandshake ${res.statusCode} ${res.statusMessage ?? ''}\n${lines.join('\n')}` });
     });
     ws.on('open', () => {
       if (!mine()) return;
@@ -209,7 +212,7 @@ export class WsSession {
       const done = () => {
         const body = Buffer.concat(chunks).subarray(0, 4096).toString('utf8');
         const loc = res.headers.location ? ` Location: ${redact(String(res.headers.location))} (redirects are not followed for WebSocket).` : '';
-        this.err(`Server refused the WebSocket upgrade: HTTP ${res.statusCode} ${res.statusMessage ?? ''}.${loc}${body ? `\n${redact(body)}` : ''}`);
+        this.err(`Server refused the WebSocket upgrade: HTTP ${res.statusCode} ${res.statusMessage ?? ''}.${loc}${body ? `\n${redact(body)}` : ''}\n\n${handshakeRequestText(_req, redact)}`);
         ws.terminate();
         this.ws = undefined;
         this.setState('closed', { status: res.statusCode });
@@ -313,4 +316,23 @@ export function friendlyWsError(e: Error): string {
   }
   if (/handshake has timed out/i.test(msg)) return `Connection timed out (opening handshake). Detail: ${msg}`;
   return msg;
+}
+
+const MASK = '\u2022\u2022\u2022\u2022\u2022\u2022';
+/** Credential-bearing request headers: masked by name (Sec-WebSocket-Key is a random nonce and is shown). */
+const SECRET_HEADER = /^(authorization|proxy-authorization|cookie|x-api-key|api-key|apikey|x-auth-token)$|token|secret|password|session|(?<!^sec-websocket-)key$/i;
+
+/** A request header value for display: secrets masked by name (scheme word kept), everything redacted. */
+export function maskRequestHeader(name: string, value: string, redact: (s: string) => string): string {
+  if (!SECRET_HEADER.test(name)) return redact(value);
+  if (/^cookie$/i.test(name)) return value.split(/;\s*/).map((c) => (c.includes('=') ? `${c.slice(0, c.indexOf('='))}=${MASK}` : MASK)).join('; ');
+  const m = /^(Bearer|Basic|Digest|Token|AWS4-HMAC-SHA256)\s+/i.exec(value);
+  return m ? `${m[1]} ${MASK}` : MASK;
+}
+
+/** "Handshake request" block: request line and the headers actually written by the client (masked). */
+export function handshakeRequestText(req: Pick<ClientRequest, 'method' | 'path' | 'getHeaders'> | undefined, redact: (s: string) => string): string {
+  if (!req) return 'Handshake request: not available';
+  const lines = Object.entries(req.getHeaders()).map(([k, v]) => `${k}: ${maskRequestHeader(k, Array.isArray(v) ? v.join(', ') : String(v ?? ''), redact)}`);
+  return `Handshake request\n${req.method} ${redact(req.path)} HTTP/1.1\n${lines.join('\n')}`;
 }

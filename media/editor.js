@@ -106,7 +106,7 @@
   let autoTimer;
   let autoBox = null;
   function scheduleAutoHeaders() {
-    if (!req || isStream()) return;
+    if (!req || isGrpc() || isSio()) return;
     clearTimeout(autoTimer);
     autoTimer = setTimeout(() => vscode.postMessage({ type: 'autoHeaders', request: req }), 250);
   }
@@ -603,7 +603,9 @@
 
   function headersPane() {
     const table = kvTable(req.headers, ['header', 'value']);
-    if (isStream()) return table;
+    if (isGrpc() || isSio()) return h('div', null, table, h('p', { class: 'muted' }, isGrpc()
+      ? 'Sent as gRPC metadata. HTTP/2 and gRPC add their own headers (content-type application/grpc, te, user-agent); they are not listed here yet.'
+      : 'Sent with the Socket.IO (engine.io) handshake, which adds its own headers and query parameters; they are not listed here yet.'));
     autoBox = h('div', { class: 'auto-headers' });
     paintAutoHeaders();
     scheduleAutoHeaders();

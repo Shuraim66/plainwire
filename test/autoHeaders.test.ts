@@ -76,8 +76,10 @@ describe('autoHeaders: computed values', () => {
     expect(get(autoHeaders(mk(), []), 'cookie')).toBeUndefined();
   });
 
-  it('non-HTTP protocols have no auto list', () => {
-    expect(autoHeaders(mk({ protocol: 'websocket', url: 'wss://x' }), [])).toEqual([]);
+  it('Socket.IO and gRPC have no auto list; WebSocket lists its handshake headers', () => {
+    expect(autoHeaders(mk({ protocol: 'socketio', url: 'http://x' }), [])).toEqual([]);
+    expect(autoHeaders(mk({ protocol: 'grpc', url: 'grpc://x' }), [])).toEqual([]);
+    expect(autoHeaders(mk({ protocol: 'websocket', url: 'wss://x' }), []).map((r) => r.name)).toEqual(['Host', 'Connection', 'Upgrade', 'Sec-WebSocket-Version', 'Sec-WebSocket-Key']);
   });
 });
 

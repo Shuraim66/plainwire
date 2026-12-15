@@ -69,3 +69,14 @@ describe('webview: binary frame Message / Hexdump toggle', () => {
     await h.close();
   });
 });
+
+describe('handshake request header masking', () => {
+  it('masks credentials by name, keeps the scheme word and cookie names, shows the WebSocket key', async () => {
+    const { maskRequestHeader } = await import('../src/stream/websocket');
+    expect(maskRequestHeader('Authorization', 'Bearer abc', id)).toBe('Bearer ••••••');
+    expect(maskRequestHeader('X-API-Key', 'abc', id)).toBe('••••••');
+    expect(maskRequestHeader('Cookie', 'a=1; b=2', id)).toBe('a=••••••; b=••••••');
+    expect(maskRequestHeader('Sec-WebSocket-Key', 'dGhlIHNhbXBsZSBub25jZQ==', id)).toBe('dGhlIHNhbXBsZSBub25jZQ==');
+    expect(maskRequestHeader('X-Trace', 'has s3cr3t', (t) => t.replace('s3cr3t', '***'))).toBe('has ***');
+  });
+});

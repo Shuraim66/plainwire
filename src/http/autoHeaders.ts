@@ -42,6 +42,7 @@ function maskCookies(header: string): string {
  * appear: Authorization and Cookie values are masked.
  */
 export function autoHeaders(req: ApiRequest, maps: VarMap[], opts: { cookieHeader?: string } = {}): AutoHeader[] {
+  if (req.protocol === 'websocket' || req.protocol === 'sse') return streamAutoHeaders(req, maps);
   if (req.protocol && req.protocol !== 'http') return [];
   const built = buildRequest(req, maps);
   const explicit = req.headers.filter((h) => h.enabled !== false && h.name.trim() !== '');
@@ -111,5 +112,52 @@ export function autoHeaders(req: ApiRequest, maps: VarMap[], opts: { cookieHeade
   }
 
   if (opts.cookieHeader) add('Cookie', maskCookies(opts.cookieHeader), own.has('cookie') ? 'Cookie jar: merged into yours (your cookie wins on a name clash)' : 'Cookie jar', false);
+  return out;
+}
+
+/**
+ * WebSocket handshake / SSE request headers added on top of the Headers tab
+ * (checked on the wire in test/autoHeaders-stream.test.ts). WebSocket: the
+ * `ws` client's upgrade headers. SSE: Node's fetch defaults plus the
+ * Accept / Cache-Control / User-Agent Plainwire sets. Socket.IO and gRPC are
+ * not listed (engine.io and HTTP/2 add their own).
+ */
+function streamAutoHeaders(req: ApiRequest, maps: VarMap[]): AutoHeader[] {
+  const built = buildRequest({ ...req, method: 'GET', body: { type: 'none' } }, maps);
+  const own = new Set(req.headers.filter((h) => h.enabled !== false && h.name.trim() !== '').map((h) => h.name.trim().toLowerCase()));
+  const out: AutoHeader[] = [];
+  const add = (name: string, value: string, note?: string, overridable = true) => {
+    const h: AutoHeader = { name, value };
+    if (overridable && own.has(name.toLowerCase())) h.overridden = true;
+    if (note) h.note = note;
+    out.push(h);
+  };
+  let host = '<from the URL>';
+  try { if (built.url) host = new URL(built.url.replace(/^ws(s?):/i, 'http$1:')).host || host; } catch { /* placeholder */ }
+  if (req.protocol === 'websocket') {
+    const ws = 'WebSocket handshake (ws library); yours is not sent';
+    add('Host', host, 'From the URL', false);
+    add('Connection', 'Upgrade', ws, false);
+    add('Upgrade', 'websocket', ws, false);
+    add('Sec-WebSocket-Version', '13', ws, false);
+    add('Sec-WebSocket-Key', '<random, generated per connection>', ws, false);
+    const subs = req.websocket?.subprotocols ?? [];
+    if (subs.length) add('Sec-WebSocket-Protocol', subs.join(','), 'Settings tab: subprotocols', false);
+  } else {
+    add('Host', host, 'From the URL', false);
+    add('User-Agent', PLAINWIRE_USER_AGENT, 'Plainwire');
+    add('Accept', 'text/event-stream', 'Plainwire (SSE)');
+    add('Cache-Control', 'no-cache', 'Plainwire (SSE)');
+    add('Accept-Encoding', 'gzip, deflate', 'Node\'s fetch');
+    add('Accept-Language', '*', 'Node\'s fetch');
+    add('Sec-Fetch-Mode', 'cors', 'Node\'s fetch');
+    add('Connection', 'keep-alive', 'Node\'s fetch');
+  }
+  const a = req.auth;
+  if (a.type === 'basic') add('Authorization', `Basic ${MASK}`, 'Auth tab (Basic)');
+  else if (a.type === 'bearer') {
+    const prefix = a.prefix === undefined ? 'Bearer' : a.prefix;
+    add('Authorization', prefix ? `${prefix} ${MASK}` : MASK, 'Auth tab (Bearer)');
+  } else if (a.type === 'oauth2') add('Authorization', `Bearer ${MASK}`, 'Auth tab (OAuth2) replaces your Authorization header', false);
   return out;
 }

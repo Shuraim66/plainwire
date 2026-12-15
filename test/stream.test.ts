@@ -258,6 +258,14 @@ describe('WebSocket session (local server)', () => {
     expect(all).not.toContain(SECRET);
     expect(c.events.filter((e) => e.kind === 'received')[0].text).toBe(`you sent auth ${REDACTED}`);
     expect(c.events.filter((e) => e.kind === 'sent')[1].text).toBe(`I typed ${REDACTED} myself`);
+    // Handshake INFO shows the sent request headers too, with the credential masked.
+    const hs = c.events.find((e) => e.kind === 'info' && /Handshake request/.test(e.text))!.text;
+    expect(hs).toMatch(/^Handshake request\nGET \/private HTTP\/1\.1\n/);
+    expect(hs).toContain('authorization: Bearer \u2022\u2022\u2022\u2022\u2022\u2022');
+    expect(hs).toContain('sec-websocket-version: 13');
+    expect(hs).toMatch(/sec-websocket-key: [A-Za-z0-9+/=]{24}/);
+    expect(hs).toMatch(/upgrade: websocket/i);
+    expect(hs).toMatch(/Handshake 101/);
     s.dispose();
   });
 
