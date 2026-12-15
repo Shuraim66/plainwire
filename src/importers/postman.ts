@@ -2,6 +2,7 @@
  * Postman Collection v2.1 (and v2.0) importer, plus Postman environment files.
  * Read-only. Folder/collection auth is inherited the way Postman does it.
  */
+import { mapStreamingRequest } from './stream';
 import { ApiRequest, FormField, HTTP_METHODS, HttpMethod, KeyValue, MAX_REDIRECTS_LIMIT, newRequest, OAuth2Auth, RequestAuth, RequestSettings } from '../model/schema';
 import { convertPostmanTestScript, ExpectBuilder } from './assertions';
 import { emptyResult, fileImportNote, ImportEnvironment, ImportFolder, ImportResult } from './types';
@@ -281,7 +282,7 @@ export function convertPostmanRequest(item: Any, inherited: RequestAuth, warn: (
   if (examples) warn(`"${name}": ${examples} saved example response(s) not imported.`);
   const desc = typeof r.description === 'string' ? r.description : s(r.description?.content);
   if (desc.trim()) req.docs = desc.trim();
-  return req;
+  return mapStreamingRequest(req, 'Postman', warn);
 }
 
 function scriptCode(e: Any): string {

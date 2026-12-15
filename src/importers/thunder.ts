@@ -11,6 +11,7 @@
  *                one request JSON file per request; environments/tc_env_*.json
  * See docs/THUNDER_FORMAT.md for the evidence behind these shapes.
  */
+import { mapStreamingRequest } from './stream';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { ApiRequest, BodyType, FormField, HTTP_METHODS, HttpMethod, KeyValue, newRequest, OAuth2Auth, RequestAuth } from '../model/schema';
@@ -242,7 +243,7 @@ export function convertThunderRequest(r: Any, chain: Settings[], warn: (m: strin
   const docs = lines(r.docs).trim();
   if (docs) req.docs = docs;
   if (typeof r.sortNum === 'number') req.seq = r.sortNum;
-  return req;
+  return mapStreamingRequest(req, 'Thunder Client', warn);
 }
 
 /** Thunder stores scripts as { runFilters, inlineScripts[{script}] } or strings; empty containers are not scripts. */
