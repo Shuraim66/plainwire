@@ -4,7 +4,7 @@ import { assertSafeTarget } from '../model/safefs';
 import * as vscode from 'vscode';
 import { emptyEnvironments, ENV_FILE, EnvironmentsFile, parseEnvironments, resolveVarMaps, serializeEnvironments } from '../model/environments';
 import { slugify } from '../model/schema';
-import { parseDotenv, VarMap } from '../model/variables';
+import { DYNAMIC_VARS, parseDotenv, VarMap } from '../model/variables';
 
 const ACTIVE_KEY = 'plainwire.activeEnvironment';
 
@@ -139,12 +139,13 @@ export class EnvManager implements vscode.Disposable {
 
   fileVarMaps(): VarMap[] {
     const active = this.active;
-    return resolveVarMaps({
+    // DYNAMIC_VARS last: {{$uuid}} etc. resolve on send; a user variable of the same name wins.
+    return [...resolveVarMaps({
       envFile: this.readEnvFile().file,
       active,
       dotenv: this.readDotenv('.env'),
       dotenvActive: active ? this.readDotenv(`.env.${slugify(active)}`) ?? (/^[A-Za-z0-9_.-]+$/.test(active) && !active.includes('..') ? this.readDotenv(`.env.${active}`) : undefined) : undefined,
-    });
+    }), DYNAMIC_VARS];
   }
 
   async pick(): Promise<void> {

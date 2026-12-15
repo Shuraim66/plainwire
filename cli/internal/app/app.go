@@ -399,7 +399,7 @@ func loadVars(c config, env Env) ([]model.VarMap, *runner.Redactor, error) {
 		return nil, red, err
 	}
 	red.AddMap(base, false)
-	maps = append(maps, base)
+	maps = append(maps, base, model.DynamicVars) // {{$uuid}} etc. on send; any real variable wins
 	return maps, red, nil
 }
 

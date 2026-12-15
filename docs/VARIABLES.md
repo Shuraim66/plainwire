@@ -54,3 +54,18 @@ The Go CLI reads `pathParams` and resolves them the same way (shared golden case
 ## Relative servers on import
 
 When an OpenAPI or Swagger import has a relative server (for example swaggo's `basePath: /api/v1` with no `host`), Plainwire asks for the server origin (default `http://localhost:8080`) and stores `origin + /api/v1` as the environment's `baseUrl`. Pressing Esc keeps the relative value; fix it later in the Environments view.
+
+## Dynamic variables
+
+Evaluated fresh for every occurrence, on every send (extension, collection runner, load test and CLI):
+
+| Variable | Value |
+| --- | --- |
+| `{{$uuid}}` | a random UUID (v4) |
+| `{{$guid}}` | same as `$uuid` (Postman name) |
+| `{{$timestamp}}` | Unix time in seconds |
+| `{{$randomInt}}` | an integer from 0 to 1000 |
+| `{{$vu}}` | load test: the VU number (1-based); otherwise 1 |
+| `{{$iteration}}` | load test: the iteration of that VU (1-based); otherwise 1 |
+
+They work in the URL, headers, body and auth, anywhere `{{variables}}` resolve. An environment or `.env` variable with the same name wins. An unknown `{{$name}}` is an unresolved variable: the send is blocked, as for any other unresolved variable. Copy as cURL and code snippets keep `{{$uuid}}` as text, like every other variable.

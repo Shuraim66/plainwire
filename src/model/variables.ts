@@ -10,20 +10,70 @@ export interface SubstituteResult {
 }
 
 /**
+ * Marker map that turns on dynamic variables ({{$uuid}}, {{$guid}}, {{$timestamp}},
+ * {{$randomInt}}, {{$vu}}, {{$iteration}}) for a substitution. Send paths add it
+ * to their maps; exports (cURL, snippets) do not, so they keep {{$uuid}} as text.
+ * The key holds a NUL byte, so it can never collide with a real variable name.
+ * Mirrors model.DynamicMarker in the Go CLI (test/fixtures/parity/dynamic.json).
+ */
+export const DYNAMIC_KEY = '\u0000dynamic';
+export const DYNAMIC_VARS: VarMap = Object.freeze({ [DYNAMIC_KEY]: '1' }) as VarMap;
+
+/** Names of the built-in dynamic variables. $guid is an alias of $uuid (Postman). */
+export const DYNAMIC_NAMES = ['$uuid', '$guid', '$timestamp', '$randomInt', '$vu', '$iteration'] as const;
+export const isDynamicName = (name: string): boolean => (DYNAMIC_NAMES as readonly string[]).includes(name);
+
+/**
+ * Value of a dynamic variable, evaluated fresh at every occurrence.
+ * $vu and $iteration come from a load run (a map defining them wins); in a
+ * single send they are 1 (first VU, first iteration). Undefined for unknown names.
+ */
+export function dynamicValue(name: string): string | undefined {
+  switch (name) {
+    case '$uuid':
+    case '$guid':
+      return globalThis.crypto.randomUUID();
+    case '$timestamp':
+      return String(Math.floor(Date.now() / 1000));
+    case '$randomInt':
+      return String(Math.floor(Math.random() * 1001));
+    case '$vu':
+    case '$iteration':
+      return '1';
+    default:
+      return undefined;
+  }
+}
+
+const dynamicOn = (maps: VarMap[]) => maps.some((m) => Object.prototype.hasOwnProperty.call(m, DYNAMIC_KEY));
+
+/**
  * Replace {{name}} with values from the first map (in order) that defines it.
- * Unknown variables are left untouched and reported in `missing`.
- * Substitution is single-pass: values are not re-expanded (no recursion loops).
+ * With DYNAMIC_VARS among the maps, {{$uuid}} and the other built-ins are
+ * generated fresh per occurrence (a map that defines the name still wins).
+ * Unknown variables, including unknown {{$names}}, are left untouched and
+ * reported in `missing`. Single-pass: values are not re-expanded.
  */
 export function substitute(text: string, ...maps: VarMap[]): SubstituteResult {
   const missing: string[] = [];
+  const dyn = dynamicOn(maps);
   const out = text.replace(VAR_RE, (whole, name: string) => {
     for (const m of maps) {
       if (Object.prototype.hasOwnProperty.call(m, name)) return m[name];
+    }
+    if (dyn) {
+      const v = dynamicValue(name);
+      if (v !== undefined) return v;
     }
     if (!missing.includes(name)) missing.push(name);
     return whole;
   });
   return { text: out, missing };
+}
+
+/** True when `name` resolves in these maps (incl. dynamic built-ins when enabled). */
+export function isDefined(name: string, ...maps: VarMap[]): boolean {
+  return maps.some((m) => Object.prototype.hasOwnProperty.call(m, name)) || (dynamicOn(maps) && isDynamicName(name));
 }
 
 export function listVariables(text: string): string[] {

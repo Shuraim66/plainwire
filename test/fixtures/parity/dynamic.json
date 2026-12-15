@@ -1,0 +1,12 @@
+{
+  "names": ["$uuid", "$guid", "$timestamp", "$randomInt", "$vu", "$iteration"],
+  "formats": [
+    { "text": "{{$uuid}}", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
+    { "text": "{{ $guid }}", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
+    { "text": "{{$timestamp}}", "pattern": "^[0-9]{10}$" },
+    { "text": "{{$randomInt}}", "pattern": "^(?:[0-9]|[1-9][0-9]{1,2}|1000)$" },
+    { "text": "vu={{$vu}} it={{$iteration}}", "pattern": "^vu=1 it=1$" }
+  ],
+  "unknown": ["$foo", "$UUID", "$randomint", "$", "$timestamp2"],
+  "userWins": { "vars": { "$uuid": "fixed" }, "text": "{{$uuid}}", "want": "fixed" }
+}

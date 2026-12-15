@@ -3,7 +3,7 @@
  * media/editor.js mirrors tokenize() (it is a plain browser script, not bundled);
  * keep the regex in sync with model/variables.ts VAR_RE.
  */
-import { looksSecret, VarMap } from './variables';
+import { isDefined, looksSecret, VarMap } from './variables';
 
 export type Token = { kind: 'text'; text: string } | { kind: 'var'; text: string; name: string };
 
@@ -40,6 +40,10 @@ export function describeVars(names: string[], ...maps: VarMap[]): VarInfo[] {
   for (const name of [...new Set(names)]) {
     const secret = looksSecret(name);
     const map = maps.find((m) => Object.prototype.hasOwnProperty.call(m, name));
+    if (!map && isDefined(name, ...maps)) {
+      out.push({ name, resolved: true, preview: 'dynamic: a new value for every request', secret: false });
+      continue;
+    }
     if (!map) {
       out.push({ name, resolved: false, preview: '', secret });
       continue;
@@ -57,7 +61,7 @@ export function unresolvedVars(texts: string[], ...maps: VarMap[]): string[] {
   for (const t of texts) {
     for (const tok of tokenize(t)) {
       if (tok.kind !== 'var' || seen.includes(tok.name)) continue;
-      if (!maps.some((m) => Object.prototype.hasOwnProperty.call(m, tok.name))) seen.push(tok.name);
+      if (!isDefined(tok.name, ...maps)) seen.push(tok.name);
     }
   }
   return seen;

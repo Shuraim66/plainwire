@@ -11,11 +11,13 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/Shuraim66/plainwire/cli/internal/discover"
+	"github.com/Shuraim66/plainwire/cli/internal/model"
 	"github.com/Shuraim66/plainwire/cli/internal/runner"
 	"golang.org/x/time/rate"
 )
@@ -230,6 +232,7 @@ func Run(ctx context.Context, items []discover.Item, o runner.Options, c Config)
 		go func(idx int) {
 			defer wg.Done()
 			attempts := 0
+			iteration := 0
 			vo := o
 			vo.Pace = func(pc context.Context) error {
 				err := o.Pace(pc)
@@ -250,6 +253,9 @@ func Run(ctx context.Context, items []discover.Item, o runner.Options, c Config)
 				}
 				before := attempts
 				vo.Captured = nil // fresh per iteration
+				// {{$vu}} (1-based VU number) and {{$iteration}} (1-based, per VU); dynamic built-ins always on in a load run.
+				iteration++
+				vo.Maps = append([]model.VarMap{{"$vu": strconv.Itoa(idx + 1), "$iteration": strconv.Itoa(iteration), model.DynamicKey: "1"}}, o.Maps...)
 				// In-flight requests finish with their own timeout; only new sends stop.
 				s := runner.Run(ctx, items, vo)
 				if record(s.Results) && attempts > before {

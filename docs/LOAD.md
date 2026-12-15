@@ -40,7 +40,7 @@ Progress goes to stderr every 5 seconds. Exit code 0 means no errors, 1 means er
 - The run is then pinned to exactly those origins. A redirect or captured value cannot move load to another host: such requests fail with "not in --allow-host".
 - A URL whose host does not resolve (`{{baseUrl}}` missing) is refused before anything is sent.
 - **Hard caps** (not configurable above these):
-  - `--vus` 1 to 100;
+  - `--vus` 1 to 1000 (above 100: a high-load warning on stderr; the extension asks for a confirmation even for loopback);
   - `--duration` 1s to 10m;
   - `--rps` 0 (no cap) to 1000;
   - at most 1,000,000 requests per test.
@@ -50,7 +50,13 @@ Progress goes to stderr every 5 seconds. Exit code 0 means no errors, 1 means er
 
 | Flag | Default | |
 | --- | --- | --- |
-| `--vus n` | 1 | Virtual users (1 to 100) |
+| `--vus n` | 1 | Virtual users, or peak VUs for spike/peak (1 to 1000) |
+| `--profile p` | fixed | `fixed`, `ramp`, `spike` or `peak` (see Profiles) |
+| `--ramp-up d` / `--ramp-down d` | 0 | ramp profile: time from 0 to `--vus`, and back to 0 |
+| `--base-vus n` | vus/10 | spike/peak profile: baseline VUs |
+| `--iterations n` | | fixed profile: run n iterations (loops over all requests, all VUs) instead of a duration; `--duration` is then the time limit |
+| `--think-time d` | 0 | pause after each iteration, per VU (max 1m) |
+| `--threshold-p95 ms` | | fail (exit 1) when p95 latency is above this |
 | `--duration d` | 10s | Test length (1s to 10m) |
 | `--rps n` | 0 | Total request-rate cap (0 = none, max 1000) |
 | `--allow-host origin` | | Origin allowed to receive load (repeatable). Needed for non-loopback hosts without a terminal |
@@ -93,3 +99,20 @@ The run loop is a TypeScript port (`src/load/engine.ts`). The Go engine cannot r
 | Progress | stderr every 5 s | chart and cards every 1 s |
 | Report output | table or JSON, `--output` | panel only, no file written |
 | User-Agent | `plainwire-cli/<v> (load)` | `Plainwire/<v>` |
+
+## Profiles (CLI and extension, shared golden cases in test/fixtures/parity/load.json)
+
+The target VU count moves linearly between stages (k6 style). A VU above the current target finishes its iteration and waits.
+
+| Profile | Stages |
+| --- | --- |
+| Fixed | `--vus` for `--duration` (or `--iterations`) |
+| Ramp up | 0 to `--vus` over `--ramp-up`, hold for `--duration`, down to 0 over `--ramp-down` (total 1s to 10m) |
+| Spike | base for 20% of `--duration`, jump to `--vus` in 5%, hold 20%, drop to base in 5%, base for 50% |
+| Peak | base to `--vus` over 30%, hold 40%, back to base over 30% |
+
+`--threshold-p95` adds a PASS/FAIL verdict: PASS when requests completed and p95 <= the threshold. A FAIL exits 1, like errors. The extension shows the same verdict and a per-request table (total, req/s, avg, min, max, 90th, error %). The chart has a latency metric dropdown (Avg, Min, Max, 99th, 95th, 90th) and updates every second.
+
+Dynamic variables in a load run: `{{$vu}}` is the VU number (1-based) and `{{$iteration}}` the iteration of that VU (1-based); `{{$uuid}}` is new for every request, so an `Idempotency-Key: {{$uuid}}` header really sends distinct keys. See docs/VARIABLES.md.
+
+Caps are unchanged apart from VUs: 10 minutes, 1000 req/s, 1,000,000 requests.

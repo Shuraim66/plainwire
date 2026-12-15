@@ -11,7 +11,7 @@
  * for the chart.
  */
 import { ApiRequest, isStreaming } from '../model/schema';
-import { VarMap } from '../model/variables';
+import { DYNAMIC_KEY, VarMap } from '../model/variables';
 import { Sender } from '../http/send';
 import { buildRequest } from '../http/build';
 import { RunItem, runCollection, RunResult } from '../runner/runner';
@@ -241,6 +241,7 @@ export async function runLoad(items: RunItem[], o: LoadOptions): Promise<LoadRep
 
   const vu = async (index: number) => {
     let active = false;
+    let iteration = 0;
     try {
       while (!isOver()) {
         // Above the profile's current target: wait (ramp-up not reached yet, or ramping down).
@@ -252,7 +253,9 @@ export async function runLoad(items: RunItem[], o: LoadOptions): Promise<LoadRep
         if (!claim()) break;
         if (!active) { activeVus++; active = true; }
         let reached = 0;
-        await runCollection(runItems, o.maps, o.send, {
+        // {{$vu}} (1-based VU number) and {{$iteration}} (1-based, per VU); dynamic built-ins always on in a load run.
+        const vuMap: VarMap = { $vu: String(index + 1), $iteration: String(++iteration), [DYNAMIC_KEY]: '1' };
+        await runCollection(runItems, [vuMap, ...o.maps], o.send, {
           timeoutMs: o.timeoutMs,
           tokenCache,
           redactor,
