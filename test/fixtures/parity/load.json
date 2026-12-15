@@ -1,10 +1,11 @@
 {
   "caps": {
-    "maxVus": 100,
+    "maxVus": 1000,
     "minDurationSeconds": 1,
     "maxDurationSeconds": 600,
     "maxRps": 1000,
-    "maxRequests": 1000000
+    "maxRequests": 1000000,
+    "warnVus": 100
   },
   "validate": [
     {
@@ -20,16 +21,22 @@
       "error": null
     },
     {
+      "vus": 1000,
+      "durationSeconds": 10,
+      "rps": 0,
+      "error": null
+    },
+    {
       "vus": 0,
       "durationSeconds": 10,
       "rps": 0,
-      "error": "--vus must be 1 to 100"
+      "error": "--vus must be 1 to 1000"
     },
     {
-      "vus": 101,
+      "vus": 1001,
       "durationSeconds": 10,
       "rps": 0,
-      "error": "--vus must be 1 to 100"
+      "error": "--vus must be 1 to 1000"
     },
     {
       "vus": 1,
@@ -192,6 +199,499 @@
       ],
       "p": 67,
       "want": 30
+    }
+  ],
+  "schedules": [
+    {
+      "profile": {
+        "kind": "fixed",
+        "vus": 5,
+        "durationSeconds": 10,
+        "rps": 0
+      },
+      "startVus": 5,
+      "stages": [
+        [
+          10,
+          5
+        ]
+      ],
+      "totalSeconds": 10,
+      "maxVus": 5,
+      "at": [
+        [
+          0,
+          5
+        ],
+        [
+          9.9,
+          5
+        ],
+        [
+          10,
+          5
+        ]
+      ]
+    },
+    {
+      "profile": {
+        "kind": "ramp",
+        "vus": 10,
+        "durationSeconds": 20,
+        "rampUpSeconds": 10,
+        "rampDownSeconds": 5,
+        "rps": 0
+      },
+      "startVus": 0,
+      "stages": [
+        [
+          10,
+          10
+        ],
+        [
+          20,
+          10
+        ],
+        [
+          5,
+          0
+        ]
+      ],
+      "totalSeconds": 35,
+      "maxVus": 10,
+      "at": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          4.9,
+          5
+        ],
+        [
+          5,
+          5
+        ],
+        [
+          9.99,
+          10
+        ],
+        [
+          10,
+          10
+        ],
+        [
+          29.9,
+          10
+        ],
+        [
+          30,
+          10
+        ],
+        [
+          32.5,
+          5
+        ],
+        [
+          34.9,
+          0
+        ],
+        [
+          35,
+          0
+        ]
+      ]
+    },
+    {
+      "profile": {
+        "kind": "ramp",
+        "vus": 4,
+        "durationSeconds": 5,
+        "rampUpSeconds": 0,
+        "rampDownSeconds": 0,
+        "rps": 0
+      },
+      "startVus": 0,
+      "stages": [
+        [
+          5,
+          4
+        ]
+      ],
+      "totalSeconds": 5,
+      "maxVus": 4,
+      "at": [
+        [
+          0,
+          0
+        ],
+        [
+          2.5,
+          2
+        ],
+        [
+          4.99,
+          4
+        ]
+      ]
+    },
+    {
+      "profile": {
+        "kind": "spike",
+        "vus": 100,
+        "durationSeconds": 100,
+        "baseVus": 10,
+        "rps": 0
+      },
+      "startVus": 10,
+      "stages": [
+        [
+          20,
+          10
+        ],
+        [
+          5,
+          100
+        ],
+        [
+          20,
+          100
+        ],
+        [
+          5,
+          10
+        ],
+        [
+          50,
+          10
+        ]
+      ],
+      "totalSeconds": 100,
+      "maxVus": 100,
+      "at": [
+        [
+          0,
+          10
+        ],
+        [
+          19.9,
+          10
+        ],
+        [
+          22.5,
+          55
+        ],
+        [
+          25,
+          100
+        ],
+        [
+          44.9,
+          100
+        ],
+        [
+          47.5,
+          55
+        ],
+        [
+          50,
+          10
+        ],
+        [
+          99,
+          10
+        ]
+      ]
+    },
+    {
+      "profile": {
+        "kind": "spike",
+        "vus": 50,
+        "durationSeconds": 60,
+        "rps": 0
+      },
+      "startVus": 5,
+      "stages": [
+        [
+          12,
+          5
+        ],
+        [
+          3,
+          50
+        ],
+        [
+          12,
+          50
+        ],
+        [
+          3,
+          5
+        ],
+        [
+          30,
+          5
+        ]
+      ],
+      "totalSeconds": 60,
+      "maxVus": 50,
+      "at": [
+        [
+          0,
+          5
+        ],
+        [
+          13.5,
+          28
+        ],
+        [
+          20,
+          50
+        ]
+      ]
+    },
+    {
+      "profile": {
+        "kind": "peak",
+        "vus": 20,
+        "durationSeconds": 100,
+        "baseVus": 0,
+        "rps": 0
+      },
+      "startVus": 0,
+      "stages": [
+        [
+          30,
+          20
+        ],
+        [
+          40,
+          20
+        ],
+        [
+          30,
+          0
+        ]
+      ],
+      "totalSeconds": 100,
+      "maxVus": 20,
+      "at": [
+        [
+          0,
+          0
+        ],
+        [
+          15,
+          10
+        ],
+        [
+          30,
+          20
+        ],
+        [
+          69.9,
+          20
+        ],
+        [
+          85,
+          10
+        ],
+        [
+          99.9,
+          0
+        ]
+      ]
+    }
+  ],
+  "validateProfile": [
+    {
+      "profile": {
+        "kind": "fixed",
+        "vus": 1000,
+        "durationSeconds": 600,
+        "rps": 1000,
+        "iterations": 1000000,
+        "thinkTimeMs": 60000,
+        "p95ThresholdMs": 600000
+      },
+      "error": null
+    },
+    {
+      "profile": {
+        "kind": "burst",
+        "vus": 1,
+        "durationSeconds": 10,
+        "rps": 0
+      },
+      "error": "--profile must be fixed, ramp, spike or peak"
+    },
+    {
+      "profile": {
+        "kind": "fixed",
+        "vus": 1001,
+        "durationSeconds": 10,
+        "rps": 0
+      },
+      "error": "--vus must be 1 to 1000"
+    },
+    {
+      "profile": {
+        "kind": "ramp",
+        "vus": 10,
+        "durationSeconds": 0,
+        "rampUpSeconds": 30,
+        "rampDownSeconds": 30,
+        "rps": 0
+      },
+      "error": null
+    },
+    {
+      "profile": {
+        "kind": "ramp",
+        "vus": 10,
+        "durationSeconds": 0,
+        "rps": 0
+      },
+      "error": "--ramp-up, --duration (hold) and --ramp-down must each be 0 or more and total 1s to 10m0s"
+    },
+    {
+      "profile": {
+        "kind": "ramp",
+        "vus": 10,
+        "durationSeconds": 500,
+        "rampUpSeconds": 60,
+        "rampDownSeconds": 60,
+        "rps": 0
+      },
+      "error": "--ramp-up, --duration (hold) and --ramp-down must each be 0 or more and total 1s to 10m0s"
+    },
+    {
+      "profile": {
+        "kind": "ramp",
+        "vus": 10,
+        "durationSeconds": 10,
+        "rampUpSeconds": -1,
+        "rps": 0
+      },
+      "error": "--ramp-up, --duration (hold) and --ramp-down must each be 0 or more and total 1s to 10m0s"
+    },
+    {
+      "profile": {
+        "kind": "fixed",
+        "vus": 10,
+        "durationSeconds": 10,
+        "rampUpSeconds": 5,
+        "rps": 0
+      },
+      "error": "--ramp-up and --ramp-down only work with the ramp profile"
+    },
+    {
+      "profile": {
+        "kind": "spike",
+        "vus": 10,
+        "durationSeconds": 0.5,
+        "rps": 0
+      },
+      "error": "--duration must be 1s to 10m0s"
+    },
+    {
+      "profile": {
+        "kind": "spike",
+        "vus": 10,
+        "durationSeconds": 60,
+        "baseVus": 11,
+        "rps": 0
+      },
+      "error": "--base-vus must be 0 to --vus"
+    },
+    {
+      "profile": {
+        "kind": "fixed",
+        "vus": 10,
+        "durationSeconds": 60,
+        "baseVus": 1,
+        "rps": 0
+      },
+      "error": "--base-vus only works with the spike and peak profiles"
+    },
+    {
+      "profile": {
+        "kind": "ramp",
+        "vus": 10,
+        "durationSeconds": 60,
+        "iterations": 5,
+        "rps": 0
+      },
+      "error": "--iterations only works with the fixed profile"
+    },
+    {
+      "profile": {
+        "kind": "fixed",
+        "vus": 10,
+        "durationSeconds": 60,
+        "iterations": 0,
+        "rps": 0
+      },
+      "error": "--iterations must be 1 to 1000000"
+    },
+    {
+      "profile": {
+        "kind": "fixed",
+        "vus": 10,
+        "durationSeconds": 60,
+        "thinkTimeMs": 60001,
+        "rps": 0
+      },
+      "error": "--think-time must be 0 to 1m0s"
+    },
+    {
+      "profile": {
+        "kind": "peak",
+        "vus": 10,
+        "durationSeconds": 60,
+        "rps": 1001
+      },
+      "error": "--rps must be 0 (no limit) to 1000"
+    },
+    {
+      "profile": {
+        "kind": "fixed",
+        "vus": 10,
+        "durationSeconds": 60,
+        "rps": 0,
+        "p95ThresholdMs": 0
+      },
+      "error": "--threshold-p95 must be more than 0 and at most 600000 ms"
+    }
+  ],
+  "threshold": [
+    {
+      "p95Ms": 120.5,
+      "requests": 100,
+      "thresholdMs": 200,
+      "pass": true
+    },
+    {
+      "p95Ms": 200,
+      "requests": 100,
+      "thresholdMs": 200,
+      "pass": true
+    },
+    {
+      "p95Ms": 200.01,
+      "requests": 100,
+      "thresholdMs": 200,
+      "pass": false
+    },
+    {
+      "p95Ms": 0,
+      "requests": 0,
+      "thresholdMs": 200,
+      "pass": false
     }
   ]
 }

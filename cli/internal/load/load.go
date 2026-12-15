@@ -22,7 +22,8 @@ import (
 
 // Hard caps (not configurable above these).
 const (
-	MaxVUs         = 100
+	MaxVUs         = 1000
+	WarnVUs        = 100
 	MaxDuration    = 10 * time.Minute
 	MinDuration    = time.Second
 	MaxRPS         = 1000
@@ -37,6 +38,8 @@ type Config struct {
 	Duration time.Duration
 	// RPS caps the total request rate across all VUs (0: as fast as the VUs go).
 	RPS int
+	// Profile, if set, replaces VUs, Duration and RPS (a fixed profile is built from them otherwise).
+	Profile *Profile
 	// Progress, if set, is called about every interval with live counters.
 	Progress         func(elapsed time.Duration, requests, errors int64)
 	ProgressInterval time.Duration
@@ -57,18 +60,33 @@ func (c Config) Validate() error {
 
 // Report summarises a load test. Latencies are in milliseconds.
 type Report struct {
-	VUs              int            `json:"vus"`
-	DurationSeconds  float64        `json:"durationSeconds"`
-	TargetRPS        int            `json:"targetRps,omitempty"`
-	Requests         int            `json:"requests"`
-	Errors           int            `json:"errors"`
-	ErrorRate        float64        `json:"errorRate"`
-	RPS              float64        `json:"rps"`
-	LatencyMs        Latency        `json:"latencyMs"`
-	Status           map[string]int `json:"status"`
-	TopErrors        []ErrorCount   `json:"topErrors,omitempty"`
-	Skipped          int            `json:"skipped,omitempty"`
-	StoppedAtRequest bool           `json:"stoppedAtRequestCap,omitempty"`
+	Profile          string           `json:"profile"`
+	MaxVUs           int              `json:"maxVus"`
+	Iterations       int              `json:"iterations"`
+	VUs              int              `json:"vus"`
+	DurationSeconds  float64          `json:"durationSeconds"`
+	TargetRPS        int              `json:"targetRps,omitempty"`
+	Requests         int              `json:"requests"`
+	Errors           int              `json:"errors"`
+	ErrorRate        float64          `json:"errorRate"`
+	RPS              float64          `json:"rps"`
+	LatencyMs        Latency          `json:"latencyMs"`
+	Status           map[string]int   `json:"status"`
+	TopErrors        []ErrorCount     `json:"topErrors,omitempty"`
+	Skipped          int              `json:"skipped,omitempty"`
+	StoppedAtRequest bool             `json:"stoppedAtRequestCap,omitempty"`
+	PerRequest       []RequestStats   `json:"perRequest"`
+	Threshold        *ThresholdResult `json:"threshold,omitempty"`
+}
+
+// RequestStats are the numbers of one request (item) of the collection.
+type RequestStats struct {
+	Name      string  `json:"name"`
+	Requests  int     `json:"requests"`
+	Errors    int     `json:"errors"`
+	ErrorRate float64 `json:"errorRate"`
+	RPS       float64 `json:"rps"`
+	LatencyMs Latency `json:"latencyMs"`
 }
 
 // Latency percentiles over every completed request (sent or not).
@@ -76,6 +94,7 @@ type Latency struct {
 	Min  float64 `json:"min"`
 	Mean float64 `json:"mean"`
 	P50  float64 `json:"p50"`
+	P90  float64 `json:"p90"`
 	P95  float64 `json:"p95"`
 	P99  float64 `json:"p99"`
 	Max  float64 `json:"max"`
@@ -88,19 +107,28 @@ type ErrorCount struct {
 }
 
 // Run executes the load test. o is used like runner.Run options (hosts,
-// redactor, variables...); each VU loop gets fresh captured variables.
+// redactor, variables...); each iteration gets fresh captured variables.
+// Schedule(profile).MaxVUs goroutines run; a VU above the current target VU
+// count (VUsAt) waits instead of sending.
 func Run(ctx context.Context, items []discover.Item, o runner.Options, c Config) (Report, error) {
-	if err := c.Validate(); err != nil {
+	var p Profile
+	if c.Profile != nil {
+		p = *c.Profile
+	} else {
+		p = Profile{Kind: KindFixed, VUs: c.VUs, Duration: c.Duration, RPS: c.RPS}
+	}
+	if err := p.Validate(); err != nil {
 		return Report{}, err
 	}
+	sched := ScheduleOf(p)
 	if o.Redactor == nil {
 		o.Redactor = runner.NewRedactor()
 	}
-	stopCtx, stop := context.WithTimeout(ctx, c.Duration)
+	stopCtx, stop := context.WithTimeout(ctx, time.Duration(sched.TotalSeconds*float64(time.Second)))
 	defer stop()
 	var lim *rate.Limiter
-	if c.RPS > 0 {
-		lim = rate.NewLimiter(rate.Limit(c.RPS), 1)
+	if p.RPS > 0 {
+		lim = rate.NewLimiter(rate.Limit(p.RPS), 1)
 	}
 	var started atomic.Int64 // requests admitted by Pace
 	o.Pace = func(context.Context) error {
@@ -126,18 +154,30 @@ func Run(ctx context.Context, items []discover.Item, o runner.Options, c Config)
 	reasons := map[string]int{}
 	var nReq, nErr int64
 	skipped := 0
-	record := func(rs []runner.Result) {
+	type perItem struct {
+		samples []float64
+		errors  int
+	}
+	per := make([]perItem, len(items))
+	// record adds one iteration's results; it reports whether every request ran to the end (none cut off by the stop).
+	record := func(rs []runner.Result) bool {
 		mu.Lock()
 		defer mu.Unlock()
-		for _, r := range rs {
+		complete := true
+		for i, r := range rs {
 			if r.Stopped {
+				complete = false
 				continue
 			}
 			if r.Skipped {
 				skipped++
 				continue
 			}
-			samples = append(samples, float64(r.Duration.Microseconds())/1000)
+			ms := float64(r.Duration.Microseconds()) / 1000
+			samples = append(samples, ms)
+			if i < len(per) {
+				per[i].samples = append(per[i].samples, ms)
+			}
 			atomic.AddInt64(&nReq, 1)
 			key := "error"
 			if r.Sent {
@@ -146,6 +186,9 @@ func Run(ctx context.Context, items []discover.Item, o runner.Options, c Config)
 			status[key]++
 			if !r.Passed {
 				atomic.AddInt64(&nErr, 1)
+				if i < len(per) {
+					per[i].errors++
+				}
 				reason := r.Reason
 				if reason == "" {
 					reason = "failed"
@@ -153,6 +196,7 @@ func Run(ctx context.Context, items []discover.Item, o runner.Options, c Config)
 				reasons[reason]++
 			}
 		}
+		return complete
 	}
 
 	begin := time.Now()
@@ -176,9 +220,14 @@ func Run(ctx context.Context, items []discover.Item, o runner.Options, c Config)
 		}()
 	}
 	var wg sync.WaitGroup
-	for v := 0; v < c.VUs; v++ {
+	var claimed, completed atomic.Int64
+	limit := int64(0)
+	if p.Iterations != nil {
+		limit = int64(*p.Iterations)
+	}
+	for v := 0; v < sched.MaxVUs; v++ {
 		wg.Add(1)
-		go func() {
+		go func(idx int) {
 			defer wg.Done()
 			attempts := 0
 			vo := o
@@ -190,16 +239,30 @@ func Run(ctx context.Context, items []discover.Item, o runner.Options, c Config)
 				return err
 			}
 			for stopCtx.Err() == nil {
+				if idx >= VUsAt(sched, time.Since(begin).Seconds()) {
+					if !sleep(stopCtx, 100*time.Millisecond) {
+						return
+					}
+					continue
+				}
+				if limit > 0 && claimed.Add(1) > limit {
+					return
+				}
 				before := attempts
-				vo.Captured = nil // fresh per loop
+				vo.Captured = nil // fresh per iteration
 				// In-flight requests finish with their own timeout; only new sends stop.
 				s := runner.Run(ctx, items, vo)
-				record(s.Results)
+				if record(s.Results) && attempts > before {
+					completed.Add(1)
+				}
 				if attempts == before {
 					return // nothing reached the network (skipped, unresolved, blocked): do not spin
 				}
+				if p.ThinkTime > 0 && !sleep(stopCtx, p.ThinkTime) {
+					return
+				}
 			}
-		}()
+		}(v)
 	}
 	wg.Wait()
 	close(done)
@@ -208,13 +271,24 @@ func Run(ctx context.Context, items []discover.Item, o runner.Options, c Config)
 		return Report{}, ctx.Err()
 	}
 
-	rep := Report{VUs: c.VUs, DurationSeconds: round(elapsed.Seconds(), 3), TargetRPS: c.RPS, Requests: len(samples), Errors: int(nErr), Status: status, Skipped: skipped,
+	rep := Report{Profile: p.Kind, MaxVUs: sched.MaxVUs, VUs: sched.MaxVUs, Iterations: int(completed.Load()), DurationSeconds: round(elapsed.Seconds(), 3), TargetRPS: p.RPS, Requests: len(samples), Errors: int(nErr), Status: status, Skipped: skipped,
 		StoppedAtRequest: started.Load() > MaxRequests}
 	if rep.Requests > 0 {
 		rep.ErrorRate = round(float64(rep.Errors)/float64(rep.Requests), 4)
 		rep.RPS = round(float64(rep.Requests)/elapsed.Seconds(), 2)
 		rep.LatencyMs = summarize(samples)
 	}
+	rep.PerRequest = make([]RequestStats, len(items))
+	for i, it := range items {
+		rs := RequestStats{Name: it.Label, Requests: len(per[i].samples), Errors: per[i].errors}
+		if rs.Requests > 0 {
+			rs.ErrorRate = round(float64(rs.Errors)/float64(rs.Requests), 4)
+			rs.RPS = round(float64(rs.Requests)/elapsed.Seconds(), 2)
+			rs.LatencyMs = summarize(per[i].samples)
+		}
+		rep.PerRequest[i] = rs
+	}
+	rep.Threshold = EvaluateThreshold(rep.LatencyMs.P95, rep.Requests, p.P95ThresholdMs)
 	for r, n := range reasons {
 		rep.TopErrors = append(rep.TopErrors, ErrorCount{Reason: r, Count: n})
 	}
@@ -237,7 +311,7 @@ func summarize(s []float64) Latency {
 	for _, v := range s {
 		sum += v
 	}
-	return Latency{Min: round(s[0], 2), Mean: round(sum/float64(len(s)), 2), P50: round(Percentile(s, 50), 2), P95: round(Percentile(s, 95), 2), P99: round(Percentile(s, 99), 2), Max: round(s[len(s)-1], 2)}
+	return Latency{Min: round(s[0], 2), Mean: round(sum/float64(len(s)), 2), P50: round(Percentile(s, 50), 2), P90: round(Percentile(s, 90), 2), P95: round(Percentile(s, 95), 2), P99: round(Percentile(s, 99), 2), Max: round(s[len(s)-1], 2)}
 }
 
 // Percentile is the nearest-rank percentile of sorted samples.
@@ -258,4 +332,16 @@ func Percentile(sorted []float64, p float64) float64 {
 func round(v float64, d int) float64 {
 	p := math.Pow(10, float64(d))
 	return math.Round(v*p) / p
+}
+
+// sleep waits d; false when ctx ended first.
+func sleep(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
 }

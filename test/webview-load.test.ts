@@ -3,36 +3,113 @@ import { loadCsp } from '../src/ui/csp';
 import { loadWebview } from './helpers/webview';
 
 type Inp = { value: string; disabled: boolean; click(): void; dispatchEvent(e: unknown): boolean };
-const caps = { maxVus: 100, minDurationSeconds: 1, maxDurationSeconds: 600, maxRps: 1000, maxRequests: 1000000 };
+const caps = { maxVus: 1000, warnVus: 100, minDurationSeconds: 1, maxDurationSeconds: 600, maxRps: 1000, maxRequests: 1000000 };
+/* eslint-disable @typescript-eslint/no-explicit-any */
 
 describe('load test panel webview', () => {
-  it('form validates against the caps and posts start', async () => {
+  const lastCheck = (h: { posted: Record<string, unknown>[] }) => h.posted.filter((m) => m.type === 'check').pop() as { seq: number; profile: Record<string, unknown> };
+  const setVal = (h: any, label: string, v: string) => { const el = h.document.querySelector(`[aria-label="${label}"]`); el.value = v; el.dispatchEvent(new h.window.Event(el.tagName === 'SELECT' ? 'change' : 'input')); };
+
+  it('form posts check on every change; the host verdict enables Start; Start posts the profile', async () => {
     const h = await loadWebview('load.js');
     await h.post({ type: 'init', title: 'orders', env: 'dev', requests: 3, skipped: 1, caps });
     expect(h.text()).toContain('3 HTTP requests, 1 skipped');
-    const vus = h.document.querySelector('input[aria-label="Virtual users"]') as unknown as Inp;
-    vus.value = '101';
-    vus.dispatchEvent(new h.window.Event('input'));
-    expect(h.document.getElementById('val')!.textContent).toBe('VUs must be 1 to 100');
+    expect((h.document.getElementById('start') as unknown as Inp).disabled).toBe(true); // pending check
+    setVal(h, 'Virtual users', '1001');
+    await h.post({ type: 'checked', seq: lastCheck(h).seq, error: 'VUs must be 1 to 1000' });
+    expect(h.document.getElementById('val')!.textContent).toBe('VUs must be 1 to 1000');
     expect((h.document.getElementById('start') as unknown as Inp).disabled).toBe(true);
-    vus.value = '5';
-    vus.dispatchEvent(new h.window.Event('input'));
+    setVal(h, 'Virtual users', '5');
+    expect(lastCheck(h).profile).toEqual({ kind: 'fixed', vus: 5, durationSeconds: 10, rps: 0 });
+    await h.post({ type: 'checked', seq: lastCheck(h).seq, error: '', warning: '', totalSeconds: 10 });
+    expect(h.document.getElementById('total')!.textContent).toBe('Runs for 10 s in total.');
     (h.document.getElementById('start') as unknown as Inp).click();
-    expect(h.posted).toContainEqual({ type: 'start', vus: 5, duration: 10, rps: 0 });
+    expect(h.posted).toContainEqual({ type: 'start', profile: { kind: 'fixed', vus: 5, durationSeconds: 10, rps: 0 } });
     await h.close();
   });
-  it('live samples show cards, chart and Stop; the report shows total, errors %, p50, p95, p99, avg rps', async () => {
+
+  it('an older check answer is ignored', async () => {
+    const h = await loadWebview('load.js');
+    await h.post({ type: 'init', title: 'o', env: null, requests: 1, skipped: 0, caps });
+    const first = lastCheck(h).seq;
+    setVal(h, 'Virtual users', '2');
+    await h.post({ type: 'checked', seq: first, error: 'stale' });
+    expect((h.document.getElementById('val') as any).hidden).toBe(true);
+    await h.close();
+  });
+
+  it('profiles: Ramp up / Spike / Peak fields, iterations mode, think time and p95 threshold in the profile', async () => {
+    const h = await loadWebview('load.js');
+    await h.post({ type: 'init', title: 'o', env: null, requests: 1, skipped: 0, caps });
+    const labels = () => [...h.document.querySelectorAll('.controls .field > span')].map((e) => e.textContent);
+    expect(labels()).toEqual(['Profile', 'Virtual users', 'Run for', 'Duration (s)', 'Think time (ms)', 'Rate cap (req/s)', 'p95 threshold (ms)']);
+    setVal(h, 'Run for', 'iterations');
+    setVal(h, 'Iterations', '50');
+    setVal(h, 'Think time (ms)', '250');
+    setVal(h, 'p95 threshold (ms)', '300');
+    expect(lastCheck(h).profile).toEqual({ kind: 'fixed', vus: 1, durationSeconds: 600, iterations: 50, thinkTimeMs: 250, rps: 0, p95ThresholdMs: 300 });
+    setVal(h, 'Profile', 'ramp');
+    expect(labels().slice(0, 5)).toEqual(['Profile', 'Target VUs', 'Ramp-up (s)', 'Hold (s)', 'Ramp-down (s)']);
+    setVal(h, 'Ramp-up (s)', '30');
+    expect(lastCheck(h).profile).toMatchObject({ kind: 'ramp', rampUpSeconds: 30, durationSeconds: 20, rampDownSeconds: 10 });
+    expect(lastCheck(h).profile.iterations).toBeUndefined();
+    setVal(h, 'Profile', 'spike');
+    expect(labels().slice(0, 4)).toEqual(['Profile', 'Peak VUs', 'Base VUs', 'Duration (s)']);
+    setVal(h, 'Base VUs', '3');
+    expect(lastCheck(h).profile).toMatchObject({ kind: 'spike', baseVus: 3 });
+    setVal(h, 'Profile', 'peak');
+    expect(lastCheck(h).profile.kind).toBe('peak');
+    await h.close();
+  });
+
+  it('more than 100 VUs shows the high-load warning from the host', async () => {
+    const h = await loadWebview('load.js');
+    await h.post({ type: 'init', title: 'o', env: null, requests: 1, skipped: 0, caps });
+    setVal(h, 'Virtual users', '500');
+    await h.post({ type: 'checked', seq: lastCheck(h).seq, error: '', warning: 'High load: 500 virtual users (more than 100).', totalSeconds: 10 });
+    const w = h.document.getElementById('warn') as any;
+    expect(w.hidden).toBe(false);
+    expect(w.textContent).toContain('High load: 500');
+    await h.close();
+  });
+
+  it('live samples: cards (total, req/s, avg, error rate), chart metric dropdown (Avg..90th), Stop', async () => {
     const h = await loadWebview('load.js');
     await h.post({ type: 'init', title: 'orders', env: null, requests: 1, skipped: 0, caps });
-    await h.post({ type: 'started', vus: 2, duration: 5, rps: 0, origins: ['http://127.0.0.1:3000'] });
-    await h.post({ type: 'sample', sample: { t: 1, vus: 2, requests: 50, errors: 5, rps: 50, p50: 3, p95: 9, errorRate: 0.1 } });
+    await h.post({ type: 'started', totalSeconds: 5, maxVus: 2, origins: ['http://127.0.0.1:3000'] });
+    await h.post({ type: 'sample', sample: { t: 1, vus: 2, targetVus: 2, requests: 50, errors: 5, rps: 50, p50: 3, p95: 9, avg: 4, min: 1, max: 12, p90: 8, p99: 11, errorRate: 0.1 } });
+    await h.post({ type: 'sample', sample: { t: 2, vus: 2, targetVus: 2, requests: 100, errors: 5, rps: 50, p50: 3, p95: 9, avg: 6, min: 1, max: 12, p90: 8, p99: 11, errorRate: 0 } });
     expect(h.document.querySelector('canvas#chart')).not.toBeNull();
-    expect(h.text()).toContain('10.0%');
+    const cards = [...h.document.querySelectorAll('.card')].map((c) => c.textContent);
+    expect(cards).toEqual(['100total requests', '50.0req/s', '5.0 msavg response', '5.0%error rate', '2 / 2VUs']);
+    const metric = h.document.getElementById('metric') as any;
+    expect([...metric.options].map((o: any) => o.textContent)).toEqual(['Avg', 'Min', 'Max', '99th', '95th', '90th']);
+    metric.value = 'p99';
+    metric.dispatchEvent(new h.window.Event('change'));
+    expect(h.document.querySelector('.legend')!.textContent).toContain('99th ms');
     (h.document.getElementById('stop') as unknown as Inp).click();
     expect(h.posted).toContainEqual({ type: 'stop' });
-    await h.post({ type: 'report', report: { vus: 2, durationSeconds: 5, targetRps: 0, requests: 250, errors: 25, errorRate: 0.1, rps: 50, latencyMs: { min: 1, mean: 4, p50: 3, p95: 9, p99: 12.5, max: 20 }, status: { 200: 225, 500: 25 }, topErrors: [{ reason: 'status 500, expected 2xx', count: 25 }], skipped: 0, stoppedAtRequestCap: false, stoppedByUser: true } });
+    await h.close();
+  });
+
+  it('report: summary cards, PASS/FAIL against the p95 threshold, per-request table', async () => {
+    const h = await loadWebview('load.js');
+    await h.post({ type: 'init', title: 'orders', env: null, requests: 2, skipped: 0, caps });
+    await h.post({ type: 'started', totalSeconds: 5, maxVus: 2, origins: [] });
+    const lat = { min: 1, mean: 4, p50: 3, p90: 8, p95: 9, p99: 12.5, max: 20 };
+    await h.post({ type: 'report', report: { vus: 2, maxVus: 2, profile: 'ramp', iterations: 125, durationSeconds: 5, targetRps: 0, requests: 250, errors: 25, errorRate: 0.1, rps: 50, latencyMs: lat, status: { 200: 225, 500: 25 }, topErrors: [{ reason: 'status 500, expected 2xx', count: 25 }], skipped: 0, stoppedAtRequestCap: false, stoppedByUser: true,
+      perRequest: [{ name: 'list', requests: 125, errors: 0, errorRate: 0, rps: 25, latencyMs: lat }, { name: 'create', requests: 125, errors: 25, errorRate: 0.2, rps: 25, latencyMs: lat }],
+      threshold: { p95ThresholdMs: 5, p95Ms: 9, pass: false } } });
     const cards = [...h.document.querySelectorAll('.card')].map((c) => c.textContent);
-    expect(cards).toEqual(['250requests', '10.0%errors', '3.0 msp50', '9.0 msp95', '12.5 msp99', '50.0avg req/s']);
+    expect(cards).toEqual(['250total requests', '50.0req/s', '4.0 msavg response', '10.0%error rate', '9.0 msp95', 'FAILp95 <= 5 ms']);
+    expect(h.document.querySelector('.threshold.fail')!.textContent).toBe('FAIL: p95 9.0 ms > 5 ms');
+    const rows = [...h.document.querySelectorAll('table.per-request tr')].map((r) => [...r.children].map((c) => c.textContent));
+    expect(rows).toEqual([
+      ['Request', 'Total', 'req/s', 'Avg ms', 'Min ms', 'Max ms', '90th ms', 'Error %'],
+      ['list', '125', '25.0', '4.0', '1.0', '20.0', '8.0', '0.0'],
+      ['create', '125', '25.0', '4.0', '1.0', '20.0', '8.0', '20.0'],
+    ]);
+    expect(h.text()).toContain('Ramp up, up to 2 VUs');
     expect(h.text()).toContain('Stopped early.');
     expect(h.document.getElementById('start')).not.toBeNull();
     await h.close();

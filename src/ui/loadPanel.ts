@@ -3,7 +3,8 @@
  * (same rule and caps as `plainwire load`), live chart, summary, Stop.
  */
 import * as vscode from 'vscode';
-import { LOAD_CAPS, validateLoadConfig } from '../load/caps';
+import { LOAD_CAPS } from '../load/caps';
+import { highLoadWarning, LoadProfile, PROFILE_KINDS, ProfileKind, schedule, validateProfile } from '../load/profile';
 import { LoadReport, needsConfirmation, runLoad, targetOrigins } from '../load/engine';
 import { RunItem } from '../runner/runner';
 import { sendRequest } from '../http/send';
@@ -37,31 +38,42 @@ export class LoadPanel {
 
   private async onMessage(raw: unknown): Promise<void> {
     if (typeof raw !== 'object' || raw === null) return;
-    const m = raw as { type?: unknown; vus?: unknown; duration?: unknown; rps?: unknown };
+    const m = raw as { type?: unknown; profile?: unknown; seq?: unknown };
     if (m.type === 'ready') {
       const runnable = this.items.filter((i) => i.request && !isStreaming(i.request)).length;
       this.post({ type: 'init', title: this.title, env: this.env.active ?? null, requests: runnable, skipped: this.items.length - runnable, caps: LOAD_CAPS });
+    } else if (m.type === 'check') {
+      const p = toProfile(m.profile);
+      const error = p ? uiMessage(validateProfile(p)) : 'Invalid load settings.';
+      this.post({ type: 'checked', seq: m.seq, error: error ?? '', warning: p && !error ? highLoadWarning(p.vus) ?? '' : '', totalSeconds: p && !error ? schedule(p).totalSeconds : 0 });
     } else if (m.type === 'stop') {
       this.stopRequested = true;
     } else if (m.type === 'start') {
-      await this.start(Number(m.vus), Number(m.duration), Number(m.rps));
+      const p = toProfile(m.profile);
+      if (p) await this.start(p);
     }
   }
 
-  private async start(vus: number, durationSeconds: number, rps: number): Promise<void> {
+  private async start(p: LoadProfile): Promise<void> {
     if (this.running) return;
     const fail = (message: string) => this.post({ type: 'error', message });
-    const bad = validateLoadConfig({ vus, durationSeconds, rps });
-    if (bad) return fail(bad.replace('--vus', 'VUs').replace('--duration', 'Duration').replace('--rps', 'Rate cap'));
+    const bad = uiMessage(validateProfile(p));
+    if (bad) return fail(bad);
+    const sched = schedule(p);
     const maps = this.env.fileVarMaps();
     const t = targetOrigins(this.items, maps);
     if ('error' in t) return fail(sessionRedactor.redact(t.error));
     if (!t.origins.length) return fail('Nothing to load-test: no HTTP requests here (WebSocket, SSE, Socket.IO and gRPC are skipped).');
     const need = needsConfirmation(t.origins);
-    if (need.length) {
-      const ok = 'I own or may load-test these hosts';
+    const high = highLoadWarning(sched.maxVus);
+    // Non-loopback hosts are always confirmed; above the high-load VU count every run is confirmed, loopback included.
+    if (need.length || high) {
+      const ok = need.length ? 'I own or may load-test these hosts' : 'Run the high-load test';
+      const what = p.kind === 'fixed' && p.iterations !== undefined
+        ? `${p.vus} VU${p.vus === 1 ? '' : 's'} for ${p.iterations} iterations`
+        : `${p.kind === 'fixed' ? '' : p.kind + ' profile, '}up to ${sched.maxVus} VU${sched.maxVus === 1 ? '' : 's'} for ${Math.round(sched.totalSeconds)}s`;
       const pick = await vscode.window.showWarningMessage(
-        `Load test: ${vus} VU${vus === 1 ? '' : 's'} for ${durationSeconds}s${rps ? `, at most ${rps} req/s` : ', no rate cap'} will send to:\n\n${need.join('\n')}\n\nThis generates load. Only run it against hosts you own or are allowed to test.`,
+        `Load test: ${what}${p.rps ? `, at most ${p.rps} req/s` : ', no rate cap'} will send to:\n\n${t.origins.join('\n')}\n\n${high ? high + '\n\n' : ''}This generates load. Only run it against hosts you own or are allowed to test.`,
         { modal: true }, ok);
       if (pick !== ok) return fail('Not confirmed; nothing was sent.');
     }
@@ -70,11 +82,11 @@ export class LoadPanel {
     if (!readFile) return fail('Cancelled: file outside the workspace not confirmed; nothing was sent.');
     this.running = true;
     this.stopRequested = false;
-    this.post({ type: 'started', vus, duration: durationSeconds, rps, origins: t.origins });
+    this.post({ type: 'started', totalSeconds: sched.totalSeconds, maxVus: sched.maxVus, origins: t.origins });
     let report: LoadReport;
     try {
       report = await runLoad(this.items, {
-        vus, durationSeconds, rps, maps, send: sendRequest, allowedOrigins: t.origins,
+        ...p, maps, send: sendRequest, allowedOrigins: t.origins,
         timeoutMs: vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000),
         redactor: sessionRedactor, readFile,
         shouldStop: () => this.stopRequested,
@@ -99,4 +111,27 @@ export class LoadPanel {
 <link rel="stylesheet" href="${u('base.css')}"><link rel="stylesheet" href="${u('load.css')}"><title>Load test</title></head>
 <body><div id="app"></div><script nonce="${n}" src="${u('load.js')}"></script></body></html>`;
   }
+}
+
+/** Coerce the webview's profile object (untrusted) into a LoadProfile, or undefined. */
+export function toProfile(raw: unknown): LoadProfile | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const r = raw as Record<string, unknown>;
+  const kind = (typeof r.kind === 'string' && (PROFILE_KINDS as string[]).includes(r.kind) ? r.kind : 'invalid') as ProfileKind;
+  const num = (k: string) => (typeof r[k] === 'number' ? (r[k] as number) : r[k] === undefined ? undefined : NaN);
+  const p: LoadProfile = { kind, vus: num('vus') ?? NaN, durationSeconds: num('durationSeconds') ?? NaN, rps: num('rps') ?? 0 };
+  for (const k of ['rampUpSeconds', 'rampDownSeconds', 'baseVus', 'iterations', 'thinkTimeMs', 'p95ThresholdMs'] as const) {
+    const v = num(k);
+    if (v !== undefined) p[k] = v;
+  }
+  return p;
+}
+
+/** CLI flag names in validation messages, worded for the panel. */
+export function uiMessage(msg: string | undefined): string | undefined {
+  if (!msg) return undefined;
+  return msg
+    .replace('--profile', 'Profile').replace('--vus', 'VUs').replace('--ramp-up', 'Ramp-up').replace('--ramp-down', 'ramp-down')
+    .replace('--duration (hold)', 'hold').replace('--duration', 'Duration').replace('--base-vus', 'Base VUs').replace('--iterations', 'Iterations')
+    .replace('--think-time', 'Think time').replace('--rps', 'Rate cap').replace('--threshold-p95', 'p95 threshold').replace('to --vus', 'to VUs');
 }

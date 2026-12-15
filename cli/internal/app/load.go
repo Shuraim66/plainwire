@@ -30,6 +30,10 @@ func loadCmd(args []string, env Env) int {
 	fs.SetOutput(env.Stderr)
 	var c config
 	var cfg load.Config
+	var p load.Profile
+	var baseVUs, iterations int
+	var thresholdP95 float64
+	var thinkTime time.Duration
 	fs.StringVar(&c.envName, "env", "", "environment `name` from environments.json (also loads .env.<name>)")
 	fs.Var(&c.vars, "var", "set a variable, `key=value` (repeatable; highest precedence)")
 	fs.Var(&c.osVars, "var-from-env", "copy the process environment variable `NAME` into variables (repeatable)")
@@ -41,11 +45,18 @@ func loadCmd(args []string, env Env) int {
 	fs.BoolVar(&c.strictTLS, "strict-tls", false, "always verify TLS certificates")
 	fs.StringVar(&c.reporter, "reporter", "table", "output `format`: table or json")
 	fs.StringVar(&c.output, "output", "", "write the report to `file` (default: stdout)")
-	fs.IntVar(&cfg.VUs, "vus", load.DefaultVUs, fmt.Sprintf("virtual users running the requests in a loop (1-%d)", load.MaxVUs))
-	fs.DurationVar(&cfg.Duration, "duration", load.DefaultSeconds*time.Second, fmt.Sprintf("test `duration` (1s-%s)", load.MaxDuration))
-	fs.IntVar(&cfg.RPS, "rps", 0, fmt.Sprintf("cap total requests per second (0 = no cap, max %d)", load.MaxRPS))
+	fs.StringVar(&p.Kind, "profile", load.KindFixed, "load profile: fixed, ramp, spike or peak")
+	fs.IntVar(&p.VUs, "vus", load.DefaultVUs, fmt.Sprintf("virtual users: the target (fixed, ramp) or the peak (spike, peak) (1-%d)", load.MaxVUs))
+	fs.DurationVar(&p.Duration, "duration", load.DefaultSeconds*time.Second, fmt.Sprintf("test `duration` (1s-%s): the total for fixed, spike and peak, the hold at --vus for ramp", load.MaxDuration))
+	fs.DurationVar(&p.RampUp, "ramp-up", 0, "ramp profile: time to climb from 0 to --vus")
+	fs.DurationVar(&p.RampDown, "ramp-down", 0, "ramp profile: time to fall from --vus to 0")
+	fs.IntVar(&baseVUs, "base-vus", 0, "spike and peak profiles: baseline VUs (default: --vus / 10, at least 1)")
+	fs.IntVar(&iterations, "iterations", 0, "fixed profile: stop after this many iterations (loops over the requests) across all VUs; --duration stays the time limit")
+	fs.DurationVar(&thinkTime, "think-time", 0, "pause after each iteration, per VU (0-1m0s)")
+	fs.Float64Var(&thresholdP95, "threshold-p95", 0, "fail the run (exit 1) when p95 latency is above this many `ms`")
+	fs.IntVar(&p.RPS, "rps", 0, fmt.Sprintf("cap total requests per second (0 = no cap, max %d)", load.MaxRPS))
 	fs.Usage = func() {
-		fmt.Fprint(env.Stderr, "Usage: plainwire load <request file or folder> [flags]\n\nRuns the requests in a loop with virtual users for a fixed time and reports throughput, errors and latency percentiles.\nOnly against hosts you own: origins must be pinned with --allow-host or confirmed interactively (loopback is always allowed).\n\nFlags:\n")
+		fmt.Fprint(env.Stderr, "Usage: plainwire load <request file or folder> [flags]\n\nRuns the requests in a loop with virtual users following a load profile (fixed, ramp, spike or peak) and reports throughput, errors, per-request stats and latency percentiles.\nOnly against hosts you own: origins must be pinned with --allow-host or confirmed interactively (loopback is always allowed).\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
 	var positional []string
@@ -67,10 +78,24 @@ func loadCmd(args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "plainwire load: give exactly one request file or folder")
 		return ExitUsage
 	}
-	if err := cfg.Validate(); err != nil {
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "base-vus":
+			p.BaseVUs = &baseVUs
+		case "iterations":
+			p.Iterations = &iterations
+		case "think-time":
+			p.ThinkSet, p.ThinkTime = true, thinkTime
+		case "threshold-p95":
+			p.P95ThresholdMs = &thresholdP95
+		}
+	})
+	if err := p.Validate(); err != nil {
 		fmt.Fprintf(env.Stderr, "plainwire load: %v\n", err)
 		return ExitUsage
 	}
+	cfg.Profile = &p
+	sched := load.ScheduleOf(p)
 	if c.reporter != "table" && c.reporter != "json" {
 		fmt.Fprintf(env.Stderr, "plainwire load: unknown --reporter %q (want table or json)\n", c.reporter)
 		return ExitUsage
@@ -103,6 +128,9 @@ func loadCmd(args []string, env Env) int {
 		return ExitUsage
 	}
 	fmt.Fprintln(env.Stderr, loadWarning)
+	if w := load.HighLoadWarning(sched.MaxVUs); w != "" {
+		fmt.Fprintf(env.Stderr, "plainwire load: WARNING: %s\n", w)
+	}
 
 	// Host gate: every target origin must be loopback, pinned or confirmed.
 	pinned, err := runner.NewHostPolicy(c.allowHosts)
@@ -128,7 +156,7 @@ func loadCmd(args []string, env Env) int {
 			fmt.Fprintf(env.Stderr, "plainwire load: refusing to send load to %s: pin each origin with --allow-host (no interactive terminal to confirm)\n", strings.Join(need, ", "))
 			return ExitUsage
 		}
-		fmt.Fprintf(env.Stderr, "plainwire load: %d VUs for %s%s will send to:\n  %s\nType yes to confirm you own or may load-test these hosts: ", cfg.VUs, cfg.Duration, rpsNote(cfg.RPS), strings.Join(need, "\n  "))
+		fmt.Fprintf(env.Stderr, "plainwire load: %s will send to:\n  %s\nType yes to confirm you own or may load-test these hosts: ", loadDescription(p, sched), strings.Join(need, "\n  "))
 		line, _ := bufio.NewReader(env.Stdin).ReadString('\n')
 		if strings.TrimSpace(line) != "yes" {
 			fmt.Fprintln(env.Stderr, "plainwire load: not confirmed, nothing was sent")
@@ -144,7 +172,7 @@ func loadCmd(args []string, env Env) int {
 	cfg.Progress = func(el time.Duration, n, e int64) {
 		fmt.Fprintf(env.Stderr, "plainwire load: %4.0fs  %d requests, %d errors\n", el.Seconds(), n, e)
 	}
-	fmt.Fprintf(env.Stderr, "plainwire load: running %d VUs for %s%s...\n", cfg.VUs, cfg.Duration, rpsNote(cfg.RPS))
+	fmt.Fprintf(env.Stderr, "plainwire load: running %s...\n", loadDescription(p, sched))
 	rep, err := load.Run(context.Background(), items, opts, cfg)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "plainwire load: %v\n", err)
@@ -169,10 +197,20 @@ func loadCmd(args []string, env Env) int {
 		fmt.Fprintf(env.Stderr, "plainwire load: writing report: %v\n", err)
 		return ExitUsage
 	}
-	if rep.Requests == 0 || rep.Errors > 0 {
+	if rep.Requests == 0 || rep.Errors > 0 || (rep.Threshold != nil && !rep.Threshold.Pass) {
 		return ExitFailed
 	}
 	return ExitOK
+}
+
+// loadDescription is the one-line summary of what will run, e.g. "ramp profile, up to 50 VUs for 1m30s at most 20 req/s".
+func loadDescription(p load.Profile, s load.Schedule) string {
+	total := time.Duration(s.TotalSeconds * float64(time.Second)).Round(time.Millisecond)
+	d := fmt.Sprintf("%s profile, up to %d VUs for %s", p.Kind, s.MaxVUs, total)
+	if p.Iterations != nil {
+		d += fmt.Sprintf(" or %d iterations", *p.Iterations)
+	}
+	return d + rpsNote(p.RPS)
 }
 
 func rpsNote(rps int) string {
@@ -213,7 +251,9 @@ func targetOrigins(items []discover.Item, maps []model.VarMap) ([]string, error)
 
 func writeLoadTable(w io.Writer, r load.Report) error {
 	var b strings.Builder
-	fmt.Fprintf(&b, "VUs            %d\n", r.VUs)
+	fmt.Fprintf(&b, "profile        %s\n", r.Profile)
+	fmt.Fprintf(&b, "VUs            %d (max)\n", r.MaxVUs)
+	fmt.Fprintf(&b, "iterations     %d\n", r.Iterations)
 	fmt.Fprintf(&b, "duration       %.1fs\n", r.DurationSeconds)
 	if r.TargetRPS > 0 {
 		fmt.Fprintf(&b, "target rate    %d req/s\n", r.TargetRPS)
@@ -221,7 +261,24 @@ func writeLoadTable(w io.Writer, r load.Report) error {
 	fmt.Fprintf(&b, "requests       %d (%.2f req/s)\n", r.Requests, r.RPS)
 	fmt.Fprintf(&b, "errors         %d (%.2f%%)\n", r.Errors, r.ErrorRate*100)
 	l := r.LatencyMs
-	fmt.Fprintf(&b, "latency (ms)   min %.2f  mean %.2f  p50 %.2f  p95 %.2f  p99 %.2f  max %.2f\n", l.Min, l.Mean, l.P50, l.P95, l.P99, l.Max)
+	fmt.Fprintf(&b, "latency (ms)   min %.2f  mean %.2f  p50 %.2f  p90 %.2f  p95 %.2f  p99 %.2f  max %.2f\n", l.Min, l.Mean, l.P50, l.P90, l.P95, l.P99, l.Max)
+	if t := r.Threshold; t != nil {
+		verdict, op := "PASS", "<="
+		if !t.Pass {
+			verdict, op = "FAIL", ">"
+			if r.Requests == 0 {
+				op = "(no requests) vs"
+			}
+		}
+		fmt.Fprintf(&b, "threshold      p95 %.2f ms %s %.2f ms: %s\n", t.P95Ms, op, t.P95ThresholdMs, verdict)
+	}
+	if len(r.PerRequest) > 0 {
+		fmt.Fprintf(&b, "\n%-30s %9s %9s %9s %9s %9s %9s %8s\n", "request", "requests", "req/s", "avg ms", "min ms", "max ms", "p90 ms", "error %")
+		for _, q := range r.PerRequest {
+			fmt.Fprintf(&b, "%-30s %9d %9.2f %9.2f %9.2f %9.2f %9.2f %8.2f\n", q.Name, q.Requests, q.RPS, q.LatencyMs.Mean, q.LatencyMs.Min, q.LatencyMs.Max, q.LatencyMs.P90, q.ErrorRate*100)
+		}
+		b.WriteString("\n")
+	}
 	keys := make([]string, 0, len(r.Status))
 	for k := range r.Status {
 		keys = append(keys, k)

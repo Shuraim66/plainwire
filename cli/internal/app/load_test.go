@@ -61,7 +61,7 @@ func TestLoadCommand(t *testing.T) {
 		t.Fatalf("pinned: %d %s", code, errs)
 	}
 	// Caps and usage.
-	for _, bad := range [][]string{{"api", "--vus", "101"}, {"api", "--duration", "11m"}, {"api", "--rps", "1001"}, {}, {"api", "--reporter", "html"}} {
+	for _, bad := range [][]string{{"api", "--vus", "1001"}, {"api", "--profile", "burst"}, {"api", "--base-vus", "1"}, {"api", "--iterations", "0"}, {"api", "--threshold-p95", "0"}, {"api", "--think-time", "2m"}, {"api", "--duration", "11m"}, {"api", "--rps", "1001"}, {}, {"api", "--reporter", "html"}} {
 		if c, _, e := run("", false, bad...); c != ExitUsage {
 			t.Fatalf("%v: exit %d %s", bad, c, e)
 		}
@@ -70,5 +70,30 @@ func TestLoadCommand(t *testing.T) {
 	before := hits.Load()
 	if c, _, e := run("", false, "api", "--duration", "1s"); c != ExitUsage || !strings.Contains(e, "host must resolve") || hits.Load() != before {
 		t.Fatalf("unresolved: %d %s", c, e)
+	}
+
+	// Profiles, iterations, per-request stats and the p95 threshold gate the exit code.
+	code, out, errs = run("", false, "api", "--var", "base="+srv.URL, "--var", "token=t", "--vus", "2", "--iterations", "7", "--duration", "5s", "--threshold-p95", "60000", "--reporter", "json")
+	var rep2 struct {
+		Requests   int `json:"requests"`
+		Iterations int `json:"iterations"`
+		Profile    string
+		PerRequest []struct{ Name string } `json:"perRequest"`
+		Threshold  *struct{ Pass bool }    `json:"threshold"`
+	}
+	if err := json.Unmarshal([]byte(out), &rep2); err != nil || code != ExitOK || rep2.Requests != 7 || rep2.Iterations != 7 || rep2.Profile != "fixed" || len(rep2.PerRequest) != 1 || rep2.Threshold == nil || !rep2.Threshold.Pass {
+		t.Fatalf("iterations: exit %d %v %+v\n%s\n%s", code, err, rep2, out, errs)
+	}
+	code, out, _ = run("", false, "api", "--var", "base="+srv.URL, "--var", "token=t", "--iterations", "3", "--duration", "5s", "--threshold-p95", "0.0001")
+	if code != ExitFailed || !strings.Contains(out, "threshold      p95 ") || !strings.Contains(out, ": FAIL") || !strings.Contains(out, "p90") || !strings.Contains(out, "ping") {
+		t.Fatalf("threshold fail: exit %d\n%s", code, out)
+	}
+	code, out, errs = run("", false, "api", "--var", "base="+srv.URL, "--var", "token=t", "--profile", "ramp", "--vus", "3", "--ramp-up", "1s", "--duration", "1s", "--ramp-down", "1s", "--threshold-p95", "60000")
+	if code != ExitOK || !strings.Contains(out, ": PASS") || !strings.Contains(out, "ramp") {
+		t.Fatalf("ramp: exit %d\n%s\n%s", code, out, errs)
+	}
+	// High VU counts print a warning.
+	if _, _, e := run("", false, "api", "--var", "base="+srv.URL, "--var", "token=t", "--vus", "101", "--iterations", "1", "--duration", "2s"); !strings.Contains(e, "High load: 101 virtual users") {
+		t.Fatalf("high load warning missing: %s", e)
 	}
 }

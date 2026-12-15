@@ -25,7 +25,7 @@ func TestPercentileAndValidate(t *testing.T) {
 	if Percentile(s, 50) != 5 || Percentile(s, 95) != 10 || Percentile(s, 99) != 10 || Percentile(s, 1) != 1 || Percentile(nil, 50) != 0 {
 		t.Fatal("nearest-rank percentiles")
 	}
-	for _, c := range []Config{{VUs: 0, Duration: time.Second}, {VUs: 101, Duration: time.Second}, {VUs: 1, Duration: 500 * time.Millisecond},
+	for _, c := range []Config{{VUs: 0, Duration: time.Second}, {VUs: 1001, Duration: time.Second}, {VUs: 1, Duration: 500 * time.Millisecond},
 		{VUs: 1, Duration: 11 * time.Minute}, {VUs: 1, Duration: time.Second, RPS: 1001}, {VUs: 1, Duration: time.Second, RPS: -1}} {
 		if c.Validate() == nil {
 			t.Errorf("%+v should be refused", c)

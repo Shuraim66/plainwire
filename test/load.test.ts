@@ -31,6 +31,7 @@ let hits = 0;
 const srv = http.createServer((req, res) => {
   hits++;
   if (req.url === '/fail') { res.writeHead(500); res.end('no'); return; }
+  if (req.url === '/slow') { setTimeout(() => { res.writeHead(200); res.end('slow'); }, 25); return; }
   if (req.url === '/redirect') { res.writeHead(302, { location: 'http://example.invalid/x' }); res.end(); return; }
   res.writeHead(200, { 'content-type': 'text/plain' });
   res.end('ok');
@@ -80,6 +81,49 @@ describe('load engine', () => {
     expect(blocked.topErrors[0].reason).toMatch(/not one of the confirmed load-test hosts/);
   });
   it('refuses configs over the caps', async () => {
-    await expect(runLoad([item('/ok')], { vus: 101, durationSeconds: 1, rps: 0, maps: [{ base }], send: sendRequest, allowedOrigins: [base] })).rejects.toThrow(/--vus must be 1 to 100/);
+    await expect(runLoad([item('/ok')], { vus: 1001, durationSeconds: 1, rps: 0, maps: [{ base }], send: sendRequest, allowedOrigins: [base] })).rejects.toThrow(/--vus must be 1 to 1000/);
+  });
+});
+
+describe('load engine: profiles, iterations, think time, per-request stats, p95 gate', () => {
+  it('ramp profile: VUs follow the schedule (0 -> 4 over 2 s, hold 1 s)', async () => {
+    const samples: LoadSample[] = [];
+    const rep = await runLoad([item('/ok')], { maps: [{ base }], send: sendRequest, allowedOrigins: [base], kind: 'ramp', vus: 4, durationSeconds: 1, rampUpSeconds: 2, rampDownSeconds: 0, rps: 40, onSample: (s) => samples.push(s) });
+    expect(rep.profile).toBe('ramp');
+    expect(rep.maxVus).toBe(4);
+    expect(samples[0].targetVus).toBe(2); // t=1 s of a 2 s ramp to 4
+    expect(samples[0].vus).toBeLessThanOrEqual(2);
+    expect(Math.max(...samples.map((s) => s.vus))).toBe(4);
+    expect(rep.durationSeconds).toBeGreaterThanOrEqual(2.9);
+  });
+  it('iterations mode runs exactly N iterations, then ends before the time limit', async () => {
+    hits = 0;
+    const rep = await runLoad([item('/ok'), item('/ok2')], { maps: [{ base }], send: sendRequest, allowedOrigins: [base], vus: 3, durationSeconds: 30, rps: 0, iterations: 7 });
+    expect(rep.iterations).toBe(7);
+    expect(rep.requests).toBe(14);
+    expect(hits).toBe(14);
+    expect(rep.durationSeconds).toBeLessThan(5);
+  });
+  it('think time between iterations slows a VU down', async () => {
+    const rep = await runLoad([item('/ok')], { maps: [{ base }], send: sendRequest, allowedOrigins: [base], vus: 1, durationSeconds: 1, rps: 0, thinkTimeMs: 300 });
+    expect(rep.requests).toBeGreaterThanOrEqual(3);
+    expect(rep.requests).toBeLessThanOrEqual(5);
+  });
+  it('per-request table and the p95 threshold verdict', async () => {
+    const pass = await runLoad([item('/ok'), item('/fail')], { maps: [{ base }], send: sendRequest, allowedOrigins: [base], vus: 1, durationSeconds: 30, rps: 0, iterations: 5, p95ThresholdMs: 60000 });
+    expect(pass.perRequest.map((r) => [r.name, r.requests, r.errors, r.errorRate])).toEqual([['/ok', 5, 0, 0], ['/fail', 5, 5, 1]]);
+    for (const r of pass.perRequest) {
+      expect(r.latencyMs.max).toBeGreaterThanOrEqual(r.latencyMs.p90);
+      expect(r.latencyMs.p90).toBeGreaterThanOrEqual(r.latencyMs.min);
+      expect(r.rps).toBeGreaterThan(0);
+    }
+    expect(pass.threshold).toEqual({ p95ThresholdMs: 60000, p95Ms: pass.latencyMs.p95, pass: true });
+    const fail = await runLoad([item('/slow')], { maps: [{ base }], send: sendRequest, allowedOrigins: [base], vus: 1, durationSeconds: 30, rps: 0, iterations: 3, p95ThresholdMs: 5 });
+    expect(fail.threshold, JSON.stringify(fail)).toMatchObject({ pass: false });
+    const none = await runLoad([item('/ok')], { maps: [{ base }], send: sendRequest, allowedOrigins: [base], vus: 1, durationSeconds: 30, rps: 0, iterations: 1 });
+    expect(none.threshold).toBeUndefined();
+  });
+  it('rejects an invalid profile with the CLI message', async () => {
+    await expect(runLoad([item('/ok')], { maps: [{ base }], send: sendRequest, allowedOrigins: [base], kind: 'ramp', vus: 2, durationSeconds: 10, rps: 0, iterations: 3 })).rejects.toThrow('--iterations only works with the fixed profile');
   });
 });

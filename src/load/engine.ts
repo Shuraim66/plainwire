@@ -18,7 +18,8 @@ import { RunItem, runCollection, RunResult } from '../runner/runner';
 import { Redactor } from '../security/redact';
 import { TokenCache } from '../auth/oauth2';
 import { FileReader } from '../http/files';
-import { isLoopbackHost, LOAD_CAPS, LoadConfig, Latency, percentile, summarizeLatency, validateLoadConfig } from './caps';
+import { isLoopbackHost, LOAD_CAPS, LoadConfig, Latency, percentile, summarizeLatency } from './caps';
+import { evaluateThreshold, LoadProfile, ProfileKind, schedule, ThresholdResult, validateProfile, vusAt } from './profile';
 
 export interface LoadSample {
   /** Seconds since start (end of this 1 s bucket). */
@@ -30,7 +31,24 @@ export interface LoadSample {
   rps: number;
   p50: number;
   p95: number;
+  /** Latency of requests completed in this bucket (ms). */
+  avg: number;
+  min: number;
+  max: number;
+  p90: number;
+  p99: number;
   errorRate: number;
+  /** Target VUs of the profile at this time. */
+  targetVus: number;
+}
+
+export interface RequestStats {
+  name: string;
+  requests: number;
+  errors: number;
+  errorRate: number;
+  rps: number;
+  latencyMs: Latency;
 }
 
 export interface LoadReport {
@@ -48,6 +66,13 @@ export interface LoadReport {
   stoppedAtRequestCap: boolean;
   /** Stopped with the Stop button before the duration ended. */
   stoppedByUser: boolean;
+  profile: ProfileKind;
+  /** Highest VU count of the profile. */
+  maxVus: number;
+  /** Completed iterations (collection loops) across all VUs. */
+  iterations: number;
+  perRequest: RequestStats[];
+  threshold?: ThresholdResult;
 }
 
 /** Resolved origins of the runnable (HTTP) requests, or an error naming the request whose host does not resolve. */
@@ -74,7 +99,7 @@ export function needsConfirmation(origins: string[]): string[] {
   return origins.filter((o) => !isLoopbackHost(new URL(o).hostname));
 }
 
-export interface LoadOptions extends LoadConfig {
+export interface LoadOptions extends LoadConfig, Partial<Omit<LoadProfile, 'vus' | 'durationSeconds' | 'rps'>> {
   maps: VarMap[];
   send: Sender;
   /** Origins the run is pinned to (from targetOrigins, after confirmation). */
@@ -88,14 +113,22 @@ export interface LoadOptions extends LoadConfig {
   shouldStop?: () => boolean;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
+  /** Re-check interval of a VU parked above the current target. */
+  parkMs?: number;
 }
 
 const STOPPED = '\u0000plainwire-load-stopped';
 
 /** Run a load test. Throws on invalid config. */
 export async function runLoad(items: RunItem[], o: LoadOptions): Promise<LoadReport> {
-  const bad = validateLoadConfig(o);
+  const profile: LoadProfile = {
+    kind: o.kind ?? 'fixed', vus: o.vus, durationSeconds: o.durationSeconds, rps: o.rps,
+    rampUpSeconds: o.rampUpSeconds, rampDownSeconds: o.rampDownSeconds, baseVus: o.baseVus,
+    iterations: o.iterations, thinkTimeMs: o.thinkTimeMs, p95ThresholdMs: o.p95ThresholdMs,
+  };
+  const bad = validateProfile(profile);
   if (bad) throw new Error(bad);
+  const sched = schedule(profile);
   const now = o.now ?? (() => performance.now());
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const redactor = o.redactor ?? new Redactor();
@@ -105,7 +138,9 @@ export async function runLoad(items: RunItem[], o: LoadOptions): Promise<LoadRep
   const runItems: RunItem[] = items.map((it) => (it.request ? { ...it, request: { ...it.request, settings: { ...(it.request.settings ?? {}), followRedirects: false } } as ApiRequest } : it));
 
   const begin = now();
-  const endAt = begin + o.durationSeconds * 1000;
+  const endAt = begin + sched.totalSeconds * 1000;
+  const elapsedS = () => (now() - begin) / 1000;
+  const targetNow = () => vusAt(sched, elapsedS());
   let stopped = false;
   let stoppedByUser = false;
   const isOver = () => {
@@ -144,9 +179,15 @@ export async function runLoad(items: RunItem[], o: LoadOptions): Promise<LoadRep
   let skipped = 0;
   let activeVus = 0;
   let bucket: { lat: number[]; req: number; err: number } = { lat: [], req: 0, err: 0 };
+  const perReq = new Map<string, { lat: number[]; errors: number }>();
+  for (const it of items) if (it.request && !isStreaming(it.request) && !perReq.has(it.label)) perReq.set(it.label, { lat: [], errors: 0 });
+  let iterationsDone = 0;
   const record = (r: RunResult) => {
     if (r.message === STOPPED) return;
     if (r.skipped) { skipped++; return; }
+    const pr = perReq.get(r.label) ?? perReq.set(r.label, { lat: [], errors: 0 }).get(r.label)!;
+    pr.lat.push(r.timeMs);
+    if (!r.passed) pr.errors++;
     samples.push(r.timeMs);
     nReq++;
     bucket.req++;
@@ -167,6 +208,7 @@ export async function runLoad(items: RunItem[], o: LoadOptions): Promise<LoadRep
     const dt = Math.max(0.001, (t - lastTick) / 1000);
     lastTick = t;
     const sorted = bucket.lat.sort((a, b) => a - b);
+    const r1 = (v: number) => Math.round(v * 10) / 10;
     o.onSample?.({
       t: Math.round(((t - begin) / 1000) * 10) / 10,
       vus: activeVus,
@@ -175,16 +217,40 @@ export async function runLoad(items: RunItem[], o: LoadOptions): Promise<LoadRep
       rps: Math.round((bucket.req / dt) * 10) / 10,
       p50: percentile(sorted, 50),
       p95: percentile(sorted, 95),
+      avg: sorted.length ? r1(sorted.reduce((a, b) => a + b, 0) / sorted.length) : 0,
+      min: sorted.length ? sorted[0] : 0,
+      max: sorted.length ? sorted[sorted.length - 1] : 0,
+      p90: percentile(sorted, 90),
+      p99: percentile(sorted, 99),
       errorRate: bucket.req ? Math.round((bucket.err / bucket.req) * 1000) / 1000 : 0,
+      targetVus: Math.min(targetNow(), sched.maxVus),
     });
     bucket = { lat: [], req: 0, err: 0 };
   };
   const timer = setInterval(tick, 1000);
 
-  const vu = async () => {
-    activeVus++;
+  const parkMs = o.parkMs ?? 100;
+  const think = o.thinkTimeMs ?? 0;
+  let iterationsClaimed = 0;
+  const claim = () => (profile.iterations === undefined ? true : iterationsClaimed < profile.iterations ? (iterationsClaimed++, true) : false);
+  // Sleep in small steps so Stop and the end of the run are noticed quickly.
+  const pause = async (ms: number) => {
+    const until = now() + ms;
+    while (!isOver() && now() < until) await sleep(Math.min(parkMs, until - now()));
+  };
+
+  const vu = async (index: number) => {
+    let active = false;
     try {
       while (!isOver()) {
+        // Above the profile's current target: wait (ramp-up not reached yet, or ramping down).
+        if (index >= targetNow()) {
+          if (active) { activeVus--; active = false; }
+          await pause(parkMs);
+          continue;
+        }
+        if (!claim()) break;
+        if (!active) { activeVus++; active = true; }
         let reached = 0;
         await runCollection(runItems, o.maps, o.send, {
           timeoutMs: o.timeoutMs,
@@ -201,13 +267,15 @@ export async function runLoad(items: RunItem[], o: LoadOptions): Promise<LoadRep
           onResult: (r) => record(r),
         });
         if (!reached) break; // nothing reached the network: do not spin
+        iterationsDone++;
+        if (think > 0) await pause(think);
       }
     } finally {
-      activeVus--;
+      if (active) activeVus--;
     }
   };
   try {
-    await Promise.all(Array.from({ length: o.vus }, () => vu()));
+    await Promise.all(Array.from({ length: sched.maxVus }, (_, i) => vu(i)));
   } finally {
     clearInterval(timer);
   }
@@ -215,19 +283,29 @@ export async function runLoad(items: RunItem[], o: LoadOptions): Promise<LoadRep
   const elapsed = (now() - begin) / 1000;
   const r3 = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
   const topErrors = [...reasons.entries()].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason)).slice(0, 5);
+  const perRequest: RequestStats[] = [...perReq.entries()].filter(([, v]) => v.lat.length).map(([name, v]) => ({
+    name, requests: v.lat.length, errors: v.errors, errorRate: r3(v.errors / v.lat.length, 4),
+    rps: r3(v.lat.length / Math.max(elapsed, 0.001), 2), latencyMs: summarizeLatency(v.lat),
+  }));
+  const latencyMs = summarizeLatency(samples);
   return {
-    vus: o.vus,
+    vus: sched.maxVus,
     durationSeconds: r3(elapsed, 3),
     targetRps: o.rps,
     requests: nReq,
     errors: nErr,
     errorRate: nReq ? r3(nErr / nReq, 4) : 0,
     rps: nReq ? r3(nReq / Math.max(elapsed, 0.001), 2) : 0,
-    latencyMs: summarizeLatency(samples),
+    latencyMs,
     status,
     topErrors,
     skipped,
     stoppedAtRequestCap: stoppedAtCap,
     stoppedByUser,
+    profile: profile.kind,
+    maxVus: sched.maxVus,
+    iterations: iterationsDone,
+    perRequest,
+    threshold: evaluateThreshold(latencyMs.p95, nReq, profile.p95ThresholdMs),
   };
 }

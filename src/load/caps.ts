@@ -4,7 +4,9 @@
  * cli/internal/load/parity_test.go). Change both sides together.
  */
 export const LOAD_CAPS = {
-  maxVus: 100,
+  maxVus: 1000,
+  /** Above this many VUs the panel shows a warning and asks for an explicit confirmation. */
+  warnVus: 100,
   minDurationSeconds: 1,
   maxDurationSeconds: 600,
   maxRps: 1000,
@@ -45,14 +47,14 @@ export function percentile(sorted: number[], p: number): number {
   return sorted[i];
 }
 
-export interface Latency { min: number; mean: number; p50: number; p95: number; p99: number; max: number }
+export interface Latency { min: number; mean: number; p50: number; p90: number; p95: number; p99: number; max: number }
 
 const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
 
 /** load.summarize: exact nearest-rank percentiles, ms rounded to 2 decimals. */
 export function summarizeLatency(samples: number[]): Latency {
   const s = [...samples].sort((a, b) => a - b);
-  if (!s.length) return { min: 0, mean: 0, p50: 0, p95: 0, p99: 0, max: 0 };
+  if (!s.length) return { min: 0, mean: 0, p50: 0, p90: 0, p95: 0, p99: 0, max: 0 };
   const sum = s.reduce((a, b) => a + b, 0);
-  return { min: round(s[0], 2), mean: round(sum / s.length, 2), p50: round(percentile(s, 50), 2), p95: round(percentile(s, 95), 2), p99: round(percentile(s, 99), 2), max: round(s[s.length - 1], 2) };
+  return { min: round(s[0], 2), mean: round(sum / s.length, 2), p50: round(percentile(s, 50), 2), p90: round(percentile(s, 90), 2), p95: round(percentile(s, 95), 2), p99: round(percentile(s, 99), 2), max: round(s[s.length - 1], 2) };
 }
