@@ -101,8 +101,10 @@ export function loadProtoFiles(workspaceRoot: string, g: GrpcOptions): { ok: tru
       const hit = realInside(workspaceRoot, path.resolve(base, target));
       if (hit) return hit;
     }
-    // google/protobuf/*.proto are built into protobufjs; anything else is missing.
-    return target;
+    // google/protobuf/*.proto are bundled in protobufjs (checked before resolvePath). Anything else
+    // not found inside the workspace is skipped: never fall back to the raw path, which would be
+    // read relative to the extension host's cwd, outside the workspace (final audit).
+    return null as unknown as string;
   };
   try {
     root.loadSync(files, { keepCase: false });

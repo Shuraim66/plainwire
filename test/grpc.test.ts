@@ -1,3 +1,5 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
@@ -112,6 +114,16 @@ describe('gRPC schema loading', () => {
     ]);
     expect(loadProtoFiles(WS, { ...PROTO, protoFiles: ['protos/missing.proto'] })).toEqual({ ok: false, error: 'proto file "protos/missing.proto" not found inside the workspace' });
     expect(loadProtoFiles(path.join(WS, 'protos', 'common'), PROTO).ok).toBe(false);
+  });
+
+  it('final audit: an import that is not inside the workspace is never read from the process cwd', () => {
+    const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-proto-ws-'));
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-proto-out-'));
+    fs.writeFileSync(path.join(outside, 'leak.proto'), 'syntax = "proto3"; package leak; message Secret { string x = 1; }');
+    const rel = path.relative(process.cwd(), path.join(outside, 'leak.proto')).split(path.sep).join('/');
+    fs.writeFileSync(path.join(ws, 'a.proto'), `syntax = "proto3"; package a; import "${rel}"; message M { leak.Secret s = 1; }`);
+    const r = loadProtoFiles(ws, { service: '', method: '', protoFiles: ['a.proto'] });
+    expect(r.ok).toBe(false);
   });
 
   it('validation warnings: unknown fields (nested) and type errors, never blocking', () => {
