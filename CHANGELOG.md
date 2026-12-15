@@ -17,6 +17,17 @@ Release notes draft. Everything under "Unreleased" and "0.1.0 - unreleased" belo
 
 ## Unreleased
 
+### Window 1 (2026-12-16)
+- Paste / Copy / Cut in every Monaco editor (body, GraphQL query and variables, gRPC and WebSocket messages) go through the extension host clipboard: Ctrl/Cmd+V, Ctrl/Cmd+Shift+V, Ctrl/Cmd+C/X and the right-click menu. One paste per key press (native paste event deduplicated), one undo step.
+- Request editor layout: Row 1 Protocol | Method | URL | Send; Row 2 environment, Save, Copy as cURL, Snippets, Load Test, an overflow menu (Cookies, Open request file) and the file path; tabs below. Secondary actions collapse into the overflow menu at narrow widths. Response always on the right.
+- Load panel: no "null" text before a run (same bug fixed in the WebSocket/SSE Settings tab).
+- Copy as cURL is not offered for WebSocket, Socket.IO and gRPC (tree menu and editor); GraphQL and SSE (`-N`) covered by tests.
+- gRPC: service/method dropdown next to the URL, methods load automatically on open and when the target changes (no prompt for untrusted hosts until you press Refresh), Refresh works in any state, proto files and import paths under "Service definition".
+- Load testing: Fixed / Ramp up / Spike / Peak profiles, iterations mode, think time, up to 1,000 VUs (warning and confirmation above 100), p95 threshold PASS/FAIL (CLI exit 1), per-request table, latency metric dropdown, live cards. CLI flags `--profile`, `--ramp-up`, `--ramp-down`, `--base-vus`, `--iterations`, `--think-time`, `--threshold-p95`.
+- Dynamic variables `{{$uuid}}`, `{{$guid}}`, `{{$timestamp}}`, `{{$randomInt}}`, `{{$vu}}`, `{{$iteration}}`, fresh per request in the extension, runner, load tests and CLI.
+- Activity view in the sidebar: every send, newest first, with a filter (text, `status:5xx`, `method:post`, `env:...`, `error`); click to re-open the request.
+- Re-import warning when an import would only add "-2" copies.
+
 ### GUI pass 2 fixes (2026-12-16)
 - Fix: the "Unresolved variable" line under the URL stayed after the variable was defined in `.env` and the request sent fine. Editors now re-check variables when `.env`, `.env.<name>` or `environments.json` is created, changed, deleted or saved, and after every send.
 - Fix: the WebSocket/Socket.IO message pane could keep saying "Not connected" while connected (when the cursor was in the message editor), and a "Not connected" error from an earlier Send stayed visible after connecting.

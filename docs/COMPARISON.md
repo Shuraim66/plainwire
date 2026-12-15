@@ -13,7 +13,7 @@ Dated: 2026-12-15. Competitor products change often. The Plainwire column comes 
 | Scripting | None by design (declarative assertions + captures) | Yes (scripting reported as paid by third parties), check source | Yes (JavaScript) ([1]) | Yes (JavaScript) |
 | Imports | Thunder Client, Postman, OpenAPI 3 (+ re-sync), cURL | check source | check source | Many formats |
 | Mock server | Local, 127.0.0.1 only | check source | check source | Cloud mock servers (plan limits apply) |
-| Load testing | CLI, capped (100 VUs, 10 min, 1000 req/s) | No / check source | check source | Performance testing in the app (plan limits apply), check source |
+| Load testing | CLI and extension, capped (1,000 VUs, 10 min, 1000 req/s); Fixed / Ramp up / Spike / Peak profiles, p95 gate | No / check source | check source | Performance testing in the app (plan limits apply), check source |
 | Open source | Yes, MIT | No | Core yes; check license file at [2] | No |
 
 ## Where Plainwire is weaker today (honest gaps)
