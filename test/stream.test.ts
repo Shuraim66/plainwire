@@ -278,7 +278,8 @@ describe('WebSocket session (local server)', () => {
     s.send('binary');
     s.send('server-ping');
     await c.until(() => c.events.some((e) => e.kind === 'ping' && e.dir === 'in') && c.events.some((e) => e.binary));
-    expect(c.events.find((e) => e.binary)).toMatchObject({ size: 4, text: '[binary 4 bytes] 00 01 02 ff' });
+    expect(c.events.find((e) => e.binary)).toMatchObject({ size: 4, text: '[binary 4 bytes]' });
+    expect(c.events.find((e) => e.binary)?.hex).toContain('00 01 02 ff');
     expect(c.events.find((e) => e.kind === 'ping' && e.dir === 'in')!.text).toBe('hello');
     expect(s.ping()).toBeUndefined();
     await c.until(() => c.events.some((e) => e.kind === 'pong' && e.dir === 'in'));

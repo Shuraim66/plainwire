@@ -23,6 +23,10 @@ export interface TimelineEvent {
   /** Byte size of the original payload. */
   size?: number;
   binary?: boolean;
+  /** Binary frame whose bytes are valid UTF-8 text: `text` is the decoded text. */
+  utf8?: boolean;
+  /** Binary frames: hexdump (offset, hex bytes, ASCII column), capped at MAX_HEX bytes. Omitted when it would show a masked secret. */
+  hex?: string;
   truncated?: boolean;
   /** close */
   code?: number;
@@ -64,13 +68,61 @@ export interface WsHandlers {
   onState(s: StreamState, info?: { protocol?: string; status?: number }): void;
 }
 
-function shown(buf: Buffer, binary: boolean, redact: (s: string) => string): { text: string; truncated: boolean } {
-  if (binary) {
-    const hex = buf.subarray(0, 64).toString('hex').replace(/(..)/g, '$1 ').trim();
-    return { text: `[binary ${buf.length} bytes] ${hex}${buf.length > 64 ? ' ...' : ''}`, truncated: buf.length > 64 };
+/** Bytes shown in a binary frame's hexdump (about 70 KB of text; the decoded text view goes up to MAX_SHOWN). */
+export const MAX_HEX = 16 * 1024;
+
+/** Classic hexdump: 8-digit offset, 16 hex bytes (split 8+8), |ASCII| column ('.' for non-printable). */
+export function hexdump(buf: Uint8Array, max = MAX_HEX): string {
+  const n = Math.min(buf.length, max);
+  const lines: string[] = [];
+  for (let off = 0; off < n; off += 16) {
+    const row = buf.subarray(off, Math.min(off + 16, n));
+    let hex = '';
+    let ascii = '';
+    for (let i = 0; i < 16; i++) {
+      if (i === 8) hex += ' ';
+      if (i < row.length) {
+        hex += row[i].toString(16).padStart(2, '0') + ' ';
+        ascii += row[i] >= 0x20 && row[i] < 0x7f ? String.fromCharCode(row[i]) : '.';
+      } else hex += '   ';
+    }
+    lines.push(`${off.toString(16).padStart(8, '0')}  ${hex} |${ascii}|`);
   }
+  if (buf.length > n) lines.push(`... ${buf.length - n} more bytes not shown`);
+  return lines.join('\n');
+}
+
+/** Decode as UTF-8 if the bytes are valid UTF-8 and look like text (no control bytes other than tab/newline/CR). */
+export function decodeUtf8Text(buf: Uint8Array): string | undefined {
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(buf);
+  } catch {
+    return undefined;
+  }
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text)) return undefined;
+  return text;
+}
+
+/** What the timeline shows for a frame. Binary frames that are UTF-8 text (often JSON) are decoded; all binary frames get a hexdump. */
+export function shownFrame(buf: Buffer, binary: boolean, redact: (s: string) => string): { text: string; truncated: boolean; utf8?: boolean; hex?: string } {
   const truncated = buf.length > MAX_SHOWN;
-  return { text: redact((truncated ? buf.subarray(0, MAX_SHOWN) : buf).toString('utf8')), truncated };
+  if (!binary) return { text: redact((truncated ? buf.subarray(0, MAX_SHOWN) : buf).toString('utf8')), truncated };
+  const head = truncated ? buf.subarray(0, MAX_SHOWN) : buf;
+  // A frame cut at MAX_SHOWN may end inside a multi-byte character; decode the whole frame when it fits.
+  const decoded = decodeUtf8Text(head) ?? (truncated ? decodeUtf8Text(head.subarray(0, Math.max(0, head.length - 3))) : undefined);
+  let hex: string | undefined = hexdump(buf);
+  if (decoded !== undefined) {
+    const masked = redact(decoded);
+    // The ASCII column would reveal what the text view masks: drop the hexdump then.
+    if (masked !== decoded) hex = undefined;
+    return { text: masked, truncated, utf8: true, hex };
+  }
+  // True binary: the ASCII column may still contain a registered secret.
+  const latin = Buffer.from(buf.subarray(0, MAX_HEX)).toString('latin1');
+  if (redact(latin) !== latin) hex = undefined;
+  return { text: `[binary ${buf.length} bytes]${hex ? '' : ' (hexdump hidden: it contains a masked secret)'}`, truncated: buf.length > MAX_HEX, hex };
 }
 
 export class WsSession {
@@ -169,8 +221,11 @@ export class WsSession {
     ws.on('message', (data, isBinary) => {
       if (!mine()) return;
       const buf = Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as ArrayBuffer);
-      const s = shown(buf, isBinary, redact);
-      this.emit({ kind: 'received', dir: 'in', text: s.text, size: buf.length, binary: isBinary, truncated: s.truncated });
+      const s = shownFrame(buf, isBinary, redact);
+      const e: Omit<TimelineEvent, 'at'> = { kind: 'received', dir: 'in', text: s.text, size: buf.length, binary: isBinary, truncated: s.truncated };
+      if (s.utf8) e.utf8 = true;
+      if (s.hex !== undefined) e.hex = s.hex;
+      this.emit(e);
     });
     ws.on('ping', (d) => {
       if (mine()) this.emit({ kind: 'ping', dir: 'in', text: d.length ? redact(d.toString('utf8')) : '', size: d.length });

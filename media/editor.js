@@ -1256,6 +1256,7 @@
     if (e.size !== undefined) meta.push(h('span', { class: 'muted' }, fmtSize(e.size)));
     if (e.truncated) meta.push(h('span', { class: 'warn' }, 'truncated for display'));
     const arrow = e.dir === 'out' ? '\u2191' : e.dir === 'in' ? '\u2193' : '\u2022';
+    if (e.binary) return binaryRow(e, arrow, meta);
     return h('div', { class: 'tl-row k-' + e.kind, role: 'listitem' },
       h('div', { class: 'tl-head' },
         h('span', { class: 'tl-dir', title: e.dir === 'out' ? 'sent' : e.dir === 'in' ? 'received' : '' }, arrow),
@@ -1264,6 +1265,28 @@
         h('span', { class: 'grow' }),
         e.text ? h('button', { class: 'ib', title: 'Copy this entry', onclick: () => vscode.postMessage({ type: 'copy', text: e.text }) }, 'Copy') : null),
       e.text ? tlBody(e) : null);
+  }
+  // Binary frames: "Message" (decoded UTF-8 text / pretty JSON) or "Hexdump" (offset, hex, ASCII), like Postman.
+  const binView = new WeakMap();
+  function binaryRow(e, arrow, meta) {
+    const canText = !!e.utf8;
+    const view = binView.get(e) || (canText ? 'text' : 'hex');
+    meta.push(h('span', { class: 'tl-bin muted', title: canText ? 'Binary frame containing UTF-8 text' : 'Binary frame' }, canText ? 'binary (UTF-8)' : 'binary'));
+    const body = view === 'hex'
+      ? h('pre', { class: 'code-view hexdump' }, e.hex || 'Hexdump hidden: the frame contains a masked secret.')
+      : tlBody(e);
+    const toggle = canText && e.hex
+      ? seg([['text', 'Message'], ['hex', 'Hexdump']], view, (v) => { binView.set(e, v); row.replaceWith(tlRow(e)); }, 'Binary frame view')
+      : null;
+    const row = h('div', { class: 'tl-row k-' + e.kind, role: 'listitem' },
+      h('div', { class: 'tl-head' },
+        h('span', { class: 'tl-dir', title: e.dir === 'out' ? 'sent' : e.dir === 'in' ? 'received' : '' }, arrow),
+        h('span', { class: 'tl-kind' }, KIND_LABEL[e.kind] || e.kind),
+        h('span', { class: 'muted mono' }, fmtTime(e.at)), ...meta,
+        h('span', { class: 'grow' }), toggle,
+        h('button', { class: 'ib', title: view === 'hex' ? 'Copy the hexdump' : 'Copy this message', onclick: () => vscode.postMessage({ type: 'copy', text: view === 'hex' ? (e.hex || '') : e.text }) }, 'Copy')),
+      body);
+    return row;
   }
   function stateLabel() {
     if (streamConnecting) return ['Preparing...', 'redir'];

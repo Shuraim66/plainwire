@@ -155,3 +155,6 @@ select.method.WS { color: var(--patch); } select.method.SSE { color: var(--teal)
 /* Protocol selector (top-left of the URL bar). */
 select.proto { font: 600 12px/1 var(--vscode-font-family); min-width: 96px; padding: 3px 4px; border-right: 2px solid var(--vscode-focusBorder); }
 select.proto option { color: var(--input-fg); background: var(--input); }
+/* Binary WebSocket frames: hexdump view. */
+pre.hexdump { font-family: var(--vscode-editor-font-family, monospace); white-space: pre; overflow-x: auto; }
+.tl-head .seg { margin-left: 6px; }
