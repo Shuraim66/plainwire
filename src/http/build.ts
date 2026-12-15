@@ -64,7 +64,7 @@ export function buildRequest(req: ApiRequest, maps: VarMap[], readFile?: FileRea
     case 'bearer': {
       const prefix = req.auth.prefix === undefined ? 'Bearer' : sub(req.auth.prefix);
       const token = sub(req.auth.token);
-      if (!hasHeader('authorization')) headers.push(['Authorization', prefix ? `${prefix} ${token}` : token]);
+      if (!hasHeader('authorization')) headers.push(['Authorization', bearerHeaderValue(prefix, token)]);
       break;
     }
   }
@@ -133,4 +133,16 @@ export function buildRequest(req: ApiRequest, maps: VarMap[], readFile?: FileRea
   const out: BuiltRequest = { method: req.method, url, headers, body, missingVars: [...missing] };
   if (fileError && !noBody) out.fileError = fileError;
   return out;
+}
+
+/**
+ * Authorization value for Bearer auth. A token that already starts with the
+ * prefix and whitespace ("Bearer abc", any case) is sent as-is, so pasting a
+ * whole header value does not produce "Bearer Bearer abc". Mirrors the Go CLI.
+ */
+export function bearerHeaderValue(prefix: string, token: string): string {
+  if (!prefix) return token;
+  const esc = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (new RegExp(`^${esc}\\s+\\S`, 'i').test(token.trimStart())) return token.trimStart();
+  return `${prefix} ${token}`;
 }

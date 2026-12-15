@@ -1,3 +1,4 @@
+import { bearerHeaderValue } from './http/build';
 /**
  * Code snippets for a request: cURL, JavaScript fetch, Python requests, Go
  * net/http. Pure (no vscode import).
@@ -71,7 +72,7 @@ function toIr(req: ApiRequest): Ir {
     if (req.auth.type === 'basic') ir.basic = { user: req.auth.username, pass: req.auth.password };
     else if (req.auth.type === 'bearer') {
       const prefix = req.auth.prefix === undefined ? 'Bearer' : req.auth.prefix;
-      ir.headers.push(['Authorization', prefix ? `${prefix} ${req.auth.token}` : req.auth.token]);
+      ir.headers.push(['Authorization', bearerHeaderValue(prefix, req.auth.token)]);
     } else if (req.auth.type === 'oauth2') {
       ir.oauth2TokenUrl = req.auth.tokenUrl;
       ir.headers.push(['Authorization', `Bearer ${OAUTH2_PLACEHOLDER}`]);

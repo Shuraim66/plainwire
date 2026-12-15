@@ -225,7 +225,11 @@ function applySecurity(op: Any, spec: Any, label: string, warn: (m: string) => v
       const v = varName(name);
       hints.add(v);
       const where = s(sc.in);
-      if (where === 'header') out.headers.push({ name: s(sc.name), value: `{{${v}}}` });
+      // swaggo and many Swagger 2.0 specs model bearer auth as an apiKey "Authorization" header
+      // whose value is "Bearer <token>". Import it as Bearer auth: a token with or without the
+      // "Bearer " prefix is sent correctly (see bearerHeaderValue).
+      if (where === 'header' && /^authorization$/i.test(s(sc.name))) setAuth({ type: 'bearer', token: `{{${v}}}` });
+      else if (where === 'header') out.headers.push({ name: s(sc.name), value: `{{${v}}}` });
       else if (where === 'query') out.params.push({ name: s(sc.name), value: `{{${v}}}` });
       else if (where === 'cookie') cookies.push(`${s(sc.name)}={{${v}}}`);
       else warn(`${label}: API key "${name}" has unknown location "${where}"; skipped.`);

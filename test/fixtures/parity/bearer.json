@@ -1,0 +1,54 @@
+{
+  "cases": [
+    {
+      "prefix": "Bearer",
+      "token": "abc",
+      "want": "Bearer abc"
+    },
+    {
+      "prefix": "Bearer",
+      "token": "Bearer abc",
+      "want": "Bearer abc"
+    },
+    {
+      "prefix": "Bearer",
+      "token": "bearer abc",
+      "want": "bearer abc"
+    },
+    {
+      "prefix": "Bearer",
+      "token": "BEARER\tabc",
+      "want": "BEARER\tabc"
+    },
+    {
+      "prefix": "Bearer",
+      "token": "  Bearer abc",
+      "want": "Bearer abc"
+    },
+    {
+      "prefix": "Bearer",
+      "token": "Bearerabc",
+      "want": "Bearer Bearerabc"
+    },
+    {
+      "prefix": "Bearer",
+      "token": "Bearer ",
+      "want": "Bearer Bearer "
+    },
+    {
+      "prefix": "Token",
+      "token": "Token xyz",
+      "want": "Token xyz"
+    },
+    {
+      "prefix": "Token",
+      "token": "Bearer xyz",
+      "want": "Token Bearer xyz"
+    },
+    {
+      "prefix": "",
+      "token": "raw",
+      "want": "raw"
+    }
+  ]
+}

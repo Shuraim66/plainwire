@@ -124,11 +124,7 @@ func BuildWithFiles(req *model.Request, maps []model.VarMap, readFile FileReader
 		}
 		token := sub(req.Auth.Token)
 		if !hasHeader("authorization") {
-			v := token
-			if prefix != "" {
-				v = prefix + " " + token
-			}
-			headers = append(headers, Header{"Authorization", v})
+			headers = append(headers, Header{"Authorization", BearerHeaderValue(prefix, token)})
 		}
 	}
 
@@ -291,4 +287,23 @@ func percentEncode(s, safe string, spacePlus bool) string {
 // escapeQuotes matches mime/multipart's escaping of Content-Disposition values.
 func escapeQuotes(s string) string {
 	return strings.NewReplacer("\\", "\\\\", `"`, "\\\"").Replace(s)
+}
+
+// BearerHeaderValue is the Authorization value for Bearer auth. A token that
+// already starts with the prefix and whitespace ("Bearer abc", any case) is
+// sent as-is instead of "Bearer Bearer abc". Mirrors bearerHeaderValue in the
+// extension (src/http/build.ts).
+func BearerHeaderValue(prefix, token string) string {
+	if prefix == "" {
+		return token
+	}
+	t := strings.TrimLeft(token, " \t\r\n")
+	if len(t) > len(prefix) && strings.EqualFold(t[:len(prefix)], prefix) {
+		rest := t[len(prefix):]
+		trimmed := strings.TrimLeft(rest, " \t\r\n")
+		if len(trimmed) < len(rest) && trimmed != "" {
+			return t
+		}
+	}
+	return prefix + " " + token
 }

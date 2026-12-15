@@ -3,9 +3,11 @@ package build
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"io"
 	"mime"
 	"mime/multipart"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -252,5 +254,27 @@ func TestEncodeURIComponent(t *testing.T) {
 	}
 	if got := FormEncode("a b!'()~*"); got != "a+b%21%27%28%29%7E*" {
 		t.Errorf("FormEncode: %q", got)
+	}
+}
+
+func TestBearerHeaderValueParity(t *testing.T) {
+	// Same golden cases as test/bearer.test.ts.
+	data, err := os.ReadFile("../../../test/fixtures/parity/bearer.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var g struct {
+		Cases []struct{ Prefix, Token, Want string } `json:"cases"`
+	}
+	if err := json.Unmarshal(data, &g); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Cases) == 0 {
+		t.Fatal("no cases")
+	}
+	for _, c := range g.Cases {
+		if got := BearerHeaderValue(c.Prefix, c.Token); got != c.Want {
+			t.Errorf("BearerHeaderValue(%q, %q) = %q, want %q", c.Prefix, c.Token, got, c.Want)
+		}
 	}
 }
