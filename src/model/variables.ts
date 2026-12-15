@@ -99,3 +99,17 @@ export function unresolvedMessage(missing: string[], ...maps: VarMap[]): string 
   });
   return `Unresolved variable${missing.length === 1 ? '' : 's'}: ${parts.join(', ')}. Define ${missing.length === 1 ? 'it' : 'them'} in the active environment or .env; nothing was sent.`;
 }
+
+/**
+ * Path params: {{names}} in the path part of a URL (after the scheme://host or a
+ * leading {{baseUrl}}-style variable, before ? or #), in order, without duplicates.
+ * Mirrored in media/editor.js pathVarNames(); keep in sync.
+ */
+export function pathVariables(url: string): string[] {
+  const end = url.search(/[?#]/);
+  let p = (end >= 0 ? url.slice(0, end) : url).trim();
+  const host = /^[a-z][a-z0-9+.-]*:\/\/[^/]*/i.exec(p);
+  if (host) p = p.slice(host[0].length);
+  else p = p.replace(/^\{\{\s*[A-Za-z0-9_.$-]+\s*\}\}/, '');
+  return listVariables(p);
+}

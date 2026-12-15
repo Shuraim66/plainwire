@@ -70,7 +70,18 @@ func BuildWithFiles(req *model.Request, maps []model.VarMap, readFile FileReader
 		return out
 	}
 
-	url := sub(strings.TrimSpace(req.URL))
+	pathMap := model.VarMap{}
+	for _, pp := range req.PathParams {
+		if enabled(pp) && pp.Value != "" {
+			pathMap[strings.TrimSpace(pp.Name)] = sub(pp.Value)
+		}
+	}
+	url, um := model.Substitute(strings.TrimSpace(req.URL), append([]model.VarMap{pathMap}, maps...))
+	for _, x := range um {
+		if !has(missing, x) {
+			missing = append(missing, x)
+		}
+	}
 	if url != "" && !schemeRE.MatchString(url) {
 		url = "http://" + url
 	}

@@ -279,7 +279,12 @@ export class RequestPanel {
     let allowUnresolved = false;
     if (built.missingVars.length) {
       const msg = unresolvedMessage(built.missingVars, ...maps);
-      const choice = await vscode.window.showWarningMessage(msg.replace(/; nothing was sent\.$/, '.'), { modal: true }, 'Send anyway');
+      const choice = await vscode.window.showWarningMessage(msg.replace(/; nothing was sent\.$/, '.'), { modal: true }, 'Add Variable...', 'Send anyway');
+      if (choice === 'Add Variable...') {
+        void this.panel.webview.postMessage({ type: 'error', message: msg });
+        for (const name of built.missingVars) if (!(await vscode.commands.executeCommand<boolean>('plainwire.addVariable', name))) break;
+        return;
+      }
       if (choice !== 'Send anyway') {
         void this.panel.webview.postMessage({ type: 'error', message: msg });
         return;
@@ -571,7 +576,7 @@ export class RequestPanel {
 
   private async onMessage(raw: unknown): Promise<void> {
     if (typeof raw !== 'object' || raw === null) return;
-    const m = raw as { type?: unknown; request?: unknown; index?: unknown; text?: unknown; names?: unknown; target?: unknown; event?: unknown; json?: unknown };
+    const m = raw as { type?: unknown; name?: unknown; request?: unknown; index?: unknown; text?: unknown; names?: unknown; target?: unknown; event?: unknown; json?: unknown };
     switch (m.type) {
       case 'ready': {
         const r = this.load();
@@ -639,6 +644,9 @@ export class RequestPanel {
         if (picked?.[0]) void this.panel.webview.postMessage({ type: 'pickedFile', target: m.target, path: storablePath(root, picked[0].fsPath) });
         break;
       }
+      case 'addVariable':
+        if (typeof m.name === 'string' && VAR_NAME_RE.test(m.name)) await vscode.commands.executeCommand('plainwire.addVariable', m.name);
+        break;
       case 'switchEnv':
         await vscode.commands.executeCommand('plainwire.switchEnvironment');
         break;

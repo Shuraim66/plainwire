@@ -218,3 +218,22 @@ describe('Swagger 2.0 import (swaggo-style, converted with swagger2openapi)', ()
     expect(r.warnings[0]).toMatch(/Converted from Swagger 2.0/);
   });
 });
+
+describe('relative servers ask for the base URL at import', () => {
+  it('Swagger 2.0 without host gives a relative /api/v1 server; applyBaseUrl joins the entered origin', async () => {
+    const { relativeBaseUrls, applyBaseUrl, joinBaseUrl } = await import('../src/importers/types');
+    const fs = await import('node:fs');
+    const text = fs.readFileSync(path.join(FX, 'swaggo-2.0.yaml'), 'utf8').replace(/^host: .*\n/m, '');
+    const r = await importOpenApiText(text, 'swagger.yaml');
+    const rel = relativeBaseUrls([r]);
+    expect(rel).toEqual([{ result: 0, env: 0, url: '/api/v1' }]);
+    expect(r.warnings.join('\n')).toMatch(/not an absolute http\(s\) URL/);
+    applyBaseUrl([r], rel[0], 'http://localhost:8080/');
+    expect(r.environments[0].vars.baseUrl).toBe('http://localhost:8080/api/v1');
+    expect(r.warnings.join('\n')).not.toMatch(/not an absolute http\(s\) URL/);
+    expect(r.warnings.join('\n')).toMatch(/entered at import/);
+    expect(relativeBaseUrls([r])).toEqual([]);
+    expect(joinBaseUrl('https://a', 'v1/')).toBe('https://a/v1');
+    expect(joinBaseUrl('https://a/', '')).toBe('https://a');
+  });
+});

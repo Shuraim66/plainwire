@@ -20,6 +20,10 @@ Release notes draft. Everything under "Unreleased" and "0.1.0 - unreleased" belo
 ### GUI pass 2 fixes (2026-12-16)
 - Fix: the "Unresolved variable" line under the URL stayed after the variable was defined in `.env` and the request sent fine. Editors now re-check variables when `.env`, `.env.<name>` or `environments.json` is created, changed, deleted or saved, and after every send.
 - Fix: the WebSocket/Socket.IO message pane could keep saying "Not connected" while connected (when the cursor was in the message editor), and a "Not connected" error from an earlier Send stayed visible after connecting.
+- Environments view in the Plainwire sidebar: environments with the active one marked, variables by source (`environments.json`, `.env.<env>`, shared `.env`), create environment, add/edit/delete variables, and a secret toggle that moves a variable between `environments.json` and a git-ignored `.env` file. Secret values are never shown. See docs/VARIABLES.md.
+- Unresolved `{{vars}}` under the URL are links that open Add Variable (also Ctrl/Cmd+click in the URL, and an Add Variable button in the Send prompt).
+- Path params: `{{names}}` in the URL path appear in the Params tab under "Path params". A value there is saved per request (`pathParams`) and used only in its URL; empty falls back to the environment. The CLI resolves them the same way.
+- Imports with a relative server (for example `/api/v1`) ask for the server origin instead of telling you to edit environments.json.
 - Bearer auth: a token that already starts with `Bearer ` (any case) is sent as-is instead of `Bearer Bearer ...`. Same rule in the CLI.
 - OpenAPI/Swagger imports: an API key in the `Authorization` header (the usual swaggo setup) now imports as Auth type Bearer `{{VAR}}` instead of a raw `Authorization` header.
 - Swagger 2.0 (JSON or YAML) imports like OpenAPI 3: it is converted in memory with swagger2openapi (BSD-3-Clause), and the import report says so. `host` + `basePath` become the environment's `baseUrl` (http for local hosts, https otherwise when `schemes` is missing). The mock server accepts Swagger 2.0 too.

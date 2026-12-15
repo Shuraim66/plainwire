@@ -1,0 +1,191 @@
+{
+  "cases": [
+    {
+      "name": "request value wins in the URL only",
+      "request": {
+        "kind": "request",
+        "version": 1,
+        "name": "r",
+        "method": "GET",
+        "url": "{{baseUrl}}/users/{{id}}/posts/{{postId}}",
+        "params": [
+          {
+            "name": "q",
+            "value": "{{id}}"
+          }
+        ],
+        "headers": [],
+        "body": {
+          "type": "none"
+        },
+        "auth": {
+          "type": "none"
+        },
+        "pathParams": [
+          {
+            "name": "id",
+            "value": "42"
+          },
+          {
+            "name": "postId",
+            "value": "7"
+          }
+        ]
+      },
+      "vars": {
+        "baseUrl": "http://h",
+        "id": "1",
+        "postId": "2"
+      },
+      "url": "http://h/users/42/posts/7?q=1",
+      "missing": []
+    },
+    {
+      "name": "empty value falls back to the environment",
+      "request": {
+        "kind": "request",
+        "version": 1,
+        "name": "r",
+        "method": "GET",
+        "url": "{{baseUrl}}/users/{{id}}/posts/{{postId}}",
+        "params": [
+          {
+            "name": "q",
+            "value": "{{id}}"
+          }
+        ],
+        "headers": [],
+        "body": {
+          "type": "none"
+        },
+        "auth": {
+          "type": "none"
+        },
+        "pathParams": [
+          {
+            "name": "id",
+            "value": ""
+          },
+          {
+            "name": "postId",
+            "value": "7"
+          }
+        ]
+      },
+      "vars": {
+        "baseUrl": "http://h",
+        "id": "1"
+      },
+      "url": "http://h/users/1/posts/7?q=1",
+      "missing": []
+    },
+    {
+      "name": "disabled row is ignored",
+      "request": {
+        "kind": "request",
+        "version": 1,
+        "name": "r",
+        "method": "GET",
+        "url": "{{baseUrl}}/users/{{id}}/posts/{{postId}}",
+        "params": [
+          {
+            "name": "q",
+            "value": "{{id}}"
+          }
+        ],
+        "headers": [],
+        "body": {
+          "type": "none"
+        },
+        "auth": {
+          "type": "none"
+        },
+        "pathParams": [
+          {
+            "name": "id",
+            "value": "42",
+            "enabled": false
+          }
+        ]
+      },
+      "vars": {
+        "baseUrl": "http://h",
+        "id": "1",
+        "postId": "2"
+      },
+      "url": "http://h/users/1/posts/2?q=1",
+      "missing": []
+    },
+    {
+      "name": "value may use variables",
+      "request": {
+        "kind": "request",
+        "version": 1,
+        "name": "r",
+        "method": "GET",
+        "url": "{{baseUrl}}/users/{{id}}/posts/{{postId}}",
+        "params": [
+          {
+            "name": "q",
+            "value": "{{id}}"
+          }
+        ],
+        "headers": [],
+        "body": {
+          "type": "none"
+        },
+        "auth": {
+          "type": "none"
+        },
+        "pathParams": [
+          {
+            "name": "id",
+            "value": "{{userId}}"
+          },
+          {
+            "name": "postId",
+            "value": "7"
+          }
+        ]
+      },
+      "vars": {
+        "baseUrl": "http://h",
+        "userId": "u9",
+        "id": "x"
+      },
+      "url": "http://h/users/u9/posts/7?q=x",
+      "missing": []
+    },
+    {
+      "name": "unset reports missing",
+      "request": {
+        "kind": "request",
+        "version": 1,
+        "name": "r",
+        "method": "GET",
+        "url": "{{baseUrl}}/users/{{id}}/posts/{{postId}}",
+        "params": [
+          {
+            "name": "q",
+            "value": "{{id}}"
+          }
+        ],
+        "headers": [],
+        "body": {
+          "type": "none"
+        },
+        "auth": {
+          "type": "none"
+        }
+      },
+      "vars": {
+        "baseUrl": "http://h"
+      },
+      "url": "http://h/users/{{id}}/posts/{{postId}}?q=%7B%7Bid%7D%7D",
+      "missing": [
+        "id",
+        "postId"
+      ]
+    }
+  ]
+}

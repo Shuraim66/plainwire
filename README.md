@@ -289,7 +289,11 @@ The active environment is chosen with **Switch Environment** (status bar or `Ctr
 2. `environments.json` -> active environment
 3. `.env` at the workspace root
 
-Unresolved variables are left as-is and shown as a warning above the editor.
+Unresolved variables are left as-is and listed under the URL. Each one is a link that opens **Add Variable** (Ctrl/Cmd+click on it in the URL does the same), and the "unresolved variables" prompt on Send has an **Add Variable...** button. The list refreshes when `.env`, `.env.<name>` or `environments.json` changes and after every send.
+
+**Environments view** (Plainwire sidebar, under Requests): every environment with the active one marked (click the check to activate), its variables with where each comes from (`environments.json`, `.env.<env>`, shared `.env`; overridden ones are marked), and buttons to create an environment and add, edit, move or delete a variable. When you add a variable you pick where it goes: **Plain value** (`environments.json`, committed) or **Secret** (`.env.<env>` or the shared `.env`, git-ignored; you are offered to add `.env*` to `.gitignore` if it is not there). Secret values are never shown in the tree. Details: [docs/VARIABLES.md](docs/VARIABLES.md).
+
+**Path params:** `{{names}}` in the URL path (for example `{{baseUrl}}/users/{{id}}` from an OpenAPI import) appear in the Params tab under **Path params**. A value typed there is saved in that request file (`"pathParams"`) and used only in its URL; leave it empty to use the environment or `.env` instead (do that for secrets). The CLI resolves them the same way.
 
 **Secrets belong in `.env` files, never in the requests folder.** Add `.env*` to your `.gitignore`.
 

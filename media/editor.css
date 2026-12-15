@@ -139,3 +139,8 @@ select.method.WS { color: var(--patch); } select.method.SSE { color: var(--teal)
 .auto-headers table.auto td { padding: 2px 8px 2px 0; vertical-align: top; }
 .auto-headers table.auto td:first-child { white-space: nowrap; }
 .auto-headers tr.overridden td.mono { text-decoration: line-through; color: var(--vscode-disabledForeground, var(--vscode-descriptionForeground)); }
+/* Unresolved {{var}} links under the URL (open the add-variable flow). */
+.linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--vscode-textLink-foreground); cursor: pointer; text-decoration: underline; }
+.linkbtn:hover { color: var(--vscode-textLink-activeForeground); }
+.linkbtn:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.subline .err .linkbtn { color: inherit; font-family: var(--vscode-editor-font-family, monospace); }

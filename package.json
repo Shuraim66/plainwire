@@ -67,6 +67,10 @@
         {
           "id": "plainwire.requests",
           "name": "Requests"
+        },
+        {
+          "id": "plainwire.environments",
+          "name": "Environments"
         }
       ]
     },
@@ -74,6 +78,10 @@
       {
         "view": "plainwire.requests",
         "contents": "No requests yet. Requests are stored as JSON files in the plainwire/ folder of your workspace (setting: plainwire.requestsFolder).\n[New Request](command:plainwire.newRequest)\n[Import from Thunder Client](command:plainwire.importThunder)\n[Import Postman Collection](command:plainwire.importPostman)\n[Import OpenAPI](command:plainwire.importOpenApi)\n[Import from cURL](command:plainwire.importCurl)"
+      },
+      {
+        "view": "plainwire.environments",
+        "contents": "No environments yet. Environments hold {{variables}} such as baseUrl; secrets go to git-ignored .env files.\n[Create Environment](command:plainwire.env.create)\n[Add Variable](command:plainwire.addVariable)"
       }
     ],
     "commands": [
@@ -197,7 +205,8 @@
       {
         "command": "plainwire.openEnvironments",
         "title": "Edit Environments File",
-        "category": "Plainwire"
+        "category": "Plainwire",
+        "icon": "$(go-to-file)"
       },
       {
         "command": "plainwire.importCurl",
@@ -230,6 +239,53 @@
         "title": "Manage Cookies",
         "category": "Plainwire",
         "icon": "$(key)"
+      },
+      {
+        "command": "plainwire.env.create",
+        "title": "Create Environment...",
+        "category": "Plainwire",
+        "icon": "$(add)"
+      },
+      {
+        "command": "plainwire.env.activate",
+        "title": "Set as Active Environment",
+        "category": "Plainwire",
+        "icon": "$(check)"
+      },
+      {
+        "command": "plainwire.env.delete",
+        "title": "Delete Environment",
+        "category": "Plainwire"
+      },
+      {
+        "command": "plainwire.addVariable",
+        "title": "Add Variable...",
+        "category": "Plainwire",
+        "icon": "$(plus)"
+      },
+      {
+        "command": "plainwire.env.addVariable",
+        "title": "Add Variable...",
+        "category": "Plainwire",
+        "icon": "$(plus)"
+      },
+      {
+        "command": "plainwire.env.editVariable",
+        "title": "Edit Value...",
+        "category": "Plainwire",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "plainwire.env.moveVariable",
+        "title": "Move (Secret / Plain)...",
+        "category": "Plainwire",
+        "icon": "$(lock)"
+      },
+      {
+        "command": "plainwire.env.deleteVariable",
+        "title": "Delete Variable",
+        "category": "Plainwire",
+        "icon": "$(trash)"
       }
     ],
     "menus": {
@@ -288,6 +344,21 @@
           "command": "plainwire.importCurl",
           "when": "view == plainwire.requests",
           "group": "2_import@4"
+        },
+        {
+          "command": "plainwire.env.create",
+          "when": "view == plainwire.environments",
+          "group": "navigation@1"
+        },
+        {
+          "command": "plainwire.addVariable",
+          "when": "view == plainwire.environments",
+          "group": "navigation@2"
+        },
+        {
+          "command": "plainwire.openEnvironments",
+          "when": "view == plainwire.environments",
+          "group": "navigation@3"
         }
       ],
       "view/item/context": [
@@ -345,6 +416,56 @@
           "command": "plainwire.importCurl",
           "when": "view == plainwire.requests && viewItem == folder",
           "group": "1_new"
+        },
+        {
+          "command": "plainwire.env.activate",
+          "when": "view == plainwire.environments && viewItem == environment",
+          "group": "inline@1"
+        },
+        {
+          "command": "plainwire.env.addVariable",
+          "when": "view == plainwire.environments && viewItem =~ /^environment/",
+          "group": "inline@2"
+        },
+        {
+          "command": "plainwire.env.activate",
+          "when": "view == plainwire.environments && viewItem == environment",
+          "group": "1_env@1"
+        },
+        {
+          "command": "plainwire.env.addVariable",
+          "when": "view == plainwire.environments && viewItem =~ /^environment/",
+          "group": "1_env@2"
+        },
+        {
+          "command": "plainwire.env.delete",
+          "when": "view == plainwire.environments && viewItem =~ /^environment(\\.active)?$/",
+          "group": "9_delete@1"
+        },
+        {
+          "command": "plainwire.env.editVariable",
+          "when": "view == plainwire.environments && viewItem == variable",
+          "group": "inline@1"
+        },
+        {
+          "command": "plainwire.env.deleteVariable",
+          "when": "view == plainwire.environments && viewItem == variable",
+          "group": "inline@3"
+        },
+        {
+          "command": "plainwire.env.editVariable",
+          "when": "view == plainwire.environments && viewItem == variable",
+          "group": "1_var@1"
+        },
+        {
+          "command": "plainwire.env.moveVariable",
+          "when": "view == plainwire.environments && viewItem == variable",
+          "group": "1_var@2"
+        },
+        {
+          "command": "plainwire.env.deleteVariable",
+          "when": "view == plainwire.environments && viewItem == variable",
+          "group": "9_delete@1"
         }
       ],
       "commandPalette": [
@@ -358,6 +479,30 @@
         },
         {
           "command": "plainwire.deleteItem",
+          "when": "false"
+        },
+        {
+          "command": "plainwire.env.activate",
+          "when": "false"
+        },
+        {
+          "command": "plainwire.env.delete",
+          "when": "false"
+        },
+        {
+          "command": "plainwire.env.addVariable",
+          "when": "false"
+        },
+        {
+          "command": "plainwire.env.editVariable",
+          "when": "false"
+        },
+        {
+          "command": "plainwire.env.moveVariable",
+          "when": "false"
+        },
+        {
+          "command": "plainwire.env.deleteVariable",
           "when": "false"
         }
       ]

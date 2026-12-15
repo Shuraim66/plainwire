@@ -8,7 +8,7 @@ import { importPath, importPathAsync } from './importers';
 import { formatSyncPlan, syncOpenApi } from './importers/sync';
 import { describeLicense, LicenseState, verifyLicense } from './licensing/license';
 import { thunderCandidateDirs } from './importers/thunder';
-import { countRequests, ImportResult } from './importers/types';
+import { applyBaseUrl, countRequests, ImportResult, relativeBaseUrls } from './importers/types';
 import { appendDotenv, formatReport, planImports, writeImport } from './importers/writer';
 import { RunItem } from './runner/runner';
 import { sendRequest } from './http/send';
@@ -35,6 +35,7 @@ import { DEFAULT_REQUESTS_FOLDER, LEGACY_REQUESTS_FOLDER, migrateLegacyFolder, p
 import { RunnerPanel } from './ui/runnerPanel';
 import { initCookieStore, jarFor, manageCookies } from './ui/cookieStore';
 import { Node, RequestTree } from './ui/tree';
+import { addVariable, createEnvironment, deleteEnvironment, deleteVariable, editVariable, EnvNode, EnvTree, moveVariable } from './ui/envView';
 
 let warnedFolder = false;
 
@@ -145,7 +146,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     dot.onDidCreate(varsChanged);
     dot.onDidChange(varsChanged);
     dot.onDidDelete(varsChanged);
-    return vscode.Disposable.from(w, dot);
+    return { dispose: () => { w.dispose(); dot.dispose(); } };
   };
   let watcher = setupWatcher();
   // Saves from a VS Code editor also refresh variables (covers watcher-excluded paths).
@@ -269,6 +270,18 @@ export function activate(ctx: vscode.ExtensionContext): void {
     tree.refresh();
   });
 
+  // ---------- Environments view ----------
+  const envTree = new EnvTree(env);
+  ctx.subscriptions.push(vscode.window.createTreeView('plainwire.environments', { treeDataProvider: envTree }));
+  reg('plainwire.env.create', () => createEnvironment(env));
+  reg('plainwire.env.activate', (n?: EnvNode) => (n?.kind === 'env' ? env.setActive(n.name) : env.pick()));
+  reg('plainwire.env.delete', (n: EnvNode) => deleteEnvironment(env, n));
+  reg('plainwire.addVariable', (name?: unknown) => addVariable(env, { name: typeof name === 'string' ? name : undefined }));
+  reg('plainwire.env.addVariable', (n?: EnvNode) => addVariable(env, { envName: n?.kind === 'env' ? n.name : undefined }));
+  reg('plainwire.env.editVariable', (n: EnvNode) => editVariable(env, n));
+  reg('plainwire.env.moveVariable', (n: EnvNode) => moveVariable(env, n));
+  reg('plainwire.env.deleteVariable', (n: EnvNode) => deleteVariable(env, n));
+
   reg('plainwire.switchEnvironment', () => env.pick());
   reg('plainwire.openEnvironments', () => env.openFile());
 
@@ -287,6 +300,17 @@ export function activate(ctx: vscode.ExtensionContext): void {
     const reqs = nonEmpty.reduce((n, r) => n + r.collections.reduce((m, c) => m + countRequests(c), 0), 0);
     // Skip reasons of sources that produced nothing (non-empty sources carry theirs in their report).
     const skippedSources = results.filter((r) => !nonEmpty.includes(r)).flatMap((r) => r.skipped);
+    // Relative servers ("/api/v1", typical for swaggo): ask for the origin instead of leaving a broken baseUrl.
+    for (const at of relativeBaseUrls(nonEmpty)) {
+      const envName = nonEmpty[at.result].environments[at.env].name;
+      const origin = await vscode.window.showInputBox({
+        title: `Base URL for "${envName}"`,
+        prompt: `The API description's server is relative (${at.url || 'empty'}). Enter the server it runs on; ${at.url || 'nothing'} is appended. Esc keeps it as-is (edit it later in the Environments view).`,
+        value: 'http://localhost:8080',
+        validateInput: (v) => (/^https?:\/\/[^/\s]+/i.test(v.trim()) ? undefined : 'Enter an http:// or https:// URL, for example http://localhost:8080'),
+      });
+      if (origin) applyBaseUrl(nonEmpty, at, origin);
+    }
     const { ImportReportPanel } = await import('./ui/importReport');
     // Preview first: a dry run computes every path, rename and .env key without writing.
     let plan: { source: string; report: ReturnType<typeof writeImport> }[];

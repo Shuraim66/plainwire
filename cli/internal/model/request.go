@@ -105,17 +105,20 @@ type OAuth2 struct {
 type Request struct {
 	// Protocol is "" for HTTP, "websocket" or "sse" (additive "protocol" field).
 	// The CLI does not run websocket/sse requests yet: the runner reports them SKIPPED.
-	Protocol  string
-	Name      string
-	Method    string
-	URL       string
-	Seq       *float64
-	Params    []KeyValue
-	Headers   []KeyValue
-	Body      Body
-	Auth      Auth
-	ExpectSet bool
-	Expect    int
+	Protocol string
+	Name     string
+	Method   string
+	URL      string
+	Seq      *float64
+	Params   []KeyValue
+	// PathParams are per-request values for {{name}} in the URL; a non-empty
+	// value wins over the environment for the URL only (same as the extension).
+	PathParams []KeyValue
+	Headers    []KeyValue
+	Body       Body
+	Auth       Auth
+	ExpectSet  bool
+	Expect     int
 	// MaxTimeMs and Assertions come from expect (0 / nil when absent).
 	MaxTimeMs  int
 	Assertions []Assertion
@@ -487,6 +490,9 @@ func NormalizeRequest(raw any) (*Request, error) {
 	r := &Request{Name: jsString(o["name"], "Untitled"), Method: method, URL: jsString(o["url"], "")}
 	var err error
 	if r.Params, err = kvList(o["params"], "params"); err != nil {
+		return nil, err
+	}
+	if r.PathParams, err = kvList(o["pathParams"], "pathParams"); err != nil {
 		return nil, err
 	}
 	if r.Headers, err = kvList(o["headers"], "headers"); err != nil {

@@ -140,7 +140,10 @@
   const enabled = (list) => (list || []).filter((kv) => kv.enabled !== false);
   function varTexts() {
     if (!req) return [];
-    const t = [req.url];
+    // A {{name}} covered by a non-empty path param value is resolved by the request itself.
+    let url = req.url || '';
+    for (const pp of ownPathParams()) url = url.split(new RegExp('\\{\\{\\s*' + pp.name.replace(/[.$]/g, '\\$&') + '\\s*\\}\\}')).join(pp.value);
+    const t = [url];
     for (const kv of enabled(req.params).concat(enabled(req.headers))) t.push(kv.name, kv.value);
     const b = req.body;
     if (b.type !== 'none') {
@@ -162,6 +165,7 @@
     for (const as of (req.expect && req.expect.assertions) || []) if (typeof as.value === 'string') t.push(as.value);
     return t;
   }
+  function ownPathParams() { return (req && req.pathParams || []).filter((p) => p.enabled !== false && p.name && p.value !== ''); }
   function varNames() {
     const seen = [];
     for (const t of varTexts()) for (const tok of tokenize(t || '')) if (tok.kind === 'var' && !seen.includes(tok.name)) seen.push(tok.name);
@@ -180,9 +184,16 @@
   function varTitle(name) {
     const v = varInfo.get(name);
     if (!v) return name;
-    if (!v.resolved) return `${name}: not defined in ${envName || 'any environment (no active environment)'}`;
+    if (!v.resolved) return `${name}: not defined in ${envName || 'any environment (no active environment)'}. Ctrl+click (Cmd+click) to add it, or use the link under the URL.`;
     if (v.secret) return `${name} = ${v.preview} (secret, masked)`;
     return `${name} = ${v.preview}`;
+  }
+
+  function varAtCaret(text, pos) {
+    VAR_RE.lastIndex = 0;
+    let m;
+    while ((m = VAR_RE.exec(text))) if (pos >= m.index && pos <= m.index + m[0].length) return m[1];
+    return null;
   }
 
   // ---------- URL bar with highlight overlay ----------
@@ -193,7 +204,8 @@
     const nodes = tokenize(req.url).map((tok) => {
       if (tok.kind === 'text') return document.createTextNode(tok.text);
       const v = varInfo.get(tok.name);
-      const cls = !v ? 'var' : v.resolved ? 'var ok' : 'var bad';
+      const own = ownPathParams().some((p) => p.name === tok.name);
+      const cls = own ? 'var ok' : !v ? 'var' : v.resolved ? 'var ok' : 'var bad';
       return h('span', { class: cls, 'data-name': tok.name }, tok.text);
     });
     urlHl.replaceChildren(...nodes, document.createTextNode('\u200b'));
@@ -208,9 +220,20 @@
     if (urlInput.title !== title) urlInput.title = title;
   }
 
+  // Unresolved {{vars}}: the line under the URL names each one as a button that opens the add-variable flow.
+  function unresolvedNames() { return [...varInfo.values()].filter((v) => !v.resolved).map((v) => v.name); }
+  function addVariable(name) { vscode.postMessage({ type: 'addVariable', name }); }
   function paintMeta() {
     const el = document.getElementById('varline');
-    if (el) { el.textContent = varLine; el.hidden = !varLine; }
+    if (!el) return;
+    const names = unresolvedNames();
+    el.hidden = !varLine;
+    if (!varLine) { el.replaceChildren(); return; }
+    if (!names.length) { el.textContent = varLine; return; }
+    el.replaceChildren(document.createTextNode(`${names.length} unresolved variable${names.length === 1 ? '' : 's'}: `),
+      ...names.flatMap((n, i) => [i ? document.createTextNode(' ') : null,
+        h('button', { class: 'linkbtn var-add', 'data-name': n, title: `Add {{${n}}} to the active environment or a .env file`, onclick: () => addVariable(n) }, `{{${n}}}`)].filter(Boolean)),
+      h('span', { class: 'muted' }, ' (click to add)'));
   }
 
   // ---------- tabs ----------
@@ -240,7 +263,7 @@
     }
     const formN = (b.type === 'form-urlencoded' || b.type === 'form-data') ? countEnabled(b.form) : 0;
     return [
-      ['params', 'Params', countEnabled(req.params) || ''],
+      ['params', 'Params', (countEnabled(req.params) + pathVarNames(req.url || '').length) || ''],
       ['headers', 'Headers', countEnabled(req.headers) || ''],
       ['body', 'Body', b.type === 'none' ? '' : formN || (BODY_TYPES.find((x) => x[0] === b.type) || [, ''])[1]],
       ['auth', 'Auth', req.auth.type === 'none' ? '' : req.auth.type],
@@ -292,6 +315,54 @@
     body.append(h('tr', { class: 'ghost' }, h('td', { class: 'cb' }), h('td', null, ghostInput(0)), h('td', null, ghostInput(1)), h('td', { class: 'del' })));
     table.append(h('thead', null, h('tr', null, h('th', { class: 'cb' }), h('th', null, placeholder[0]), h('th', null, placeholder[1]), h('th', { class: 'del' }))), body);
     return table;
+  }
+
+  // ---------- Params tab: path params + query params ----------
+  // Mirror of src/model/variables.ts pathVariables(); keep in sync.
+  function pathVarNames(url) {
+    const end = url.search(/[?#]/);
+    let p = (end >= 0 ? url.slice(0, end) : url).trim();
+    const host = /^[a-z][a-z0-9+.-]*:\/\/[^/]*/i.exec(p);
+    if (host) p = p.slice(host[0].length); else p = p.replace(/^\{\{\s*[A-Za-z0-9_.$-]+\s*\}\}/, '');
+    const seen = [];
+    for (const tok of tokenize(p)) if (tok.kind === 'var' && !seen.includes(tok.name)) seen.push(tok.name);
+    return seen;
+  }
+  let pathBox = null;
+  function paintPathParams() {
+    if (!pathBox || !req) return;
+    const names = pathVarNames(req.url || '');
+    if (!names.length) { pathBox.replaceChildren(); pathBox.hidden = true; return; }
+    pathBox.hidden = false;
+    const list = req.pathParams || [];
+    const rows = names.map((n) => {
+      const own = list.find((p) => p.name === n);
+      const v = varInfo.get(n);
+      const envDesc = !v ? '' : v.resolved ? (v.secret ? 'environment: (secret)' : 'environment: ' + v.preview) : 'not set in ' + (envName || 'any environment');
+      const input = h('input', { class: 'cell', 'aria-label': `Value for path param ${n}`, spellcheck: 'false', value: own ? own.value : '',
+        placeholder: v && v.resolved ? (v.secret ? 'from environment (secret)' : 'from environment: ' + v.preview) : 'value for this request',
+        oninput: (e) => {
+          const val = e.target.value;
+          let arr = (req.pathParams || []).filter((p) => p.name !== n);
+          if (val !== '') arr = arr.concat([{ name: n, value: val }]);
+          if (arr.length) req.pathParams = arr; else delete req.pathParams;
+          changed(); paintUrl();
+        } });
+      return h('tr', null, h('td', { class: 'cb' }), h('td', { class: 'mono' }, n), h('td', null, input),
+        h('td', { class: 'muted small' }, envDesc, !v || v.resolved ? null : h('button', { class: 'linkbtn', title: `Add {{${n}}} to the environment instead`, onclick: () => addVariable(n) }, ' add to environment')));
+    });
+    pathBox.replaceChildren(
+      h('div', { class: 'label' }, 'Path params'),
+      h('table', { class: 'kv path-params' },
+        h('thead', null, h('tr', null, h('th', { class: 'cb' }), h('th', null, 'name'), h('th', null, 'value (this request)'), h('th', null, 'fallback'))),
+        h('tbody', null, rows)),
+      h('p', { class: 'muted' }, 'Path params are the {{names}} in the URL path. A value here is saved in this request file and used only in its URL. Leave it empty to use the active environment or .env (use that for secrets).'));
+  }
+  function paramsPane() {
+    pathBox = h('div', { class: 'path-box' });
+    paintPathParams();
+    const query = h('div', null, h('div', { class: 'label' }, 'Query params'), kvTable(req.params, ['name', 'value']));
+    return h('div', { class: 'pane-body' }, pathBox, query);
   }
 
   // ---------- multipart table (text and file fields) ----------
@@ -1218,10 +1289,16 @@
       h('option', { value: 'WS', class: 'm WS' }, 'WS'), h('option', { value: 'SSE', class: 'm SSE' }, 'SSE'), h('option', { value: 'GRPC', class: 'm GRPC' }, 'gRPC'), h('option', { value: 'SIO', class: 'm SIO' }, 'Socket.IO'));
     methodSel.value = cur;
     urlInput = h('input', { id: 'url', class: 'url', 'aria-label': 'URL', placeholder: isWs() ? 'wss://api.example.com/socket or {{wsUrl}}' : isSio() ? 'http://localhost:3000/namespace or {{sioUrl}}' : isGrpc() ? 'grpc://localhost:50051 or grpcs://api.example.com:443' : isSse() ? 'https://api.example.com/events' : 'https://api.example.com/items or {{baseUrl}}/items', value: req.url, spellcheck: 'false', autocomplete: 'off',
-      oninput: (e) => { req.url = e.target.value; paintUrl(); scheduleSave(); },
+      oninput: (e) => { req.url = e.target.value; paintUrl(); scheduleSave(); if (ui.activeTab === 'params') paintPathParams(); },
       onscroll: () => { urlHl.scrollLeft = urlInput.scrollLeft; },
       onkeyup: () => { urlHl.scrollLeft = urlInput.scrollLeft; },
       onmousemove: urlHover,
+      onclick: (e) => {
+        if (!(e.ctrlKey || e.metaKey)) return;
+        const name = varAtCaret(urlInput.value, urlInput.selectionStart || 0);
+        const v = name && varInfo.get(name);
+        if (name && (!v || !v.resolved)) { e.preventDefault(); addVariable(name); }
+      },
       onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } } });
     urlHl = h('div', { class: 'url-hl mono', 'aria-hidden': 'true' });
     const sendBtn = isStream() ? topButton() : sending
@@ -1237,7 +1314,7 @@
       h('button', { class: 'btn2', title: 'Save now (saves automatically)', onclick: saveNow }, 'Save'));
     const sub = h('div', { class: 'subline' },
       h('a', { href: '#', class: 'filelink mono', title: 'Open the request file', onclick: (e) => { e.preventDefault(); vscode.postMessage({ type: 'openFile' }); } }, file),
-      h('span', { id: 'varline', class: 'err', hidden: !varLine }, varLine),
+      h('span', { id: 'varline', class: 'err', hidden: !varLine }),
       req.settings && req.settings.verifySsl === false
         ? h('a', { href: '#', class: 'warn tls-off', title: 'Per-request setting (Settings tab)', onclick: (e) => { e.preventDefault(); ui.activeTab = 'settings'; persist(); renderRequest(); } }, '\u26a0 TLS verification OFF')
         : null);
@@ -1247,7 +1324,7 @@
     if (!tabIds.includes(ui.activeTab)) ui.activeTab = isDuplex() ? 'message' : isGrpc() ? 'grpc' : 'params';
     if (ui.activeTab === 'message') pane = isGrpc() ? grpcMessageEditor() : messageEditor();
     else if (ui.activeTab === 'grpc') pane = grpcEditor();
-    else if (ui.activeTab === 'params') pane = kvTable(req.params, ['name', 'value']);
+    else if (ui.activeTab === 'params') pane = paramsPane();
     else if (ui.activeTab === 'headers') pane = headersPane();
     else if (ui.activeTab === 'body') pane = bodyEditor();
     else if (ui.activeTab === 'auth') pane = authEditor();
@@ -1258,7 +1335,7 @@
       h('div', { id: 'err', class: 'error-box', hidden: true }),
       subtabs(reqTabs(), ui.activeTab, (t) => { ui.activeTab = t; persist(); renderRequest(); }),
       h('div', { class: 'pane' }, pane));
-    paintUrl();
+    paintUrl(); paintMeta();
   }
 
   // ---------- response section ----------
@@ -1448,6 +1525,7 @@
         varInfo = new Map((Array.isArray(m.info) ? m.info : []).map((v) => [v.name, v]));
         varLine = typeof m.line === 'string' ? m.line : '';
         paintUrl(); paintMeta();
+        if (ui.activeTab === 'params' && pathBox && !pathBox.contains(document.activeElement)) paintPathParams();
         break;
       case 'sending': sending = true; missingVars = m.missing || []; renderRequest(); renderResponse(); break;
       case 'response':

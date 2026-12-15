@@ -489,6 +489,12 @@ export interface ApiRequest {
   /** Optional sort order inside its folder (lower first). Ties sort by name. */
   seq?: number;
   params: KeyValue[];
+  /**
+   * Values for {{name}} placeholders in the URL path, per request (docs/VARIABLES.md).
+   * A non-empty value wins over environments for that name in the URL only;
+   * an empty value falls back to the environment / .env.
+   */
+  pathParams?: KeyValue[];
   headers: KeyValue[];
   body: RequestBody;
   auth: RequestAuth;
@@ -664,6 +670,8 @@ export function normalizeRequest(raw: unknown): ApiRequest {
     auth: parseAuth(o.auth),
   };
   if (typeof o.seq === 'number') req.seq = o.seq;
+  const pathParams = kvList(o.pathParams, 'pathParams');
+  if (pathParams.length) req.pathParams = pathParams;
   parseProtocol(o, req);
   const expect = parseExpect(o.expect);
   if (expect) req.expect = expect;
@@ -839,6 +847,7 @@ export function serializeRequest(req: ApiRequest): string {
   }
   if (req.seq !== undefined) out.seq = req.seq;
   out.params = kvOut(req.params);
+  if (req.pathParams?.length) out.pathParams = kvOut(req.pathParams);
   out.headers = kvOut(req.headers);
   out.body = body;
   out.auth = auth;

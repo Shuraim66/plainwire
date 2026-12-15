@@ -34,6 +34,7 @@ const vscodeStub = {
     createFileSystemWatcher: () => ({ onDidCreate: noop, onDidDelete: noop, onDidChange: noop, dispose: noop }),
     onDidChangeConfiguration: () => disposable,
     onDidChangeWorkspaceFolders: () => disposable,
+    onDidSaveTextDocument: () => disposable,
   },
   commands: { registerCommand: (id) => { registered.add(id); return disposable; }, executeCommand: async () => undefined },
 };

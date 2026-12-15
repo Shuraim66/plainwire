@@ -40,7 +40,12 @@ export function buildRequest(req: ApiRequest, maps: VarMap[], readFile?: FileRea
     return r.text;
   };
 
-  let url = sub(req.url.trim());
+  // Path params: a request-level value wins for {{name}} in the URL; empty falls back to the environment.
+  const pathMap: VarMap = {};
+  for (const pp of (req.pathParams ?? []).filter(enabled)) if (pp.value !== '') pathMap[pp.name.trim()] = sub(pp.value);
+  const u = substitute(req.url.trim(), pathMap, ...maps);
+  u.missing.forEach((m) => missing.add(m));
+  let url = u.text;
   if (url && !/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) url = 'http://' + url;
 
   const params = req.params.filter(enabled);

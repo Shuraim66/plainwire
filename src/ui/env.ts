@@ -61,6 +61,45 @@ export class EnvManager implements vscode.Disposable {
     }
   }
 
+  /** Write environments.json (refuses when the current file cannot be parsed). */
+  writeEnvFile(file: EnvironmentsFile): void {
+    const f = this.envFilePath();
+    const p = this.paths();
+    if (!f || !p) throw new Error('Open a folder first.');
+    if (this.readEnvFile().error) throw new Error(`${ENV_FILE} could not be parsed; fix it first (it was not overwritten).`);
+    assertSafeTarget(p.root, f);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, serializeEnvironments(file), 'utf8');
+    this.notifyChanged();
+  }
+
+  /** File name of the per-environment secrets file (.env.<slug>). */
+  dotenvNameFor(env: string): string {
+    return `.env.${slugify(env)}`;
+  }
+
+  readDotenvText(name: string): string | undefined {
+    const p = this.paths();
+    if (!p) return undefined;
+    const f = path.join(p.root, name);
+    try {
+      return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Write a .env file at the workspace root (name must be .env or .env.<x>). */
+  writeDotenvText(name: string, text: string): void {
+    const p = this.paths();
+    if (!p) throw new Error('Open a folder first.');
+    if (!/^\.env(\.[A-Za-z0-9_.-]+)?$/.test(name) || name.includes('..')) throw new Error(`Refusing to write ${name}`);
+    const f = path.join(p.root, name);
+    assertSafeTarget(p.root, f);
+    fs.writeFileSync(f, text, 'utf8');
+    this.notifyChanged();
+  }
+
   private readDotenv(name: string): VarMap | undefined {
     const p = this.paths();
     if (!p) return undefined;
