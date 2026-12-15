@@ -73,3 +73,9 @@
 - [ ] GitHub repo + push.
 - [ ] Paddle setup.
 - [ ] Homebrew / Scoop packages after first release.
+
+## GUI pass 2 (2026-12-16)
+- [ ] Manual GUI check of GUI pass 2 (list in GUI2_FIX_STATUS.md "Manual checks for Shuraim"): Environments view, add-variable flows, .env refresh, Swagger/relative server import, path params, protocol selector, multipart table, WS binary/handshake, auto headers, Load Test panel, themes.
+- [ ] Add Variable from a {{var}} inside the Monaco body editor (today: URL Ctrl+click, links under the URL, Send prompt).
+- [ ] Copy as cURL / snippets: substitute request path param values.
+- [ ] Share the create-environment flow between Switch Environment and the Environments view.
