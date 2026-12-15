@@ -280,7 +280,7 @@ A request file can set `"protocol": "websocket"` or `"protocol": "sse"` (additiv
 
 ## Importing existing collections
 
-Plainwire imports Thunder Client and Postman collections and environments.
+Plainwire imports Thunder Client and Postman collections and environments, and OpenAPI 3.0 / 3.1 descriptions.
 
 The importer only **reads** the source. It never modifies or deletes Thunder Client or Postman data, and never overwrites existing files in your workspace (a second import of the same collection lands in `name-2/`). A summary with counts, plus everything that was skipped, is written to the **Plainwire** output channel.
 
@@ -321,6 +321,18 @@ Run **Plainwire: Import Postman Collection / Environment** and select a collecti
 Converted: nested folders, URL (string or object form) with query params and `:path` variables, headers, raw/urlencoded/form-data/GraphQL bodies, `noauth`/basic/bearer auth with collection and folder inheritance, API key auth (as a header or query param), OAuth2 client credentials auth (secret moved to `.env`), simple `pm.test` / `pm.expect` checks on status, headers, response time, body text and JSON fields as declarative assertions (scripts are pattern-matched, never run; a script with control flow is not partially converted), collection variables (as an environment) and environment files (secret-typed values go to `.env.<environment>`).
 
 Not converted yet (reported per request): pre-request and folder/collection scripts, test statements outside the recognised patterns, OAuth2 grants other than client credentials, Digest/AWS and other auth types, file uploads, saved example responses. Postman v1 collections are refused with a message to re-export as v2.1.
+
+### Importing OpenAPI 3.0 / 3.1
+
+Run **Plainwire: Import OpenAPI (3.0 / 3.1)** and pick a JSON or YAML file. This is a one-time import. Plainwire does not keep it in sync with the spec, and running it again lands in a new folder (`name-2/`).
+
+- **Requests:** one per operation, grouped into folders by its first tag (untagged operations go in the collection root). Named from `summary`, then `operationId`, then `METHOD /path`. The description, `operationId` and deprecation go in the request notes.
+- **Servers:** each one becomes an environment with `baseUrl` (server variables take their defaults). Request URLs are `{{baseUrl}}/path`. With no servers, an environment with `http://localhost` is created.
+- **Parameters:** path, query, header and cookie parameters get their `example`, first named example, `default` or first `enum` value. Optional parameters without a value are added disabled. A path parameter with no example stays `{{name}}`, so Send names it until you fill it in.
+- **Bodies:** the media type example, or a sample generated from the schema (read-only properties skipped). JSON (including `+json` types), form-urlencoded, multipart (binary properties become file fields to choose), XML, text and file bodies.
+- **Security schemes:** HTTP basic and bearer, API keys (header, query, cookie) and OAuth2 client credentials become auth that uses `{{PLACEHOLDER}}` variables, for example `{{BEARER_AUTH_TOKEN}}`. Those names are added to `.env` as commented `# NAME=` lines. Uncomment them and fill in the values. No secret is ever written to a committed file. Other OAuth2 flows and OpenID Connect become a bearer token placeholder, with a warning.
+- **Warnings (in the output):** callbacks, response links and webhooks are skipped, `oneOf` / `anyOf` / discriminator / complex `allOf` samples are best-effort, TRACE operations, extra content types, alternative security requirements, path- or operation-level servers.
+- **Safety:** only the file you pick is read. `$ref`s to other files or URLs are never followed (they are reported), YAML is parsed with the safe schema, and files over 20 MB are refused. Swagger 2.0 is refused with a message to convert it to OpenAPI 3 first.
 
 ### Real-world importer validation
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Launch polish 5
+
+- OpenAPI 3.0 / 3.1 import (JSON or YAML), via **Plainwire: Import OpenAPI (3.0 / 3.1)** or the Import picker. Operations are grouped by tag and servers become environments. Parameters get example values, and bodies get the spec example or a schema sample. Security schemes become auth placeholders, listed as commented lines in `.env`. Warnings cover skipped callbacks, links and webhooks and best-effort composed schemas. External `$ref`s are never fetched. One-time import, no sync.
+
 ### Launch polish 4
 
 - WebSocket and SSE requests: additive `"protocol": "websocket" | "sse"` field in request format v1, with WS/SSE in the method picker. WebSocket: headers, auth, subprotocols, connect timeout, Verify TLS, Connect/Disconnect, Text/JSON messages, Ping, close code and reason. SSE: event/id/data/retry, no auto-reconnect. Shared live timeline with filter, copy and clear, rendered as text only and kept in memory (2000 entries).

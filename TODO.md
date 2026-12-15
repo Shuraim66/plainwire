@@ -7,6 +7,8 @@
   - Reuse host-confirmation / host pinning; hard caps on VUs, rps and duration; print a clear warning before generating load (only against hosts you own).
 - [x] WebSocket + SSE requests in the extension (launch polish 4).
 - [ ] WebSocket/SSE: assertions on messages; CLI support (today SKIPPED); saved message drafts list; SSE auto-reconnect option; Socket.IO.
+- [x] OpenAPI 3.0 / 3.1 import (launch polish 5).
+- [ ] OpenAPI: Swagger 2.0 input; multiple examples as separate requests; expected status/response assertions from `responses`; local multi-file specs with explicit opt-in for sibling `$ref` files; re-import sync (queue C11).
 - [ ] Import preview step (dry-run plan: files, conflicts, warnings before writing).
 - [ ] OAuth2 authorization code flow (with PKCE). Needs a redirect handling design in VS Code (URI handler or loopback server) - post-launch.
 - [ ] Assertions: JSONPath wildcards/filters, numeric comparisons (greater/less than), regex match - only if asked for.
