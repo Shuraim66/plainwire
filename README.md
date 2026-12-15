@@ -438,7 +438,7 @@ Not converted yet (reported per request): pre-request and folder/collection scri
 
 ### Importing OpenAPI 3.0 / 3.1
 
-Run **Plainwire: Import OpenAPI (3.0 / 3.1)** and pick a JSON or YAML file. This is a one-time import. Plainwire does not keep it in sync with the spec, and running it again lands in a new folder (`name-2/`).
+Run **Plainwire: Import OpenAPI (3.0 / 3.1)** and pick a JSON or YAML file. Running the import again lands in a new folder (`name-2/`). To pick up later spec changes without losing your edits, use **Plainwire: Sync with OpenAPI File...** instead ([docs/OPENAPI_SYNC.md](docs/OPENAPI_SYNC.md)).
 
 - **Requests:** one per operation, grouped into folders by its first tag (untagged operations go in the collection root). Named from `summary`, then `operationId`, then `METHOD /path`. The description, `operationId` and deprecation go in the request notes.
 - **Servers:** each one becomes an environment with `baseUrl` (server variables take their defaults). Request URLs are `{{baseUrl}}/path`. With no servers, an environment with `http://localhost` is created.
@@ -480,7 +480,7 @@ Plainwire's core is free forever. A future Pro tier will use an offline license 
 
 ### Install
 
-From source (Go 1.23 or newer):
+From source (Go 1.26 or newer; `cli/go.mod` pins toolchain go1.27.5, which `go` downloads automatically, for the latest standard-library security fixes):
 
 ```sh
 cd cli && go build -o plainwire ./cmd/plainwire
