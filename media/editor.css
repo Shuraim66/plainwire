@@ -144,3 +144,6 @@ select.method.WS { color: var(--patch); } select.method.SSE { color: var(--teal)
 .linkbtn:hover { color: var(--vscode-textLink-activeForeground); }
 .linkbtn:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
 .subline .err .linkbtn { color: inherit; font-family: var(--vscode-editor-font-family, monospace); }
+/* Protocol selector (top-left of the URL bar). */
+select.proto { font: 600 12px/1 var(--vscode-font-family); min-width: 96px; padding: 3px 4px; border-right: 2px solid var(--vscode-focusBorder); }
+select.proto option { color: var(--input-fg); background: var(--input); }

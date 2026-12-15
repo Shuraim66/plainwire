@@ -921,3 +921,17 @@ export function uniqueName(base: string, taken: Set<string>, ext = ''): string {
   taken.add(candidate.toLowerCase());
   return candidate;
 }
+
+/**
+ * New Request name shortcut: "POST Create user" sets the method, "WS Chat" /
+ * "SSE Feed" / "SIO Room" / "GRPC Ping" / "GraphQL Users" set the type.
+ */
+export function parseNewRequestName(input: string): { name: string; method?: HttpMethod; proto?: 'graphql' | 'websocket' | 'sse' | 'socketio' | 'grpc' } {
+  const name = input.trim();
+  const m = /^([A-Za-z.]+)\s+(.+)$/.exec(name);
+  if (!m) return { name };
+  const w = m[1].toUpperCase();
+  if ((HTTP_METHODS as readonly string[]).includes(w)) return { name: m[2], method: w as HttpMethod };
+  const protos: Record<string, 'graphql' | 'websocket' | 'sse' | 'socketio' | 'grpc'> = { WS: 'websocket', WEBSOCKET: 'websocket', SSE: 'sse', SIO: 'socketio', 'SOCKET.IO': 'socketio', SOCKETIO: 'socketio', GRPC: 'grpc', GRAPHQL: 'graphql', GQL: 'graphql' };
+  return protos[w] ? { name: m[2], proto: protos[w] } : { name };
+}

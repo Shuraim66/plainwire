@@ -965,7 +965,43 @@
       ? h('button', { class: 'btn', title: 'Close the connection', onclick: () => vscode.postMessage({ type: 'disconnect' }) }, streamState === 'open' ? 'Disconnect' : 'Cancel')
       : h('button', { class: 'btn', title: 'Connect (Ctrl+Enter). New hosts are confirmed first.', onclick: send }, 'Connect');
   }
-  function setKind(v) {
+  // Protocol selector (top-left, like Postman's request type). GraphQL is HTTP with a GraphQL body.
+  const PROTOCOLS = [['http', 'HTTP'], ['graphql', 'GraphQL'], ['websocket', 'WebSocket'], ['sse', 'SSE'], ['socketio', 'Socket.IO'], ['grpc', 'gRPC']];
+  function currentProtocol() {
+    if (isWs()) return 'websocket';
+    if (isSse()) return 'sse';
+    if (isSio()) return 'socketio';
+    if (isGrpc()) return 'grpc';
+    return req.body && req.body.type === 'graphql' ? 'graphql' : 'http';
+  }
+  function setProtocol(p) {
+    const cur = currentProtocol();
+    if (p === cur) return;
+    if (p === 'websocket') return setKind('WS');
+    if (p === 'sse') return setKind('SSE');
+    if (p === 'socketio') return setKind('SIO');
+    if (p === 'grpc') return setKind('GRPC');
+    const wasStream = isStream();
+    if (p === 'graphql') {
+      if (wasStream) setKind('POST', true);
+      else if (req.method === 'GET' || req.method === 'HEAD') req.method = 'POST';
+      const b = req.body;
+      req.body = { type: 'graphql', content: b.type === 'graphql' ? b.content || '' : '', variables: b.type === 'graphql' ? b.variables || '' : '' };
+      ui.activeTab = 'body'; persist();
+    } else {
+      // GraphQL -> HTTP keeps the query as a JSON body, so nothing typed is lost.
+      if (wasStream) setKind('GET', true);
+      else if (req.body.type === 'graphql') {
+        const b = req.body;
+        let vars;
+        try { vars = b.variables && b.variables.trim() ? JSON.parse(b.variables) : undefined; } catch (err) { vars = undefined; }
+        req.body = b.content || vars !== undefined ? { type: 'json', content: JSON.stringify(vars !== undefined ? { query: b.content || '', variables: vars } : { query: b.content || '' }, null, 2) } : { type: 'none' };
+      }
+    }
+    saveNow(); renderRequest(); renderResponse();
+  }
+  function setKind(v, quiet) {
+    const done = () => { if (!quiet) { saveNow(); renderRequest(); renderResponse(); } };
     if (v === 'SIO') {
       if (req.protocol === 'grpc') { const g = /^grpc(s?):\/\/([^/?#]+)/i.exec(req.url); if (g) req.url = 'http' + g[1] + '://' + g[2]; }
       if (req.protocol === 'websocket' && /^wss?:\/\//i.test(req.url)) req.url = req.url.replace(/^ws/i, 'http');
@@ -973,7 +1009,7 @@
       if (!['none', 'text', 'json'].includes(req.body.type)) req.body = { type: 'none' };
       delete req.expect; drafts = null; delete req.capture; capDrafts = null;
       ui.activeTab = 'message';
-      saveNow(); renderRequest(); renderResponse();
+      done();
       return;
     }
     if (req.protocol === 'socketio') { delete req.socketio; delete req.protocol; }
@@ -987,14 +1023,14 @@
       req.params = [];
       delete req.expect; drafts = null; delete req.capture; capDrafts = null;
       ui.activeTab = 'grpc';
-      saveNow(); renderRequest(); renderResponse();
+      done();
       return;
     }
     if (req.protocol === 'grpc') {
       const m = /^grpcs?:\/\/([^/?#]+)/i.exec(req.url);
       if (m) req.url = (/^grpcs:/i.test(req.url) ? 'https://' : 'http://') + m[1];
       delete req.grpc; delete req.protocol;
-      if (v !== 'WS' && v !== 'SSE') { req.method = v; saveNow(); renderRequest(); renderResponse(); return; }
+      if (v !== 'WS' && v !== 'SSE') { req.method = v; done(); return; }
     }
     if (v === 'WS' || v === 'SSE') {
       req.protocol = v === 'WS' ? 'websocket' : 'sse';
@@ -1009,7 +1045,7 @@
       delete req.protocol; delete req.websocket;
       req.method = v;
     }
-    saveNow(); renderRequest(); renderResponse();
+    done();
   }
 
   function grpcMessageEditor() {
@@ -1283,11 +1319,15 @@
     const sec = document.getElementById('req');
     destroyViews();
     if (!req) { sec.replaceChildren(h('p', { class: 'muted pad' }, 'Loading...')); return; }
-    const cur = isWs() ? 'WS' : isSse() ? 'SSE' : isGrpc() ? 'GRPC' : isSio() ? 'SIO' : req.method;
-    const methodSel = h('select', { class: 't method m ' + cur, 'aria-label': 'Method or protocol', title: 'HTTP method, or WS (WebSocket) / SSE (Server-Sent Events)', onchange: (e) => setKind(e.target.value) },
-      METHODS.map((m) => h('option', { value: m, class: 'm ' + m }, m)),
-      h('option', { value: 'WS', class: 'm WS' }, 'WS'), h('option', { value: 'SSE', class: 'm SSE' }, 'SSE'), h('option', { value: 'GRPC', class: 'm GRPC' }, 'gRPC'), h('option', { value: 'SIO', class: 'm SIO' }, 'Socket.IO'));
-    methodSel.value = cur;
+    const proto = currentProtocol();
+    const protoSel = h('select', { class: 't proto', id: 'proto', 'aria-label': 'Protocol', title: 'Request type: HTTP, GraphQL, WebSocket, Server-Sent Events, Socket.IO or gRPC', onchange: (e) => setProtocol(e.target.value) },
+      PROTOCOLS.map(([id, label]) => h('option', { value: id }, label)));
+    protoSel.value = proto;
+    const methodSel = proto === 'http' || proto === 'graphql'
+      ? h('select', { class: 't method m ' + req.method, 'aria-label': 'HTTP method', title: 'HTTP method', onchange: (e) => setKind(e.target.value) },
+        METHODS.map((m) => h('option', { value: m, class: 'm ' + m }, m)))
+      : null;
+    if (methodSel) methodSel.value = req.method;
     urlInput = h('input', { id: 'url', class: 'url', 'aria-label': 'URL', placeholder: isWs() ? 'wss://api.example.com/socket or {{wsUrl}}' : isSio() ? 'http://localhost:3000/namespace or {{sioUrl}}' : isGrpc() ? 'grpc://localhost:50051 or grpcs://api.example.com:443' : isSse() ? 'https://api.example.com/events' : 'https://api.example.com/items or {{baseUrl}}/items', value: req.url, spellcheck: 'false', autocomplete: 'off',
       oninput: (e) => { req.url = e.target.value; paintUrl(); scheduleSave(); if (ui.activeTab === 'params') paintPathParams(); },
       onscroll: () => { urlHl.scrollLeft = urlInput.scrollLeft; },
@@ -1307,7 +1347,7 @@
     const envBtn = h('button', { class: 'btn2 env', title: 'Switch environment', onclick: () => vscode.postMessage({ type: 'switchEnv' }) },
       h('span', { class: 'muted' }, 'env '), envName || 'none');
 
-    const top = h('div', { class: 'urlbar' }, methodSel, h('div', { class: 'urlwrap' }, urlHl, urlInput), envBtn, sendBtn,
+    const top = h('div', { class: 'urlbar' }, protoSel, methodSel, h('div', { class: 'urlwrap' }, urlHl, urlInput), envBtn, sendBtn,
       isDuplex() || isGrpc() ? null : h('button', { class: 'btn2', title: 'Copy this request as a cURL command ({{VARS}} stay unresolved, so secrets never reach the clipboard)', onclick: () => vscode.postMessage({ type: 'copyCurl', request: req }) }, 'Copy as cURL'),
       isDuplex() || isGrpc() ? null : h('button', { class: 'btn2', title: 'Copy as a code snippet: cURL, JavaScript fetch, Python requests or Go net/http ({{VARS}} stay unresolved)', onclick: () => vscode.postMessage({ type: 'copySnippet', request: req }) }, 'Code'),
       isStream() ? null : h('button', { class: 'btn2', title: 'View, edit or clear stored cookies for the active environment', onclick: () => vscode.postMessage({ type: 'cookies' }) }, 'Cookies'),

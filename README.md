@@ -41,7 +41,7 @@ No telemetry, no analytics, no account, no license server, no cloud sync. Plainw
 
 1. Open a folder in VS Code.
 2. Click the **Plainwire** icon in the activity bar.
-3. Click **New Request** (or `Ctrl+Alt+N` / `Cmd+Alt+N`). A file like `plainwire/get-users.json` is created and opened.
+3. Click **New Request** (or `Ctrl+Alt+N` / `Cmd+Alt+N`), pick the type (HTTP, GraphQL, WebSocket, SSE, Socket.IO or gRPC) and a name. A file like `plainwire/get-users.json` is created and opened. Shortcut: a name prefix sets the method or type (`POST Create user`, `WS Chat`, `SSE Feed`). The type can be changed later with the protocol selector at the top-left of the editor; the method dropdown next to it is shown for HTTP and GraphQL.
 4. Enter a URL and press **Send** (`Ctrl+Enter` inside the editor, or `Ctrl+Alt+Enter` / `Cmd+Alt+Enter`).
 
 Tip: type `POST Create user` as the request name to pre-select the method.

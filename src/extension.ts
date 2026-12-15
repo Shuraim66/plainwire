@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { ApiRequest, HTTP_METHODS, HttpMethod, isStreaming, newRequest, newStreamRequest } from './model/schema';
+import { ApiRequest, isStreaming, newRequest, newStreamRequest, parseNewRequestName } from './model/schema';
 import { createFolder, createRequestFile, flattenRequests, FolderNode, readRequest, renameFolder, renameRequestFile, RequestNode } from './model/store';
 import { importPath, importPathAsync } from './importers';
 import { formatSyncPlan, syncOpenApi } from './importers/sync';
@@ -189,26 +189,40 @@ export function activate(ctx: vscode.ExtensionContext): void {
 
   reg('plainwire.refresh', () => tree.refresh());
 
-  reg('plainwire.newRequest', async (node?: Node) => {
+  reg('plainwire.newRequest', async (node?: Node, presetProtocol?: unknown) => {
     if (!requirePaths()) return;
     const dir = targetDir(node)!;
+    type Kind = 'http' | 'graphql' | 'websocket' | 'sse' | 'socketio' | 'grpc';
+    const kinds: (vscode.QuickPickItem & { proto: Kind })[] = [
+      { label: '$(globe) HTTP', description: 'REST and other HTTP requests', proto: 'http' },
+      { label: '$(symbol-structure) GraphQL', description: 'Query with schema autocomplete', proto: 'graphql' },
+      { label: '$(plug) WebSocket', description: 'Two-way messages', proto: 'websocket' },
+      { label: '$(radio-tower) SSE', description: 'Server-Sent Events stream', proto: 'sse' },
+      { label: '$(comment-discussion) Socket.IO', description: 'Events over Socket.IO', proto: 'socketio' },
+      { label: '$(server-process) gRPC', description: 'Unary and server streaming', proto: 'grpc' },
+    ];
+    let kind = kinds.find((k) => k.proto === presetProtocol)?.proto;
+    if (!kind) {
+      const pick = await vscode.window.showQuickPick(kinds, { title: 'New Request (1/2): type', placeHolder: 'HTTP, GraphQL, WebSocket, SSE, Socket.IO or gRPC' });
+      if (!pick) return;
+      kind = pick.proto;
+    }
     const input = await vscode.window.showInputBox({
-      prompt: 'Request name (optionally prefix a method, e.g. "POST Create user", or WS / SSE for a WebSocket or Server-Sent Events request)',
+      title: `New ${kinds.find((k) => k.proto === kind)!.label.replace(/^\$\([^)]+\)\s*/, '')} request (2/2): name`,
+      prompt: 'Request name. Shortcut: a prefix sets the method or type, e.g. "POST Create user", "WS Chat", "SSE Feed".',
       placeHolder: 'Get users',
     });
     if (!input) return;
-    let name = input.trim();
-    let method: HttpMethod = 'GET';
-    const m = /^([A-Za-z]+)\s+(.+)$/.exec(name);
-    let proto: 'websocket' | 'sse' | undefined;
-    if (m && (HTTP_METHODS as readonly string[]).includes(m[1].toUpperCase())) {
-      method = m[1].toUpperCase() as HttpMethod;
-      name = m[2];
-    } else if (m && /^(ws|websocket|sse)$/i.test(m[1])) {
-      proto = /^sse$/i.test(m[1]) ? 'sse' : 'websocket';
-      name = m[2];
-    }
-    const file = createRequestFile(dir, name, proto ? newStreamRequest(name, proto, '') : newRequest(name, method, ''));
+    const parsed = parseNewRequestName(input);
+    const name = parsed.name;
+    // A typed prefix wins over the picked type.
+    if (parsed.proto) kind = parsed.proto;
+    let req: ApiRequest;
+    if (kind === 'websocket' || kind === 'sse' || kind === 'socketio') req = newStreamRequest(name, kind, '');
+    else if (kind === 'grpc') req = { ...newRequest(name, 'GET', ''), protocol: 'grpc', grpc: { service: '', method: '' }, body: { type: 'json', content: '{}' } };
+    else if (kind === 'graphql') req = { ...newRequest(name, parsed.method ?? 'POST', ''), body: { type: 'graphql', content: '', variables: '' } };
+    else req = newRequest(name, parsed.method ?? 'GET', '');
+    const file = createRequestFile(dir, name, req);
     tree.refresh();
     RequestPanel.open(ctx, env, file);
   });
