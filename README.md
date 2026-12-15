@@ -480,6 +480,10 @@ plainwire version
 | `--timeout d` | Per-request timeout (default `30s`) |
 | `--verbose` | Show masked request/response summaries |
 
+### Load testing
+
+`plainwire load <path> --vus 10 --duration 30s --rps 50` runs the requests in a loop with virtual users and reports req/s, error rate and latency p50/p95/p99. Only against hosts you own: non-loopback origins must be pinned with `--allow-host` or confirmed by typing `yes`. Hard caps: 100 VUs, 10 minutes, 1000 req/s. Details: [docs/LOAD.md](docs/LOAD.md).
+
 ### Order, variables and results
 
 - **Order** matches the extension's tree. Files and folders starting with `.`, `node_modules` and `.git` are skipped, and only `*.json` files with `"kind": "request"` count. Within a folder, requests come first, sorted by `seq` ascending (missing `seq` last), ties by name (case-insensitive). Files that fail to load sort by file name as if `seq` were missing. Sub-folders follow, alphabetically, each run depth-first.

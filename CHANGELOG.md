@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Post-launch 9: CLI load testing
+
+- `plainwire load <path>`: virtual users loop over the requests for a fixed duration, with an optional total rate cap. Reports requests, req/s, errors and error rate, latency min/mean/p50/p95/p99/max, the status distribution and the top failure reasons (table or JSON).
+- Safety: a warning before every test. Non-loopback origins must be pinned with `--allow-host` or confirmed by typing `yes` (refused without a terminal). The run is pinned to those origins. Hard caps: 100 VUs, 10 minutes, 1000 req/s, 1,000,000 requests.
+- Libraries: golang.org/x/time/rate and golang.org/x/term (BSD-3-Clause).
+
 ### Post-launch 8: data-driven runs, parallel iterations, HTML reports
 
 - Data files (CSV with a header row, or a JSON array of objects): one iteration per row, columns become `{{variables}}`. Repeat runs without data. Captures chain within an iteration only.

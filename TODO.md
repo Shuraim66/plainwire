@@ -1,10 +1,8 @@
 # Plainwire TODO
 
 ## Product (after launch)
-- [ ] **Load testing for the CLI** (`plainwire load`) - Pro candidate, after launch.
-  - Virtual users (VUs) and duration flags.
-  - Report rps, error rate, latency p50/p95/p99.
-  - Reuse host-confirmation / host pinning; hard caps on VUs, rps and duration; print a clear warning before generating load (only against hosts you own).
+- [x] **Load testing for the CLI** (`plainwire load`, post-launch 9). Pro candidate.
+- [ ] Load: ramp-up stages, per-request breakdown, thresholds (fail if p95 > X), HTML output, extension UI.
 - [x] WebSocket + SSE requests in the extension (launch polish 4).
 - [ ] WebSocket/SSE: assertions on messages; CLI support (today SKIPPED); saved message drafts list; SSE auto-reconnect option.
 - [x] OpenAPI 3.0 / 3.1 import (launch polish 5).

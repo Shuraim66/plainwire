@@ -37,6 +37,9 @@ type Env struct {
 	Getenv         func(string) string
 	Getwd          func() (string, error)
 	Run            func(ctx context.Context, items []discover.Item, o runner.Options) runner.Summary
+	// Stdin and IsTTY are used by "plainwire load" to confirm target hosts.
+	Stdin io.Reader
+	IsTTY func() bool
 }
 
 // Main runs the CLI and returns the exit code.
@@ -63,6 +66,8 @@ func Main(args []string, env Env) int {
 		return ExitOK
 	case "run":
 		return runCmd(args[1:], env)
+	case "load":
+		return loadCmd(args[1:], env)
 	default:
 		fmt.Fprintf(env.Stderr, "plainwire: unknown command %q\n\n", args[0])
 		usage(env.Stderr)
@@ -75,10 +80,11 @@ func usage(w io.Writer) {
 
 Usage:
   plainwire run [path] [flags]   run a request file or a folder of them (default: plainwire/, or legacy api/)
+  plainwire load <path> [flags]  short load test: VUs, duration, rate cap; throughput, errors, p50/p95/p99
   plainwire --version            print the version
   plainwire help                 show this help
 
-Run "plainwire run --help" for flags.
+Run "plainwire run --help" or "plainwire load --help" for flags.
 `)
 }
 

@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -43,6 +44,8 @@ type Result struct {
 	Sent     bool   `json:"sent"`
 	// Skipped is true for websocket/sse requests (not run by the CLI yet). Neither passed nor failed.
 	Skipped bool `json:"skipped,omitempty"`
+	// Stopped: the request was not sent because a load test ended (Options.Pace).
+	Stopped bool `json:"-"`
 	// Iteration is the 1-based iteration of a data-driven or repeated run (0: single run).
 	Iteration int           `json:"iteration,omitempty"`
 	Duration  time.Duration `json:"-"`
@@ -89,10 +92,17 @@ type Options struct {
 	ReadFile build.FileReader
 	// StrictTLS ignores settings.verifySsl = false (--strict-tls): verification always on.
 	StrictTLS bool
+	// Pace, when set, is called right before every HTTP send (load testing:
+	// rate limit and stop). An error aborts that request; ErrStopped marks it
+	// Stopped instead of failed.
+	Pace func(ctx context.Context) error
 	// Captured holds variables captured during the run ("capture" in request
 	// files). Memory only; resolved before Maps. Nil creates one per run.
 	Captured model.VarMap
 }
+
+// ErrStopped is returned by a Pace hook when a load test has ended.
+var ErrStopped = errors.New("load test ended before this request was sent")
 
 // TLSOffWarning is attached to every result sent with TLS verification off.
 const TLSOffWarning = "TLS certificate verification was OFF for this request (settings.verifySsl = false)"
@@ -254,6 +264,11 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 	}
 
 	send := func() (*httpx.Response, error) {
+		if o.Pace != nil {
+			if err := o.Pace(ctx); err != nil {
+				return nil, err
+			}
+		}
 		st := it.Request.Settings
 		ho := httpx.Options{Timeout: o.Timeout, CheckHost: checkHost, Transport: o.Transport, UserAgent: o.UserAgent,
 			KeepBody: len(it.Request.Assertions) > 0 || len(it.Request.Captures) > 0, Jar: o.Jar, NoRedirects: st.NoRedirects, MaxRedirects: st.MaxRedirects,
@@ -324,6 +339,7 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 		}
 	}
 	if err != nil {
+		r.Stopped = errors.Is(err, ErrStopped)
 		r.Reason = strings.Join(append([]string{err.Error()}, notes...), "; ")
 		r.Assertions = append(evaluate(it.Request, nil, err, o), capture(it.Request, nil, err, o)...)
 		return r
