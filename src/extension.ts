@@ -14,6 +14,9 @@ import { uploadReader } from './ui/uploads';
 import { runIterations, IterationSummary, MAX_ITERATIONS, MAX_PARALLEL } from './runner/iterations';
 import { dataKind, DataFileError, MAX_DATA_BYTES, parseDataFile } from './runner/data';
 import { htmlReport } from './runner/htmlReport';
+import { MockRoute, routesFromOpenApi, routesFromRequests } from './mock/routes';
+import { MockServer, startMockServer } from './mock/server';
+import { loadOpenApiSpec } from './importers/openapi';
 import { sessionTokenCache } from './auth/oauth2';
 import { sessionRedactor } from './security/redact';
 import { SNIPPET_LANGS, SnippetLang, toSnippet } from './snippets';
@@ -544,6 +547,81 @@ export function activate(ctx: vscode.ExtensionContext): void {
   });
 
   // ---------- Runner ----------
+  // ---------- Mock server ----------
+  let mock: { server: MockServer; label: string } | undefined;
+  const mockLog = vscode.window.createOutputChannel('Plainwire Mock');
+  const mockItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
+  mockItem.command = 'plainwire.stopMockServer';
+  ctx.subscriptions.push(mockLog, mockItem, { dispose: () => void mock?.server.close() });
+  const stopMock = async () => {
+    if (!mock) return false;
+    await mock.server.close();
+    mockLog.appendLine(`Stopped ${mock.label}.`);
+    mock = undefined;
+    mockItem.hide();
+    return true;
+  };
+  reg('plainwire.stopMockServer', async () => {
+    if (!(await stopMock())) void vscode.window.showInformationMessage('Plainwire: no mock server is running.');
+  });
+  reg('plainwire.startMockServer', async () => {
+    const kind = await vscode.window.showQuickPick([
+      { label: 'Request files', id: 'requests', detail: 'Serve each request\'s Mock response (Settings tab) at its URL path' },
+      { label: 'OpenAPI file...', id: 'openapi', detail: 'Serve response examples, or samples generated from schemas' },
+    ], { title: 'Mock server source' });
+    if (!kind) return;
+    let built: { routes: MockRoute[]; warnings: string[] };
+    let label: string;
+    if (kind.id === 'requests') {
+      const root = tree.rootNode();
+      if (!root) { void vscode.window.showInformationMessage('Plainwire: no requests folder in this workspace.'); return; }
+      const all: { label: string; f: FolderNode }[] = [{ label: '(all requests)', f: root }];
+      const walk = (f: FolderNode, prefix: string) => f.folders.forEach((c) => { all.push({ label: prefix + c.name, f: c }); walk(c, prefix + c.name + '/'); });
+      walk(root, '');
+      const pick = all.length > 1 ? await vscode.window.showQuickPick(all, { title: 'Mock which folder?' }) : all[0];
+      if (!pick) return;
+      const items: { label: string; request: ApiRequest }[] = [];
+      for (const n of flattenRequests(pick.f)) {
+        try { items.push({ label: path.relative(pick.f.dir, n.file).replace(/\.json$/, '').split(path.sep).join('/'), request: readRequest(n.file) }); } catch { /* unreadable files are shown in the tree */ }
+      }
+      built = routesFromRequests(items);
+      label = `requests in ${pick.label}`;
+    } else {
+      const picked = await vscode.window.showOpenDialog({ canSelectMany: false, filters: { OpenAPI: ['json', 'yaml', 'yml'] }, defaultUri: env.root ? vscode.Uri.file(env.root) : undefined, openLabel: 'Mock this API' });
+      if (!picked?.[0]) return;
+      try {
+        const { spec, warnings } = await loadOpenApiSpec(Buffer.from(await vscode.workspace.fs.readFile(picked[0])).toString('utf8'));
+        built = routesFromOpenApi(spec);
+        built.warnings.unshift(...warnings);
+      } catch (e) {
+        void vscode.window.showErrorMessage(`Plainwire: ${(e as Error).message}`);
+        return;
+      }
+      label = path.basename(picked[0].fsPath);
+    }
+    if (!built.routes.length) { void vscode.window.showWarningMessage('Plainwire: nothing to mock (no HTTP requests or operations found).'); return; }
+    const portIn = await vscode.window.showInputBox({ prompt: 'Port on 127.0.0.1 (0 = any free port)', value: '4010', validateInput: (v) => (/^\d+$/.test(v.trim()) && +v <= 65535 ? undefined : 'A port number from 0 to 65535') });
+    if (portIn === undefined) return;
+    await stopMock();
+    try {
+      const server = await startMockServer(built.routes, { port: parseInt(portIn, 10), log: (l) => mockLog.appendLine(l) });
+      mock = { server, label };
+    } catch (e) {
+      void vscode.window.showErrorMessage(`Plainwire: mock server could not start: ${(e as Error).message}`);
+      return;
+    }
+    mockLog.appendLine(`Mock server for ${label} on ${mock.server.url} (127.0.0.1 only). ${built.routes.length} route(s):`);
+    for (const r of built.routes) mockLog.appendLine(`  ${r.method.padEnd(7)} ${r.pattern}  <- ${r.source}  [${r.responses.map((x) => x.status).join(', ')}]`);
+    for (const w of built.warnings) mockLog.appendLine(`  note: ${w}`);
+    mockLog.show(true);
+    mockItem.text = `$(server-process) Mock :${mock.server.port}`;
+    mockItem.tooltip = `Plainwire mock server (${label}) on ${mock.server.url}. Click to stop.`;
+    mockItem.show();
+    const c = await vscode.window.showInformationMessage(`Plainwire: mock server on ${mock.server.url} (${built.routes.length} routes).`, 'Copy URL', 'Stop');
+    if (c === 'Copy URL') await vscode.env.clipboard.writeText(mock?.server.url ?? '');
+    if (c === 'Stop') await stopMock();
+  });
+
   let lastRun: { summary: IterationSummary; title: string; env?: string } | undefined;
   const exportReport = async () => {
     if (!lastRun) {

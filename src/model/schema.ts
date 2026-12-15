@@ -304,6 +304,38 @@ export interface RequestSettings {
   clientCert?: ClientCert;
 }
 
+/** Mock server response for a request file (additive, optional). */
+export interface MockResponse {
+  /** 100..599, default 200. */
+  status: number;
+  headers?: KeyValue[];
+  body?: string;
+  /** 0..10000 ms. */
+  delayMs?: number;
+}
+export const MAX_MOCK_DELAY_MS = 10000;
+
+export function parseMock(v: unknown): MockResponse | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'object' || Array.isArray(v)) throw new FormatError('"mock" must be an object');
+  const o = v as Record<string, unknown>;
+  const status = o.status === undefined ? 200 : o.status;
+  if (typeof status !== 'number' || !Number.isInteger(status) || status < 100 || status > 599) throw new FormatError('"mock.status" must be an integer from 100 to 599');
+  const m: MockResponse = { status };
+  const headers = kvList(o.headers, 'mock.headers');
+  if (headers.length) m.headers = headers;
+  if (o.body !== undefined && o.body !== null) {
+    if (typeof o.body !== 'string') throw new FormatError('"mock.body" must be a string');
+    if (o.body) m.body = o.body;
+  }
+  if (o.delayMs !== undefined && o.delayMs !== null) {
+    const d = o.delayMs;
+    if (typeof d !== 'number' || !Number.isInteger(d) || d < 0 || d > MAX_MOCK_DELAY_MS) throw new FormatError(`"mock.delayMs" must be an integer from 0 to ${MAX_MOCK_DELAY_MS}`);
+    if (d) m.delayMs = d;
+  }
+  return m;
+}
+
 export const MAX_REDIRECTS_LIMIT = 50;
 export const MAX_TIMEOUT_MS = 3_600_000;
 
@@ -427,6 +459,8 @@ export interface ApiRequest {
   expect?: RequestExpect;
   capture?: Capture[];
   settings?: RequestSettings;
+  /** Response served by the mock server for this request (docs/MOCK.md). */
+  mock?: MockResponse;
   /** Free-form notes. */
   docs?: string;
 }
@@ -599,6 +633,8 @@ export function normalizeRequest(raw: unknown): ApiRequest {
   if (capture) req.capture = capture;
   const settings = parseSettings(o.settings);
   if (settings) req.settings = settings;
+  const mock = parseMock(o.mock);
+  if (mock) req.mock = mock;
   if (typeof o.docs === 'string' && o.docs) req.docs = o.docs;
   return req;
 }
@@ -772,6 +808,13 @@ export function serializeRequest(req: ApiRequest): string {
   if (capture) out.capture = capture;
   const settings = serializeSettings(req.settings);
   if (settings) out.settings = settings;
+  if (req.mock) {
+    const m: Record<string, unknown> = { status: req.mock.status };
+    if (req.mock.headers?.length) m.headers = kvOut(req.mock.headers);
+    if (req.mock.body) m.body = req.mock.body;
+    if (req.mock.delayMs) m.delayMs = req.mock.delayMs;
+    out.mock = m;
+  }
   if (req.docs) out.docs = req.docs;
   return JSON.stringify(out, null, 2) + '\n';
 }

@@ -142,6 +142,16 @@
         "category": "Plainwire"
       },
       {
+        "command": "plainwire.startMockServer",
+        "title": "Start Mock Server...",
+        "category": "Plainwire"
+      },
+      {
+        "command": "plainwire.stopMockServer",
+        "title": "Stop Mock Server",
+        "category": "Plainwire"
+      },
+      {
         "command": "plainwire.exportRunReport",
         "title": "Export Last Run as HTML Report",
         "category": "Plainwire"

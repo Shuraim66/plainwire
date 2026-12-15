@@ -67,7 +67,7 @@ export function varName(...parts: string[]): string {
   );
 }
 
-function firstExample(o: Any, warn?: (m: string) => void, where?: string): { found: boolean; value?: unknown } {
+export function firstExample(o: Any, warn?: (m: string) => void, where?: string): { found: boolean; value?: unknown } {
   if (!o || typeof o !== 'object') return { found: false };
   if (o.example !== undefined) return { found: true, value: o.example };
   if (o.examples && typeof o.examples === 'object' && !Array.isArray(o.examples)) {
@@ -390,6 +390,30 @@ function countExternalRefs(o: Any, seen = new Set<Any>()): number {
 }
 
 /** Import OpenAPI text (JSON or YAML). Never reads other files or the network. */
+/**
+ * Parse and dereference an OpenAPI 3 document with the importer's safe
+ * settings (no external, file or http $ref resolution). Throws a short
+ * message for non-OpenAPI input.
+ */
+export async function loadOpenApiSpec(text: string): Promise<{ spec: Any; warnings: string[] }> {
+  let doc: Any;
+  try {
+    doc = parseOpenApiText(text);
+  } catch (e) {
+    throw new Error(`not valid JSON or YAML (${(e as Error).message.split('\n')[0]})`, { cause: e });
+  }
+  if (isSwagger2(doc)) throw new Error('Swagger 2.0 is not supported; convert it to OpenAPI 3 first');
+  if (!isOpenApi(doc)) throw new Error('not an OpenAPI 3.0 / 3.1 document');
+  const warnings: string[] = [];
+  let spec: Any = doc;
+  try {
+    spec = await dereference(structuredClone(doc), { resolve: { external: false, file: false, http: false }, dereference: { circular: 'ignore' }, continueOnError: false } as Any);
+  } catch (e) {
+    warnings.push(`Some $refs could not be resolved (${(e as Error).message.split('\n')[0]}).`);
+  }
+  return { spec, warnings };
+}
+
 export async function importOpenApiText(text: string, source: string): Promise<ImportResult> {
   let doc: Any;
   try {

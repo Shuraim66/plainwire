@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Post-launch 10: mock server
+
+- **Plainwire: Start Mock Server...** serves request files (new optional `mock` response per request: status, headers, body, delay; edited in the Settings tab) or an OpenAPI 3 file (examples, or schema samples; `Prefer: code=` for other statuses; base-path mount).
+- 127.0.0.1 only, no file serving or proxying, 1 MB body cap, CORS only for loopback origins, logs without headers or bodies. Status bar item to stop.
+
 ### Post-launch 9: CLI load testing
 
 - `plainwire load <path>`: virtual users loop over the requests for a fixed duration, with an optional total rate cap. Reports requests, req/s, errors and error rate, latency min/mean/p50/p95/p99/max, the status distribution and the top failure reasons (table or JSON).

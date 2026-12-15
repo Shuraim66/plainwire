@@ -582,6 +582,7 @@
           pruneExpect(); scheduleSave();
         } }), h('span', { class: 'muted' }, 'checked on send and by the collection runner')),
       networkSettings(),
+      mockSettings(),
       h('div', { class: 'label' }, 'Notes'),
       h('textarea', { class: 't notes', value: req.docs || '', oninput: (e) => { if (e.target.value) req.docs = e.target.value; else delete req.docs; scheduleSave(); } }));
   }
@@ -621,6 +622,27 @@
         h('span', { class: 'muted' }, 'empty: the plainwire.timeoutMs setting (CLI: --timeout)')),
       clientCertSettings(),
       h('p', { class: 'muted' }, 'Host confirmation and redirect safety rules (no https to http, credentials dropped on cross-origin hops) apply whatever these settings are.'));
+  }
+  // Mock server response (schema: mock.status / headers / body / delayMs).
+  function mockSettings() {
+    const m = req.mock;
+    const box = h('div', { class: 'mock-settings' }, h('div', { class: 'label' }, 'Mock response'),
+      h('label', { class: 'row' }, h('input', { type: 'checkbox', checked: !!m, onchange: (e) => {
+        if (e.target.checked) req.mock = { status: (req.expect && req.expect.status) || 200 }; else delete req.mock;
+        scheduleSave(); renderRequest();
+      } }), h('span', null, 'Serve this response from "Plainwire: Start Mock Server"'), h('span', { class: 'muted' }, 'matched by method and URL path; {{variables}} in the path match any value')));
+    if (!m) return box;
+    box.append(
+      h('label', { class: 'row' }, h('span', { class: 'w' }, 'Status'),
+        h('input', { type: 'number', class: 't num', min: '100', max: '599', value: String(m.status), 'aria-label': 'Mock status', oninput: (e) => { const v = parseInt(e.target.value, 10); if (v >= 100 && v <= 599) { m.status = v; scheduleSave(); } } }),
+        h('span', { class: 'w' }, 'Delay (ms)'),
+        h('input', { type: 'number', class: 't num', min: '0', max: '10000', placeholder: '0', value: m.delayMs ? String(m.delayMs) : '', 'aria-label': 'Mock delay', oninput: (e) => { const v = parseInt(e.target.value, 10); if (v > 0 && v <= 10000) m.delayMs = v; else delete m.delayMs; scheduleSave(); } })),
+      h('div', { class: 'label' }, 'Mock headers'));
+    m.headers = m.headers || [];
+    box.append(kvTable(m.headers, ['header', 'value']), h('div', { class: 'label' }, 'Mock body'),
+      codeEditor(m.body || '', 'text', 'Mock response body', (v) => { if (v) m.body = v; else delete m.body; }),
+      h('p', { class: 'muted' }, 'Content-Type defaults to application/json when the body starts with { or [. The mock server listens on 127.0.0.1 only.'));
+    return box;
   }
   function setCert(k, v) {
     const cc = Object.assign({}, (req.settings && req.settings.clientCert) || {});

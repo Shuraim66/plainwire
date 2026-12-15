@@ -438,6 +438,10 @@ Click the run icon on a folder (or **Plainwire: Run Collection**). Requests run 
 
 Run **Plainwire: Import from cURL** with a command on the clipboard (or paste one). The command is parsed, never executed. Bearer tokens, basic-auth passwords and secret-looking headers are moved to `.env` like the other importers. Secrets in the URL query string or body are not detected - check them before committing. **Copy as cURL** leaves `{{variables}}` unresolved, so values from `.env` never reach the clipboard.
 
+### Mock server
+
+**Plainwire: Start Mock Server...** serves your request files (each request's **Mock response** from the Settings tab, matched by method and path) or an OpenAPI file (examples, or samples generated from schemas; `Prefer: code=404` picks another documented status) on `127.0.0.1` only. CORS is answered for loopback origins. Click the `Mock :port` status bar item to stop. Details: [docs/MOCK.md](docs/MOCK.md).
+
 ## Command line runner (CLI)
 
 `plainwire` is a small, free Go binary that runs the same request files outside VS Code, for example in CI. No account, no telemetry, and no network traffic except the requests you run.
