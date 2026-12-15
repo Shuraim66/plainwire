@@ -3,6 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { ActivityLog } from './ui/activityView';
+import { reimportWarning } from './ui/importReportView';
 import { ActivityEntry } from './model/activity';
 import { ApiRequest, isStreaming, newRequest, newStreamRequest, parseNewRequestName } from './model/schema';
 import { createFolder, createRequestFile, flattenRequests, FolderNode, readRequest, renameFolder, renameRequestFile, RequestNode } from './model/store';
@@ -358,6 +359,11 @@ export function activate(ctx: vscode.ExtensionContext): void {
       plan = nonEmpty.map((r, i) => ({ source: r.source, report: reports[i] }));
     } catch (e) {
       void vscode.window.showErrorMessage(`Import not possible: ${(e as Error).message}`);
+      return;
+    }
+    const again = reimportWarning(plan.flatMap((x) => x.report.renamed ?? []));
+    if (again && (await vscode.window.showWarningMessage('Already imported?', { modal: true, detail: again }, 'Import as a copy')) !== 'Import as a copy') {
+      void vscode.window.setStatusBarMessage('Plainwire: import cancelled, nothing was written.', 4000);
       return;
     }
     if (!(await ImportReportPanel.preview(ctx, { root: p.root, entries: plan, skippedSources }))) {

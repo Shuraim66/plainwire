@@ -158,3 +158,15 @@ ${summary}
 ${actions}
 </div>${script}</body></html>`;
 }
+
+/**
+ * Re-import warning (pure): when an import would create "-2" copies because the
+ * collection or environment names are taken, say so plainly before anything is
+ * written. Undefined when nothing would be renamed.
+ */
+export function reimportWarning(renamed: { kind: 'collection' | 'environment'; from: string; to: string }[]): string | undefined {
+  if (!renamed.length) return undefined;
+  const shown = renamed.slice(0, 5).map((r) => `${r.kind} "${r.from}" would be added as "${r.to}"`);
+  if (renamed.length > 5) shown.push(`and ${renamed.length - 5} more`);
+  return `This looks like a re-import: ${shown.join('; ')}. Nothing is overwritten; you would get a second copy. To replace instead, delete or rename the existing one first.`;
+}

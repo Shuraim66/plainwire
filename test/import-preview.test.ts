@@ -151,3 +151,25 @@ describe('import preview html', () => {
     expect(html).not.toContain('data-act');
   });
 });
+
+describe('re-import warning (-2 copies)', () => {
+  it('a second import of the same collection/environment is flagged before writing', async () => {
+    const { reimportWarning } = await import('../src/ui/importReportView');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-reimp-'));
+    const api = path.join(root, 'api');
+    const [first] = planImports([result('pets.json')], root, api);
+    expect(reimportWarning(first.renamed ?? [])).toBeUndefined();
+    writeImport(result('pets.json'), root, api);
+    const [again] = planImports([result('pets.json')], root, api);
+    const w = reimportWarning(again.renamed ?? [])!;
+    expect(w).toContain('re-import');
+    expect(w).toContain('collection "pets-api" would be added as "pets-api-2"');
+    expect(w).toContain('environment "dev" would be added as "dev-2"');
+    expect(w).toContain('Nothing is overwritten');
+  });
+  it('lists at most five names', async () => {
+    const { reimportWarning } = await import('../src/ui/importReportView');
+    const r = Array.from({ length: 7 }, (_, i) => ({ kind: 'collection' as const, from: 'c' + i, to: 'c' + i + '-2' }));
+    expect(reimportWarning(r)).toContain('and 2 more');
+  });
+});
