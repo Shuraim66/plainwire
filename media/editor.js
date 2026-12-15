@@ -1377,7 +1377,7 @@
     const out = [{ id: 'save', label: 'Save', title: 'Save now (saves automatically)', run: saveNow }];
     if (!isDuplex() && !isGrpc()) {
       out.push({ id: 'curl', label: 'Copy as cURL', title: 'Copy this request as a cURL command ({{VARS}} stay unresolved, so secrets never reach the clipboard)', opt: 2, run: () => vscode.postMessage({ type: 'copyCurl', request: req }) });
-      if (!isStream()) out.push({ id: 'snippet', label: 'Snippets', title: 'Copy as a code snippet: cURL, JavaScript fetch, Python requests or Go net/http ({{VARS}} stay unresolved)', opt: 3, run: () => vscode.postMessage({ type: 'copySnippet', request: req }) });
+      out.push({ id: 'snippet', label: 'Snippets', title: 'Copy as a code snippet: cURL, JavaScript fetch, Python requests or Go net/http ({{VARS}} stay unresolved)', opt: 3, run: () => vscode.postMessage({ type: 'copySnippet', request: req }) });
     }
     if (!isStream() && !isGrpc()) out.push({ id: 'load', label: 'Load Test', title: 'Open the load test panel for this request', opt: 1, run: () => vscode.postMessage({ type: 'loadTest', request: req }) });
     if (!isStream()) out.push({ id: 'cookies', label: 'Cookies', title: 'View, edit or clear stored cookies for the active environment', menuOnly: true, run: () => vscode.postMessage({ type: 'cookies' }) });

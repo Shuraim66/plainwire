@@ -370,7 +370,7 @@
       "view/item/context": [
         {
           "command": "plainwire.sendRequest",
-          "when": "view == plainwire.requests && viewItem == request",
+          "when": "view == plainwire.requests && viewItem =~ /^request/",
           "group": "inline"
         },
         {
@@ -410,12 +410,12 @@
         },
         {
           "command": "plainwire.copyAsCurl",
-          "when": "view == plainwire.requests && viewItem == request",
+          "when": "view == plainwire.requests && viewItem =~ /^request(\\.sse)?$/",
           "group": "3_copy@1"
         },
         {
           "command": "plainwire.copyAsSnippet",
-          "when": "view == plainwire.requests && viewItem == request",
+          "when": "view == plainwire.requests && viewItem =~ /^request(\\.sse)?$/",
           "group": "3_copy@2"
         },
         {

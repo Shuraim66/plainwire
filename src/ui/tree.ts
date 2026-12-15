@@ -55,7 +55,7 @@ export class RequestTree implements vscode.TreeDataProvider<Node> {
       return item;
     }
     const item = new vscode.TreeItem(el.name, vscode.TreeItemCollapsibleState.None);
-    item.contextValue = 'request';
+    item.contextValue = requestContextValue(el.method);
     item.id = el.file;
     // resourceUri lets SCM/problem decorations show; the explicit label (el.name) is kept.
     item.resourceUri = vscode.Uri.file(el.file);
@@ -83,4 +83,14 @@ export function methodIconFiles(method: string): { light: string; dark: string }
   const m = (method || '').toUpperCase();
   const base = ICON_METHODS.has(m) ? m : 'OTHER';
   return { light: `${base}-light.svg`, dark: `${base}.svg` };
+}
+
+/**
+ * Tree item context value per protocol (pure). Menus key on it: Copy as cURL and
+ * snippets only for HTTP/GraphQL (`request`) and SSE (`request.sse`); WebSocket,
+ * Socket.IO and gRPC have no cURL form.
+ */
+export function requestContextValue(method: string): string {
+  const m = (method || '').toUpperCase();
+  return m === 'SSE' ? 'request.sse' : m === 'WS' ? 'request.ws' : m === 'SIO' ? 'request.sio' : m === 'GRPC' ? 'request.grpc' : 'request';
 }
