@@ -6,13 +6,15 @@
   - Report rps, error rate, latency p50/p95/p99.
   - Reuse host-confirmation / host pinning; hard caps on VUs, rps and duration; print a clear warning before generating load (only against hosts you own).
 - [x] WebSocket + SSE requests in the extension (launch polish 4).
-- [ ] WebSocket/SSE: assertions on messages; CLI support (today SKIPPED); saved message drafts list; SSE auto-reconnect option; Socket.IO.
+- [ ] WebSocket/SSE: assertions on messages; CLI support (today SKIPPED); saved message drafts list; SSE auto-reconnect option.
 - [x] OpenAPI 3.0 / 3.1 import (launch polish 5).
 - [ ] OpenAPI: Swagger 2.0 input; multiple examples as separate requests; expected status/response assertions from `responses`; local multi-file specs with explicit opt-in for sibling `$ref` files; re-import sync (queue C11).
 - [x] Variable chaining / capture (post-launch 1).
 - [ ] Capture: regex/body-text source; persisting captured values to an environment on request (explicit, never secrets); capture from WebSocket/SSE messages.
 - [x] gRPC phase 1: unary + server streaming, proto files + reflection (post-launch 3).
 - [ ] gRPC phase 2: client and bidirectional streaming, CLI runner support (google.golang.org/grpc), assertions on responses, mTLS client certs, `grpc-web`, dedupe the protobufjs v7 copy pulled in by @grpc/proto-loader (~108 KB).
+- [x] Socket.IO on WebSocket (post-launch 4).
+- [ ] Socket.IO: emit with acknowledgement, `auth` handshake payload, multiple/binary arguments, CLI execution.
 - [ ] Import preview step (dry-run plan: files, conflicts, warnings before writing).
 - [x] OAuth2 authorization code + PKCE (post-launch 2, loopback redirect).
 - [ ] OAuth2: device code grant (would let the CLI sign in), token revocation on clear, OpenID Connect discovery (`.well-known`) to fill URLs.
@@ -34,6 +36,7 @@
 - [ ] Manual GUI check of post-launch 1: Tests tab capture table (validation note, Secret checkbox, Add/remove), response Tests view capture lines, Captured Variables quick pick + Clear, mid-run host prompt for a captured host.
 - [ ] Manual GUI check of post-launch 2: grant selector, Authorization URL / Redirect URI / PKCE fields, browser opens via openExternal (URL not double-encoded), real provider sign-in (e.g. a local Keycloak or a test GitHub OAuth app), refresh after VS Code restart, Clear OAuth2 Tokens.
 - [ ] Manual GUI check of post-launch 3: gRPC method picker (URL scheme flip), gRPC tab fields + Load methods table + datalists, Message tab JSON, Invoke/Cancel, timeline for unary/streaming/error, TLS OFF marker, tree RPC badge; against a real server (e.g. grpcb.in over TLS).
+- [ ] Manual GUI check of post-launch 4: Socket.IO method picker (scheme kept), Emit tab event field validation, Emit with Text/JSON/empty, Settings path field, timeline event names, tree SIO badge; against a real server over TLS.
 - [ ] Manual GUI check of launch polish 1: Send-anyway modal, Copy as cURL button, guided environment creation.
 - [x] CLI: plain-language network error headlines (launch polish 3).
 - [ ] macOS / Windows binary smoke tests for the CLI.

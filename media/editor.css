@@ -100,7 +100,7 @@ table.grid.tests td { vertical-align: top; }
 .kv.form-data td.ftype select { width: auto; }
 
 /* WebSocket / SSE */
-select.method.WS { color: var(--patch); } select.method.SSE { color: var(--teal); }
+select.method.WS { color: var(--patch); } select.method.SSE { color: var(--teal); } select.method.SIO { color: var(--teal); }
 .tl-tools { display: flex; gap: 6px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--border); }
 .tl-tools input.t { width: 180px; }
 .tl { padding: 4px 12px 8px; }

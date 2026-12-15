@@ -4,10 +4,13 @@
     { "file": { "kind": "request", "version": 1, "protocol": "http", "name": "h" }, "protocol": "http" },
     { "file": { "kind": "request", "version": 1, "protocol": "websocket", "name": "w", "method": "POST", "url": "wss://x/s", "websocket": { "subprotocols": ["chat.v1", "graphql-transport-ws"] }, "body": { "type": "text", "content": "hi" } }, "protocol": "websocket" },
     { "file": { "kind": "request", "version": 1, "protocol": "sse", "name": "s", "url": "http://x/e" }, "protocol": "sse" },
-    { "file": { "kind": "request", "version": 1, "protocol": "grpc", "name": "g", "method": "POST", "url": "grpcs://x:443", "grpc": { "service": "demo.Greeter", "method": "SayHello", "protoFiles": ["protos/greeter.proto"], "importPaths": ["protos"] }, "body": { "type": "json", "content": "{}" } }, "protocol": "grpc" }
+    { "file": { "kind": "request", "version": 1, "protocol": "grpc", "name": "g", "method": "POST", "url": "grpcs://x:443", "grpc": { "service": "demo.Greeter", "method": "SayHello", "protoFiles": ["protos/greeter.proto"], "importPaths": ["protos"] }, "body": { "type": "json", "content": "{}" } }, "protocol": "grpc" },
+    { "file": { "kind": "request", "version": 1, "protocol": "socketio", "name": "s", "method": "POST", "url": "http://localhost:3000/chat" }, "protocol": "socketio" },
+    { "file": { "kind": "request", "version": 1, "protocol": "socketio", "name": "s", "method": "POST", "url": "http://localhost:3000/chat", "socketio": { "path": "/rt/socket.io", "event": "chat message" }, "body": { "type": "json", "content": "{ \"a\":1 }" } }, "protocol": "socketio" },
+    { "file": { "kind": "request", "version": 1, "protocol": "socketio", "name": "s", "method": "POST", "url": "http://localhost:3000/chat", "socketio": { "path": "", "event": "" }, "body": { "type": "text", "content": "hi" } }, "protocol": "socketio" }
   ],
   "invalid": [
-    { "file": { "kind": "request", "protocol": "mqtt" }, "error": "unknown protocol \"mqtt\" (expected http, websocket, sse or grpc)" },
+    { "file": { "kind": "request", "protocol": "mqtt" }, "error": "unknown protocol \"mqtt\" (expected http, websocket, sse, grpc or socketio)" },
     { "file": { "kind": "request", "protocol": "grpc" }, "error": "\"grpc\" must be an object with \"service\" and \"method\"" },
     { "file": { "kind": "request", "protocol": "grpc", "grpc": { "service": "a b", "method": "M" } }, "error": "\"grpc.service\" must be a name like helloworld.Greeter / SayHello" },
     { "file": { "kind": "request", "protocol": "grpc", "grpc": { "service": "a", "method": "M", "protoFiles": ["../x.proto"] } }, "error": "\"grpc.protoFiles\" must be an array of workspace-relative paths" },
@@ -20,6 +23,16 @@
     { "file": { "kind": "request", "protocol": "websocket", "body": { "type": "xml", "content": "<a/>" } }, "error": "websocket message draft must be body type none, text or json" },
     { "file": { "kind": "request", "protocol": "websocket", "websocket": { "subprotocols": "chat" } }, "error": "\"websocket.subprotocols\" must be an array" },
     { "file": { "kind": "request", "protocol": "websocket", "websocket": { "subprotocols": ["x", "x"] } }, "error": "\"websocket.subprotocols\" has duplicates" },
-    { "file": { "kind": "request", "websocket": { "subprotocols": ["x"] } }, "error": "\"websocket\" is only allowed with \"protocol\": \"websocket\"" }
+    { "file": { "kind": "request", "websocket": { "subprotocols": ["x"] } }, "error": "\"websocket\" is only allowed with \"protocol\": \"websocket\"" },
+    { "file": { "kind": "request", "version": 1, "protocol": "socketio", "name": "s", "method": "POST", "url": "http://localhost:3000/chat", "socketio": { "event": "connect" } }, "error": "\"socketio.event\" cannot be the reserved name \"connect\"" },
+    { "file": { "kind": "request", "version": 1, "protocol": "socketio", "name": "s", "method": "POST", "url": "http://localhost:3000/chat", "socketio": { "event": "a\nb" } }, "error": "\"socketio.event\" must be a single-line event name (1-200 chars)" },
+    { "file": { "kind": "request", "version": 1, "protocol": "socketio", "name": "s", "method": "POST", "url": "http://localhost:3000/chat", "socketio": { "event": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" } }, "error": "\"socketio.event\" must be a single-line event name (1-200 chars)" },
+    { "file": { "kind": "request", "version": 1, "protocol": "socketio", "name": "s", "method": "POST", "url": "http://localhost:3000/chat", "socketio": { "event": 5 } }, "error": "\"socketio.event\" must be a single-line event name (1-200 chars)" },
+    { "file": { "kind": "request", "version": 1, "protocol": "socketio", "name": "s", "method": "POST", "url": "http://localhost:3000/chat", "socketio": { "path": "socket.io" } }, "error": "\"socketio.path\" must be a path starting with /" },
+    { "file": { "kind": "request", "version": 1, "protocol": "socketio", "name": "s", "method": "POST", "url": "http://localhost:3000/chat", "socketio": { "path": "/a b" } }, "error": "\"socketio.path\" must be a path starting with /" },
+    { "file": { "kind": "request", "version": 1, "protocol": "socketio", "name": "s", "method": "POST", "url": "http://localhost:3000/chat", "socketio": [1] }, "error": "\"socketio\" must be an object" },
+    { "file": { "kind": "request", "version": 1, "protocol": "socketio", "name": "s", "method": "POST", "url": "http://localhost:3000/chat", "body": { "type": "form-urlencoded", "form": [] } }, "error": "socketio emit draft must be body type none, text or json (got \"form-urlencoded\")" },
+    { "file": { "kind": "request", "version": 1, "protocol": "socketio", "name": "s", "method": "POST", "url": "http://localhost:3000/chat", "websocket": { "subprotocols": ["x"] } }, "error": "\"websocket\" is only allowed with \"protocol\": \"websocket\"" },
+    { "file": { "kind": "request", "protocol": "websocket", "url": "ws://x", "socketio": {} }, "error": "\"socketio\" is only allowed with \"protocol\": \"socketio\"" }
   ]
 }

@@ -69,7 +69,7 @@ export async function prepareStream(req: ApiRequest, maps: VarMap[], opts: Prepa
   const missing = [...built.missingVars];
   let url = built.url;
   if (!url) return { ok: false, error: 'URL is empty.', missingVars: missing };
-  const want = req.protocol === 'websocket' ? ['ws:', 'wss:'] : req.protocol === 'grpc' ? ['grpc:', 'grpcs:'] : ['http:', 'https:'];
+  const want = req.protocol === 'websocket' ? ['ws:', 'wss:'] : req.protocol === 'grpc' ? ['grpc:', 'grpcs:'] : req.protocol === 'socketio' ? ['http:', 'https:', 'ws:', 'wss:'] : ['http:', 'https:'];
   let u: URL;
   try {
     u = new URL(url);
@@ -82,8 +82,8 @@ export async function prepareStream(req: ApiRequest, maps: VarMap[], opts: Prepa
     u = new URL(url);
   }
   if (!want.includes(u.protocol)) {
-    const exp = req.protocol === 'websocket' ? 'ws:// or wss://' : req.protocol === 'grpc' ? 'grpc:// (plaintext) or grpcs:// (TLS)' : 'http:// or https://';
-    const label = req.protocol === 'websocket' ? 'WebSocket' : req.protocol === 'grpc' ? 'gRPC' : 'SSE';
+    const exp = req.protocol === 'websocket' ? 'ws:// or wss://' : req.protocol === 'grpc' ? 'grpc:// (plaintext) or grpcs:// (TLS)' : req.protocol === 'socketio' ? 'http(s):// or ws(s)://' : 'http:// or https://';
+    const label = req.protocol === 'websocket' ? 'WebSocket' : req.protocol === 'grpc' ? 'gRPC' : req.protocol === 'socketio' ? 'Socket.IO' : 'SSE';
     return { ok: false, error: `Unsupported URL scheme "${u.protocol}" for a ${label} request - use ${exp}.`, missingVars: missing };
   }
   const headers = built.headers.slice();

@@ -26,6 +26,7 @@ import { SseSession } from '../stream/sse';
 // gRPC libraries (~1 MB) are loaded on first use, not at activation.
 import type { GrpcSession } from '../grpc/session';
 const grpcLib = () => import('../grpc/session');
+const sioLib = () => import('../stream/socketio');
 import { TLS_OFF_WARNING } from '../auth/execute';
 
 /** Timeline entries kept per editor (memory only, oldest dropped first). */
@@ -60,8 +61,9 @@ export class RequestPanel {
   private ws: WsSession | undefined;
   private sse: SseSession | undefined;
   private grpc: GrpcSession | undefined;
+  private sio: import('../stream/socketio').SioSession | undefined;
   private streamState: StreamState = 'closed';
-  private streamInfo: { protocol?: string; kind?: 'websocket' | 'sse' | 'grpc'; tlsOff?: boolean } = {};
+  private streamInfo: { protocol?: string; kind?: 'websocket' | 'sse' | 'grpc' | 'socketio'; tlsOff?: boolean } = {};
   private timeline: TimelineEvent[] = [];
   private connecting = false;
 
@@ -127,6 +129,7 @@ export class RequestPanel {
     this.ws?.dispose();
     this.grpc?.dispose();
     this.sse?.dispose();
+    this.sio?.dispose();
     RequestPanel.panels.delete(this.file);
     if (RequestPanel.lastActive === this) RequestPanel.lastActive = undefined;
     this.disposables.forEach((d) => d.dispose());
@@ -281,6 +284,7 @@ export class RequestPanel {
     this.ws?.close(1000, '');
     this.sse?.close();
     this.grpc?.cancel();
+    this.sio?.close();
   }
 
   private async connect(req: ApiRequest): Promise<void> {
@@ -322,7 +326,7 @@ export class RequestPanel {
     }
     const p = prep.value;
     if (req.protocol === 'grpc') return this.grpcInvoke(req, p, maps);
-    const kind = req.protocol as 'websocket' | 'sse';
+    const kind = req.protocol as 'websocket' | 'sse' | 'socketio';
     this.streamInfo = { kind, tlsOff: !p.verifyTls };
     if (!p.verifyTls) this.pushEvent({ at: Date.now(), kind: 'error', text: `\u26a0 ${TLS_OFF_WARNING}` });
     const handlers = {
@@ -333,7 +337,16 @@ export class RequestPanel {
         this.postStreamState();
       },
     };
-    if (kind === 'websocket') {
+    this.sio?.dispose();
+    this.sio = undefined;
+    if (kind === 'socketio') {
+      this.ws?.dispose();
+      this.sse?.dispose();
+      this.grpc?.dispose();
+      const { SioSession } = await sioLib();
+      this.sio = new SioSession(sessionRedactor, handlers);
+      this.sio.connect(p, req.socketio);
+    } else if (kind === 'websocket') {
       this.sse?.dispose();
       this.ws?.dispose();
       this.ws = new WsSession(sessionRedactor, handlers);
@@ -403,6 +416,7 @@ export class RequestPanel {
     if (!p.verifyTls) this.pushEvent({ at: Date.now(), kind: 'error', text: `\u26a0 ${TLS_OFF_WARNING}` });
     this.ws?.dispose();
     this.sse?.dispose();
+    this.sio?.dispose();
     this.grpc?.dispose();
     this.grpc = new Session(sessionRedactor, {
       onEvent: (e) => this.pushEvent(e),
@@ -466,9 +480,35 @@ export class RequestPanel {
     if (err) void this.panel.webview.postMessage({ type: 'error', message: err });
   }
 
+  /** Emit a Socket.IO event. {{vars}} are substituted in the event name and payload; unresolved ones block the emit. */
+  private async sioEmit(event: string, text: string, json: boolean): Promise<void> {
+    const fail = (message: string) => void this.panel.webview.postMessage({ type: 'error', message });
+    if (!this.sio || this.streamState !== 'open') return fail('Not connected. Press Connect first.');
+    const maps = this.env.varMaps();
+    const r = substitute(text, ...maps);
+    const ev = substitute(event, ...maps);
+    const missing = [...new Set([...ev.missing, ...r.missing])];
+    if (missing.length) return fail(`Event not emitted: unresolved ${missing.map((v) => `{{${v}}}`).join(', ')}.`);
+    const { checkEventName, emitPayload } = await sioLib();
+    const bad = checkEventName(ev.text);
+    if (bad) return fail(bad);
+    const payload = emitPayload(r.text, json);
+    if (!payload.ok) return fail(payload.error);
+    const req = (() => {
+      try {
+        return readRequest(this.file);
+      } catch {
+        return undefined;
+      }
+    })();
+    if (req) registerStreamSecrets({ ...req, body: { type: 'text', content: text } }, maps, [], sessionRedactor);
+    const err = this.sio.emit(ev.text, payload.value);
+    if (err) fail(err);
+  }
+
   private async onMessage(raw: unknown): Promise<void> {
     if (typeof raw !== 'object' || raw === null) return;
-    const m = raw as { type?: unknown; request?: unknown; index?: unknown; text?: unknown; names?: unknown; target?: unknown };
+    const m = raw as { type?: unknown; request?: unknown; index?: unknown; text?: unknown; names?: unknown; target?: unknown; event?: unknown; json?: unknown };
     switch (m.type) {
       case 'ready': {
         const r = this.load();
@@ -489,6 +529,9 @@ export class RequestPanel {
         break;
       case 'wsSend':
         if (typeof m.text === 'string') this.wsSend(m.text);
+        break;
+      case 'sioEmit':
+        if (typeof m.event === 'string' && typeof m.text === 'string') await this.sioEmit(m.event, m.text, m.json === true);
         break;
       case 'wsPing': {
         const err = this.ws?.ping() ?? 'Not connected.';

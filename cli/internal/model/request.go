@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf16"
 )
 
 // FormatVersion is the newest request file version this CLI understands.
@@ -90,6 +91,8 @@ type Request struct {
 	// gRPC (protocol "grpc"): validated only; the runner reports SKIPPED.
 	GrpcService, GrpcMethod string
 	GrpcProtoFiles          []string
+	// Socket.IO (protocol "socketio"): validated only; the runner reports SKIPPED.
+	SocketIOPath, SocketIOEvent string
 	// Captures come from the additive "capture" array (nil when absent).
 	Captures []Capture
 	Settings Settings
@@ -536,13 +539,56 @@ func parseGrpc(o map[string]any, r *Request, hasWS bool) error {
 
 var subprotocolRe = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
+var sioPathRe = regexp.MustCompile(`^/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$`)
+
+// sioReserved mirrors SIO_RESERVED_EVENTS in src/model/schema.ts.
+var sioReserved = map[string]bool{"connect": true, "connect_error": true, "disconnect": true, "disconnecting": true, "newListener": true, "removeListener": true}
+
+// parseSocketIO mirrors the socketio branch of parseProtocol in src/model/schema.ts.
+func parseSocketIO(o map[string]any, r *Request, hasWS bool) error {
+	r.Method = "GET"
+	if hasWS {
+		return ferr("\"websocket\" is only allowed with \"protocol\": \"websocket\"")
+	}
+	if t := r.Body.Type; t != "none" && t != "text" && t != "json" {
+		return ferr("socketio emit draft must be body type none, text or json (got %q)", t)
+	}
+	v, ok := o["socketio"]
+	if !ok || v == nil {
+		return nil
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return ferr("\"socketio\" must be an object")
+	}
+	if pv, ok := m["path"]; ok && pv != nil && pv != "" {
+		ps, ok := pv.(string)
+		if !ok || !sioPathRe.MatchString(ps) {
+			return ferr("\"socketio.path\" must be a path starting with /")
+		}
+		r.SocketIOPath = ps
+	}
+	if ev, ok := m["event"]; ok && ev != nil && ev != "" {
+		es, ok := ev.(string)
+		n := len(utf16.Encode([]rune(es)))
+		if !ok || n < 1 || n > 200 || strings.ContainsAny(es, "\x00\r\n") {
+			return ferr("\"socketio.event\" must be a single-line event name (1-200 chars)")
+		}
+		if sioReserved[es] {
+			return ferr("\"socketio.event\" cannot be the reserved name %q", es)
+		}
+		r.SocketIOEvent = es
+	}
+	return nil
+}
+
 // parseProtocol mirrors parseProtocol in src/model/schema.ts.
 func parseProtocol(o map[string]any, r *Request) error {
 	p := "http"
 	if v, present := o["protocol"]; present && v != nil {
 		s, ok := v.(string)
-		if !ok || (s != "http" && s != "websocket" && s != "sse" && s != "grpc") {
-			return ferr("unknown protocol %q (expected http, websocket, sse or grpc)", jsString(v, ""))
+		if !ok || (s != "http" && s != "websocket" && s != "sse" && s != "grpc" && s != "socketio") {
+			return ferr("unknown protocol %q (expected http, websocket, sse, grpc or socketio)", jsString(v, ""))
 		}
 		p = s
 	}
@@ -550,7 +596,16 @@ func parseProtocol(o map[string]any, r *Request) error {
 	if _, hasGrpc := o["grpc"]; hasGrpc && p != "grpc" {
 		return ferr("\"grpc\" is only allowed with \"protocol\": \"grpc\"")
 	}
+	if _, hasSio := o["socketio"]; hasSio && p != "socketio" {
+		return ferr("\"socketio\" is only allowed with \"protocol\": \"socketio\"")
+	}
 	switch p {
+	case "socketio":
+		if err := parseSocketIO(o, r, hasWS); err != nil {
+			return err
+		}
+		r.Protocol = p
+		return nil
 	case "grpc":
 		if err := parseGrpc(o, r, hasWS); err != nil {
 			return err

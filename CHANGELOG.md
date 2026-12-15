@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Post-launch 4: Socket.IO
+
+- Socket.IO requests (`"protocol": "socketio"`), built on socket.io-client 4.8 (MIT). They use the WebSocket transport only and never reconnect automatically. The namespace comes from the URL path, and the `socketio.path` setting is supported.
+- An Emit tab with an event name and a Text/JSON draft. Every server event is shown in the timeline with its name and arguments. Secrets are masked.
+- Same host gate, unresolved-variable check, TLS default and warnings as WebSocket. The CLI and Run Collection report these requests as SKIPPED. Tree badge `SIO`.
+
 ### Post-launch 3: gRPC (phase 1)
 
 - gRPC requests (`"protocol": "grpc"`, `grpc://` / `grpcs://`) with unary and server-streaming calls.

@@ -239,6 +239,7 @@ export function toGo(req: ApiRequest): string {
 export function toSnippet(req: ApiRequest, lang: SnippetLang): string {
   if (req.protocol === 'websocket') throw new Error('code snippets are not available for WebSocket requests yet');
   if (req.protocol === 'grpc') throw new Error('code snippets are not available for gRPC requests yet');
+  if (req.protocol === 'socketio') throw new Error('code snippets are not available for Socket.IO requests yet');
   switch (lang) {
     case 'curl':
       return toCurl(req) + '\n';

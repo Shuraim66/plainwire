@@ -3,7 +3,7 @@ import { escapeHtml } from './util';
 
 /** Pure HTML builders for the collection runner panel (no vscode import, unit-testable). */
 
-const KNOWN = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'WS', 'SSE', 'GRPC']);
+const KNOWN = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'WS', 'SSE', 'GRPC', 'SIO']);
 
 export function methodBadge(method: string): string {
   const m = (method || '').toUpperCase();

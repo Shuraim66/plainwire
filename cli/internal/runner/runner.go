@@ -157,13 +157,15 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 		}
 		return r
 	}
-	if p := it.Request.Protocol; p == "websocket" || p == "sse" || p == "grpc" {
+	if p := it.Request.Protocol; p == "websocket" || p == "sse" || p == "grpc" || p == "socketio" {
 		kind, m := "WebSocket", "WS"
 		switch p {
 		case "sse":
 			kind, m = "SSE", "SSE"
 		case "grpc":
 			kind, m = "gRPC", "GRPC"
+		case "socketio":
+			kind, m = "Socket.IO", "SIO"
 		}
 		r.Method, r.URL, r.Skipped = m, it.Request.URL, true
 		r.Reason = "SKIPPED: " + kind + " requests are not run by the CLI yet (post-launch); open the request in the VS Code extension to connect"

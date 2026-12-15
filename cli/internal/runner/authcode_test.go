@@ -52,3 +52,13 @@ func TestGrpcSkippedNeverContacted(t *testing.T) {
 		t.Fatalf("%+v seen=%v", s.Results[0], seen)
 	}
 }
+
+func TestSocketIOSkippedNeverContacted(t *testing.T) {
+	var seen []string
+	srv := chainServer(t, &seen)
+	r := parse(t, `{"kind":"request","version":1,"protocol":"socketio","name":"s","url":"`+srv.URL+`/chat","socketio":{"event":"chat"},"body":{"type":"text","content":"hi"}}`)
+	s := Run(context.Background(), []discover.Item{item("s", r)}, Options{Timeout: 5 * time.Second})
+	if s.Skipped != 1 || s.Failed != 0 || len(seen) != 0 || s.Results[0].Method != "SIO" || !strings.Contains(s.Results[0].Reason, "SKIPPED: Socket.IO requests are not run by the CLI yet") {
+		t.Fatalf("%+v seen=%v", s.Results[0], seen)
+	}
+}

@@ -3,6 +3,7 @@
 (function () {
   const vscode = acquireVsCodeApi();
   const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+  const SIO_RESERVED = ['connect', 'connect_error', 'disconnect', 'disconnecting', 'newListener', 'removeListener'];
   const BODY_TYPES = [
     ['none', 'None'], ['json', 'JSON'], ['text', 'Text'], ['xml', 'XML'],
     ['form-urlencoded', 'Form'], ['form-data', 'Multipart'], ['graphql', 'GraphQL'], ['binary', 'File'],
@@ -53,7 +54,10 @@
   const isWs = () => req && req.protocol === 'websocket';
   const isSse = () => req && req.protocol === 'sse';
   const isGrpc = () => req && req.protocol === 'grpc';
-  const isStream = () => isWs() || isSse() || isGrpc();
+  const isSio = () => req && req.protocol === 'socketio';
+  /** WebSocket or Socket.IO: two-way message streams with a draft. */
+  const isDuplex = () => isWs() || isSio();
+  const isStream = () => isWs() || isSse() || isGrpc() || isSio();
   let grpcList = null; // { methods, source, warnings } or { error } from "Load methods"
   let grpcLoading = false;
 
@@ -101,7 +105,7 @@
   function send() {
     clearTimeout(saveTimer);
     if (isStream()) {
-      if (isWs() && streamState === 'open') { sendMessage(); return; }
+      if (isDuplex() && streamState === 'open') { sendMessage(); return; }
       if (streamState === 'closed' && !streamConnecting) vscode.postMessage({ type: 'connect', request: req });
       return;
     }
@@ -112,11 +116,12 @@
     const text = b.content || '';
     if (b.type === 'json' && CM) {
       const p = problemFor('json', text);
-      if (p && !/\{\{/.test(text)) { showError(`Message not sent: invalid JSON at line ${p.line}, column ${p.column}: ${p.message}. Switch to Text to send it as-is.`); return; }
+      if (p && text.trim() && !/\{\{/.test(text)) { showError(`Message not sent: invalid JSON at line ${p.line}, column ${p.column}: ${p.message}. Switch to Text to send it as-is.`); return; }
     }
-    if (!text) { showError('Message is empty.'); return; }
+    if (!text && !isSio()) { showError('Message is empty.'); return; }
     showError('');
-    vscode.postMessage({ type: 'wsSend', text });
+    if (isSio()) vscode.postMessage({ type: 'sioEmit', event: (req.socketio && req.socketio.event) || 'message', text, json: b.type === 'json' });
+    else vscode.postMessage({ type: 'wsSend', text });
   }
 
   // ---------- variables ----------
@@ -212,7 +217,7 @@
     }
     if (isStream()) {
       const t = [];
-      if (isWs()) t.push(['message', 'Message', b.type === 'none' ? '' : b.type === 'json' ? 'JSON' : 'Text']);
+      if (isDuplex()) t.push(['message', isSio() ? 'Emit' : 'Message', b.type === 'none' ? '' : b.type === 'json' ? 'JSON' : 'Text']);
       t.push(['params', 'Params', countEnabled(req.params) || ''], ['headers', 'Headers', countEnabled(req.headers) || ''],
         ['auth', 'Auth', req.auth.type === 'none' ? '' : req.auth.type], ['settings', 'Settings', '']);
       return t;
@@ -694,6 +699,17 @@
       : h('button', { class: 'btn', title: 'Connect (Ctrl+Enter). New hosts are confirmed first.', onclick: send }, 'Connect');
   }
   function setKind(v) {
+    if (v === 'SIO') {
+      if (req.protocol === 'grpc') { const g = /^grpc(s?):\/\/([^/?#]+)/i.exec(req.url); if (g) req.url = 'http' + g[1] + '://' + g[2]; }
+      if (req.protocol === 'websocket' && /^wss?:\/\//i.test(req.url)) req.url = req.url.replace(/^ws/i, 'http');
+      req.protocol = 'socketio'; req.method = 'GET'; delete req.websocket; delete req.grpc;
+      if (!['none', 'text', 'json'].includes(req.body.type)) req.body = { type: 'none' };
+      delete req.expect; drafts = null; delete req.capture; capDrafts = null;
+      ui.activeTab = 'message';
+      saveNow(); renderRequest(); renderResponse();
+      return;
+    }
+    if (req.protocol === 'socketio') { delete req.socketio; delete req.protocol; }
     if (v === 'GRPC') {
       if (req.protocol === 'websocket' && /^wss?:\/\//i.test(req.url)) req.url = req.url.replace(/^ws/i, 'http');
       const m = /^(?:https?|wss?):\/\/([^/?#]+)/i.exec(req.url);
@@ -794,6 +810,21 @@
       req.body = { type: t, content: b.content || '' };
       scheduleSave(); renderRequest();
     }, 'Message format'));
+    if (isSio()) {
+      const so = req.socketio || {};
+      const note = h('span', { class: 'muted' }, 'default "message"');
+      out.append(h('label', { class: 'row' }, h('span', { class: 'w' }, 'Event'),
+        h('input', { class: 't grow mono', spellcheck: 'false', 'aria-label': 'Event name', placeholder: 'message', value: so.event || '', oninput: (e) => {
+          const v = e.target.value;
+          const bad = v && (v.length > 200 || /[\0\r\n]/.test(v) || SIO_RESERVED.includes(v));
+          note.className = bad ? 'err' : 'muted';
+          note.textContent = bad ? 'not saved: reserved or invalid event name' : 'default "message"';
+          if (bad) return;
+          req.socketio = Object.assign({}, req.socketio || {}); if (v) req.socketio.event = v; else delete req.socketio.event;
+          if (!req.socketio.event && !req.socketio.path) delete req.socketio;
+          scheduleSave();
+        } }), note));
+    }
     const st = statusLine(mode, () => req.body.content);
     out.append(codeEditor(b.content, mode, mode === 'json' ? 'JSON message' : 'Text message', (v) => {
       if (req.body.type === 'none') req.body.type = 'text';
@@ -801,13 +832,15 @@
     }), st.el);
     const open = streamState === 'open';
     out.append(h('div', { class: 'row' },
-      h('button', { class: 'btn', disabled: !open, title: open ? 'Send this message (Ctrl+Enter)' : 'Connect first', onclick: sendMessage }, 'Send message'),
-      h('button', { class: 'btn2', disabled: !open, title: 'Send a WebSocket ping frame', onclick: () => vscode.postMessage({ type: 'wsPing' }) }, 'Ping'),
+      h('button', { class: 'btn', disabled: !open, title: open ? (isSio() ? 'Emit this event (Ctrl+Enter)' : 'Send this message (Ctrl+Enter)') : 'Connect first', onclick: sendMessage }, isSio() ? 'Emit' : 'Send message'),
+      isSio() ? null : h('button', { class: 'btn2', disabled: !open, title: 'Send a WebSocket ping frame', onclick: () => vscode.postMessage({ type: 'wsPing' }) }, 'Ping'),
       mode === 'json' && CM ? h('button', { class: 'btn2', onclick: () => {
         try { req.body.content = CM.formatJson(req.body.content || ''); scheduleSave(); renderRequest(); } catch (err) { showError('Message is not valid JSON, so it cannot be formatted.'); }
       } }, 'Format JSON') : null,
       h('span', { class: 'muted' }, open ? 'Connected' : 'Not connected')));
-    out.append(h('p', { class: 'muted' }, 'The message draft is saved in the request file. {{VARS}} are substituted when you send; secret-looking variables are masked in the timeline. Pings from the server are answered automatically.'));
+    out.append(h('p', { class: 'muted' }, isSio()
+      ? 'Emits the event with one argument: the JSON value, or the text as a string (an empty JSON draft emits no argument). {{VARS}} are substituted when you emit; secret-looking variables are masked in the timeline. Every event the server sends appears in the timeline with its name.'
+      : 'The message draft is saved in the request file. {{VARS}} are substituted when you send; secret-looking variables are masked in the timeline. Pings from the server are answered automatically.'));
     return out;
   }
 
@@ -830,6 +863,21 @@
           scheduleSave();
         } }), note));
     }
+    if (isSio()) {
+      const so = req.socketio || {};
+      const note = h('span', { class: 'muted' }, 'Engine.IO path on the server, default /socket.io');
+      out.append(h('label', { class: 'row' }, h('span', { class: 'w' }, 'Path'),
+        h('input', { class: 't grow mono', spellcheck: 'false', placeholder: '/socket.io', value: so.path || '', oninput: (e) => {
+          const v = e.target.value.trim();
+          const bad = v && !/^\/[A-Za-z0-9._~!$&'()*+,;=:@%\/-]*$/.test(v);
+          note.className = bad ? 'err' : 'muted';
+          note.textContent = bad ? 'not saved: must start with / and contain no spaces' : 'Engine.IO path on the server, default /socket.io';
+          if (bad) return;
+          req.socketio = Object.assign({}, req.socketio || {}); if (v) req.socketio.path = v; else delete req.socketio.path;
+          if (!req.socketio.event && !req.socketio.path) delete req.socketio;
+          scheduleSave();
+        } }), note));
+    }
     out.append(h('div', { class: 'label' }, 'Network (this request only)'),
       h('label', { class: 'row' }, h('input', { type: 'checkbox', checked: !tlsOff, onchange: (e) => { setSetting('verifySsl', e.target.checked ? undefined : false); renderRequest(); } }),
         h('span', null, 'Verify TLS certificate'), h('span', { class: 'muted' }, isWs() ? 'wss:// only; on by default' : 'on by default')),
@@ -839,7 +887,9 @@
       h('label', { class: 'row' }, h('span', { class: 'w' }, 'Connect timeout (ms)'),
         h('input', { type: 'number', class: 't num', min: '1', max: '3600000', placeholder: 'default', value: st.timeoutMs !== undefined ? String(st.timeoutMs) : '', oninput: intSetting('timeoutMs', 1, 3600000) }),
         h('span', { class: 'muted' }, isWs() ? 'time allowed to open the connection; an open connection never times out' : 'time allowed until response headers; the stream itself never times out')),
-      h('p', { class: 'muted' }, isWs()
+      h('p', { class: 'muted' }, isSio()
+        ? 'Socket.IO uses the WebSocket transport only (no long-polling) and does not reconnect automatically. The namespace is the URL path. The CLI and the collection runner skip Socket.IO requests for now.'
+        : isWs()
         ? 'WebSocket redirects are never followed (credentials must not travel to another host). The CLI and the collection runner skip WebSocket requests for now.'
         : 'No automatic reconnect: the server\'s retry hint is shown, press Connect to reconnect (new hosts are confirmed again). The CLI and the collection runner skip SSE requests for now.'),
       h('div', { class: 'label' }, 'Notes'),
@@ -901,7 +951,7 @@
   function countsText() {
     const out = timeline.filter((e) => e.kind === 'sent').length;
     const inn = timeline.filter((e) => e.kind === 'received' || e.kind === 'event').length;
-    return isWs() || isGrpc() ? `${out} sent, ${inn} received` : `${inn} events`;
+    return isDuplex() || isGrpc() ? `${out} sent, ${inn} received` : `${inn} events`;
   }
   function paintCounts() { const el = document.getElementById('tl-counts'); if (el) el.textContent = countsText(); }
   function renderTimeline() {
@@ -909,14 +959,14 @@
     const [label, cls] = stateLabel();
     const bar = h('div', { class: 'statusbar' },
       h('span', { class: 'status st-' + cls }, label),
-      h('span', { class: 'muted' }, isWs() ? 'WebSocket' : isGrpc() ? 'gRPC' + (req.grpc && req.grpc.method ? ' ' + req.grpc.service + '/' + req.grpc.method : '') : 'SSE'),
+      h('span', { class: 'muted' }, isWs() ? 'WebSocket' : isSio() ? 'Socket.IO' : isGrpc() ? 'gRPC' + (req.grpc && req.grpc.method ? ' ' + req.grpc.service + '/' + req.grpc.method : '') : 'SSE'),
       streamInfo.protocol ? h('span', { class: 'muted' }, 'subprotocol ', h('code', null, streamInfo.protocol)) : null,
       h('span', { id: 'tl-counts', class: 'muted' }, countsText()),
       h('span', { class: 'muted' }, 'env ', envName || 'none'),
       streamInfo.tlsOff ? h('span', { class: 'warn tls-off', title: 'settings.verifySsl = false' }, '\u26a0 TLS verification OFF') : null,
       h('span', { class: 'grow' }));
     const search = h('input', { id: 'tl-q', class: 't', type: 'search', placeholder: 'Filter text', 'aria-label': 'Filter timeline', value: tl.q, oninput: (e) => { tl.q = e.target.value; paintTimeline(); } });
-    const dirs = isWs() ? [['all', 'All'], ['messages', 'Messages'], ['sent', 'Sent'], ['received', 'Received']] : [['all', 'All'], ['messages', 'Events']];
+    const dirs = isDuplex() ? [['all', 'All'], ['messages', 'Messages'], ['sent', 'Sent'], ['received', 'Received']] : [['all', 'All'], ['messages', 'Events']];
     const tools = h('div', { class: 'tl-tools' }, search,
       seg(dirs, tl.dir, (d) => { tl.dir = d; renderTimeline(); }, 'Show'),
       h('span', { class: 'grow' }),
@@ -932,6 +982,7 @@
     const shown = timeline.filter(tlMatches);
     if (!shown.length) {
       list.replaceChildren(h('p', { class: 'muted pad' }, timeline.length ? 'No entries match the filter.'
+        : isSio() ? 'Connect to open the Socket.IO connection. Emitted and received events appear here with their names (memory only, secrets masked).'
         : isWs() ? 'Connect to open the WebSocket. Sent and received messages, pings, pongs and the close code appear here (memory only, secrets masked).'
           : 'Connect to start the event stream. Events (event, id, data, retry) appear here (memory only, secrets masked).'));
       return;
@@ -965,12 +1016,12 @@
     const sec = document.getElementById('req');
     destroyViews();
     if (!req) { sec.replaceChildren(h('p', { class: 'muted pad' }, 'Loading...')); return; }
-    const cur = isWs() ? 'WS' : isSse() ? 'SSE' : isGrpc() ? 'GRPC' : req.method;
+    const cur = isWs() ? 'WS' : isSse() ? 'SSE' : isGrpc() ? 'GRPC' : isSio() ? 'SIO' : req.method;
     const methodSel = h('select', { class: 't method m ' + cur, 'aria-label': 'Method or protocol', title: 'HTTP method, or WS (WebSocket) / SSE (Server-Sent Events)', onchange: (e) => setKind(e.target.value) },
       METHODS.map((m) => h('option', { value: m, class: 'm ' + m }, m)),
-      h('option', { value: 'WS', class: 'm WS' }, 'WS'), h('option', { value: 'SSE', class: 'm SSE' }, 'SSE'), h('option', { value: 'GRPC', class: 'm GRPC' }, 'gRPC'));
+      h('option', { value: 'WS', class: 'm WS' }, 'WS'), h('option', { value: 'SSE', class: 'm SSE' }, 'SSE'), h('option', { value: 'GRPC', class: 'm GRPC' }, 'gRPC'), h('option', { value: 'SIO', class: 'm SIO' }, 'Socket.IO'));
     methodSel.value = cur;
-    urlInput = h('input', { id: 'url', class: 'url', 'aria-label': 'URL', placeholder: isWs() ? 'wss://api.example.com/socket or {{wsUrl}}' : isGrpc() ? 'grpc://localhost:50051 or grpcs://api.example.com:443' : isSse() ? 'https://api.example.com/events' : 'https://api.example.com/items or {{baseUrl}}/items', value: req.url, spellcheck: 'false', autocomplete: 'off',
+    urlInput = h('input', { id: 'url', class: 'url', 'aria-label': 'URL', placeholder: isWs() ? 'wss://api.example.com/socket or {{wsUrl}}' : isSio() ? 'http://localhost:3000/namespace or {{sioUrl}}' : isGrpc() ? 'grpc://localhost:50051 or grpcs://api.example.com:443' : isSse() ? 'https://api.example.com/events' : 'https://api.example.com/items or {{baseUrl}}/items', value: req.url, spellcheck: 'false', autocomplete: 'off',
       oninput: (e) => { req.url = e.target.value; paintUrl(); scheduleSave(); },
       onscroll: () => { urlHl.scrollLeft = urlInput.scrollLeft; },
       onkeyup: () => { urlHl.scrollLeft = urlInput.scrollLeft; },
@@ -984,8 +1035,8 @@
       h('span', { class: 'muted' }, 'env '), envName || 'none');
 
     const top = h('div', { class: 'urlbar' }, methodSel, h('div', { class: 'urlwrap' }, urlHl, urlInput), envBtn, sendBtn,
-      isWs() || isGrpc() ? null : h('button', { class: 'btn2', title: 'Copy this request as a cURL command ({{VARS}} stay unresolved, so secrets never reach the clipboard)', onclick: () => vscode.postMessage({ type: 'copyCurl', request: req }) }, 'Copy as cURL'),
-      isWs() || isGrpc() ? null : h('button', { class: 'btn2', title: 'Copy as a code snippet: cURL, JavaScript fetch, Python requests or Go net/http ({{VARS}} stay unresolved)', onclick: () => vscode.postMessage({ type: 'copySnippet', request: req }) }, 'Code'),
+      isDuplex() || isGrpc() ? null : h('button', { class: 'btn2', title: 'Copy this request as a cURL command ({{VARS}} stay unresolved, so secrets never reach the clipboard)', onclick: () => vscode.postMessage({ type: 'copyCurl', request: req }) }, 'Copy as cURL'),
+      isDuplex() || isGrpc() ? null : h('button', { class: 'btn2', title: 'Copy as a code snippet: cURL, JavaScript fetch, Python requests or Go net/http ({{VARS}} stay unresolved)', onclick: () => vscode.postMessage({ type: 'copySnippet', request: req }) }, 'Code'),
       isStream() ? null : h('button', { class: 'btn2', title: 'View, edit or clear stored cookies for the active environment', onclick: () => vscode.postMessage({ type: 'cookies' }) }, 'Cookies'),
       h('button', { class: 'btn2', title: 'Save now (saves automatically)', onclick: saveNow }, 'Save'));
     const sub = h('div', { class: 'subline' },
@@ -997,7 +1048,7 @@
 
     let pane;
     const tabIds = reqTabs().map((t) => t[0]);
-    if (!tabIds.includes(ui.activeTab)) ui.activeTab = isWs() ? 'message' : isGrpc() ? 'grpc' : 'params';
+    if (!tabIds.includes(ui.activeTab)) ui.activeTab = isDuplex() ? 'message' : isGrpc() ? 'grpc' : 'params';
     if (ui.activeTab === 'message') pane = isGrpc() ? grpcMessageEditor() : messageEditor();
     else if (ui.activeTab === 'grpc') pane = grpcEditor();
     else if (ui.activeTab === 'params') pane = kvTable(req.params, ['name', 'value']);
@@ -1183,7 +1234,7 @@
       case 'load': {
         const focusedId = document.activeElement && document.activeElement.id;
         req = m.request; file = m.file; drafts = null; capDrafts = null; grpcList = null;
-        if (isWs() && !saved.activeTab) ui.activeTab = 'message';
+        if (isDuplex() && !saved.activeTab) ui.activeTab = 'message';
         renderRequest(); renderResponse();
         if (focusedId) { const el = document.getElementById(focusedId); if (el) el.focus(); }
         scheduleVars(true);

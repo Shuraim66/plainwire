@@ -199,6 +199,16 @@ Pick **gRPC** in the method picker and use `grpc://host:port` (plaintext) or `gr
 
 Built on `@grpc/grpc-js`, `protobufjs` and `grpc-js-reflection-client`. File format and details: [docs/GRPC.md](docs/GRPC.md).
 
+### Socket.IO
+
+Pick **Socket.IO** in the method picker and use `http(s)://host[:port]/namespace` (or `ws(s)://`). Set the event name in the **Emit** tab, write a text or JSON payload and press **Emit** once connected. Every event the server sends appears in the timeline with its name.
+
+- WebSocket transport only, no automatic reconnect. The Engine.IO path (default `/socket.io`) is in Settings.
+- Headers and auth go on the handshake. Host confirmation, the unresolved-variable check, TLS verification (on by default) and secret masking work as for WebSocket.
+- The CLI and Run Collection report Socket.IO requests as **SKIPPED** and never connect.
+
+Built on `socket.io-client`. File format and details: [docs/SOCKETIO.md](docs/SOCKETIO.md).
+
 ### Variable chaining (capture)
 
 Capture a value from a response into a variable for later requests: a login token, a created id, a header. In the **Tests** tab, under **Capture into variables**, add a variable name, a source (`json` path, `header` or `status`) and, optionally, mark it **Secret**. In the file:

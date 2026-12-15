@@ -312,8 +312,23 @@ function serializeSettings(s: RequestSettings | undefined): Record<string, unkno
  * - sse: GET text/event-stream; body is always none.
  * The CLI runner skips both with a clear SKIPPED reason (post-launch).
  */
-export type Protocol = 'http' | 'websocket' | 'sse' | 'grpc';
-export const PROTOCOLS: readonly Protocol[] = ['http', 'websocket', 'sse', 'grpc'];
+export type Protocol = 'http' | 'websocket' | 'sse' | 'grpc' | 'socketio';
+export const PROTOCOLS: readonly Protocol[] = ['http', 'websocket', 'sse', 'grpc', 'socketio'];
+
+/**
+ * Socket.IO (protocol "socketio"): url http(s):// or ws(s)://host[:port][/namespace].
+ * Uses the WebSocket transport only. body (none/text/json) is the emit draft.
+ */
+export interface SocketIoOptions {
+  /** Engine.IO path on the server, default /socket.io. */
+  path?: string;
+  /** Event name used by Emit, default "message". */
+  event?: string;
+}
+const SIO_PATH_RE = /^\/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$/;
+const SIO_EVENT_RE = /^[^\0\r\n]{1,200}$/;
+/** Names reserved by the Socket.IO client; emitting them throws. */
+export const SIO_RESERVED_EVENTS = ['connect', 'connect_error', 'disconnect', 'disconnecting', 'newListener', 'removeListener'];
 
 /**
  * gRPC (protocol "grpc"): url grpc://host:port (plaintext) or grpcs://host:port (TLS).
@@ -346,6 +361,7 @@ export interface ApiRequest {
   protocol?: Protocol;
   websocket?: WebSocketOptions;
   grpc?: GrpcOptions;
+  socketio?: SocketIoOptions;
   name: string;
   method: HttpMethod;
   url: string;
@@ -529,8 +545,9 @@ export function normalizeRequest(raw: unknown): ApiRequest {
 
 function parseProtocol(o: Record<string, unknown>, req: ApiRequest): void {
   const p = o.protocol === undefined || o.protocol === null ? 'http' : o.protocol;
-  if (typeof p !== 'string' || !(PROTOCOLS as readonly string[]).includes(p)) throw new FormatError(`unknown protocol "${String(o.protocol)}" (expected http, websocket, sse or grpc)`);
+  if (typeof p !== 'string' || !(PROTOCOLS as readonly string[]).includes(p)) throw new FormatError(`unknown protocol "${String(o.protocol)}" (expected http, websocket, sse, grpc or socketio)`);
   if (p !== 'grpc' && o.grpc !== undefined) throw new FormatError('"grpc" is only allowed with "protocol": "grpc"');
+  if (p !== 'socketio' && o.socketio !== undefined) throw new FormatError('"socketio" is only allowed with "protocol": "socketio"');
   if (p === 'http') {
     if (o.websocket !== undefined) throw new FormatError('"websocket" is only allowed with "protocol": "websocket"');
     return;
@@ -562,6 +579,27 @@ function parseProtocol(o: Record<string, unknown>, req: ApiRequest): void {
     req.grpc = opts;
     return;
   }
+  if (p === 'socketio') {
+    req.method = 'GET';
+    if (o.websocket !== undefined) throw new FormatError('"websocket" is only allowed with "protocol": "websocket"');
+    if (!WS_BODY_TYPES.includes(req.body.type)) throw new FormatError(`socketio emit draft must be body type none, text or json (got "${req.body.type}")`);
+    const so = o.socketio;
+    if (so === undefined || so === null) return;
+    if (typeof so !== 'object' || Array.isArray(so)) throw new FormatError('"socketio" must be an object');
+    const s = so as Record<string, unknown>;
+    const opts: SocketIoOptions = {};
+    if (s.path !== undefined && s.path !== null && s.path !== '') {
+      if (typeof s.path !== 'string' || !SIO_PATH_RE.test(s.path)) throw new FormatError('"socketio.path" must be a path starting with /');
+      opts.path = s.path;
+    }
+    if (s.event !== undefined && s.event !== null && s.event !== '') {
+      if (typeof s.event !== 'string' || !SIO_EVENT_RE.test(s.event)) throw new FormatError('"socketio.event" must be a single-line event name (1-200 chars)');
+      if (SIO_RESERVED_EVENTS.includes(s.event)) throw new FormatError(`"socketio.event" cannot be the reserved name "${s.event}"`);
+      opts.event = s.event;
+    }
+    if (opts.path !== undefined || opts.event !== undefined) req.socketio = opts;
+    return;
+  }
   if (p === 'sse') {
     if (req.method !== 'GET') throw new FormatError('sse requests must use method GET');
     if (req.body.type !== 'none') throw new FormatError('sse requests cannot have a body');
@@ -584,12 +622,12 @@ function parseProtocol(o: Record<string, unknown>, req: ApiRequest): void {
   }
 }
 
-/** True for websocket / sse / grpc requests (not sent by the HTTP pipeline or the CLI runner). */
+/** True for websocket / sse / grpc / socketio requests (not sent by the HTTP pipeline or the CLI runner). */
 export function isStreaming(req: Pick<ApiRequest, 'protocol'>): boolean {
-  return req.protocol === 'websocket' || req.protocol === 'sse' || req.protocol === 'grpc';
+  return req.protocol === 'websocket' || req.protocol === 'sse' || req.protocol === 'grpc' || req.protocol === 'socketio';
 }
 
-export function newStreamRequest(name: string, protocol: 'websocket' | 'sse', url = ''): ApiRequest {
+export function newStreamRequest(name: string, protocol: 'websocket' | 'sse' | 'socketio', url = ''): ApiRequest {
   return { ...newRequest(name, 'GET', url), protocol };
 }
 
@@ -638,7 +676,7 @@ export function serializeRequest(req: ApiRequest): string {
   };
   if (req.protocol && req.protocol !== 'http') out.protocol = req.protocol;
   out.name = req.name;
-  out.method = req.protocol === 'websocket' || req.protocol === 'sse' || req.protocol === 'grpc' ? 'GET' : req.method;
+  out.method = isStreaming(req) ? 'GET' : req.method;
   out.url = req.url;
   if (req.protocol === 'websocket' && req.websocket?.subprotocols?.length) out.websocket = { subprotocols: [...req.websocket.subprotocols] };
   if (req.protocol === 'grpc') {
@@ -647,6 +685,12 @@ export function serializeRequest(req: ApiRequest): string {
     if (g.protoFiles?.length) go.protoFiles = [...g.protoFiles];
     if (g.importPaths?.length) go.importPaths = [...g.importPaths];
     out.grpc = go;
+  }
+  if (req.protocol === 'socketio' && (req.socketio?.path || req.socketio?.event)) {
+    const so: Record<string, unknown> = {};
+    if (req.socketio.path) so.path = req.socketio.path;
+    if (req.socketio.event) so.event = req.socketio.event;
+    out.socketio = so;
   }
   if (req.seq !== undefined) out.seq = req.seq;
   out.params = kvOut(req.params);
