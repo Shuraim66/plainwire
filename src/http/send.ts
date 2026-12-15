@@ -1,5 +1,6 @@
 /** Execute a BuiltRequest with Node's built-in fetch. User-initiated only. */
 import { BuiltRequest } from './build';
+import { PLAINWIRE_USER_AGENT } from './autoHeaders';
 import { CookieJar, mergeCookieHeader } from './cookies';
 
 export interface ResponseData {
@@ -165,6 +166,8 @@ export const sendRequest: Sender = async (req, opts = {}) => {
     checkScheme(url);
     let method = req.method;
     let hdrs: [string, string][] = req.headers.slice();
+    // Our own User-Agent instead of Node fetch's generic "node" (shown in the Headers tab).
+    if (!hdrs.some(([k]) => k.toLowerCase() === 'user-agent')) hdrs.push(['User-Agent', PLAINWIRE_USER_AGENT]);
     let body = req.body;
     let res: Response;
     const maxRedirects = opts.maxRedirects ?? MAX_REDIRECTS;

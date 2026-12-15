@@ -5,6 +5,7 @@ import { unresolvedMessage } from '../model/variables';
 import { ApiRequest, normalizeRequest, serializeRequest } from '../model/schema';
 import { readRequest, writeRequest } from '../model/store';
 import { buildRequest } from '../http/build';
+import { autoHeaders } from '../http/autoHeaders';
 import { ResponseData, sendRequest } from '../http/send';
 import { storablePath } from '../http/files';
 import { uploadReader } from './uploads';
@@ -209,6 +210,19 @@ export class RequestPanel {
   /** Resolved URL used as the schema cache key. */
   private schemaKey(req: ApiRequest): string {
     return buildRequest({ ...req, body: { type: 'none' } }, this.env.varMaps()).url;
+  }
+
+  /** Headers tab "Auto-generated" list: computed here (variables, cookie jar); secrets masked. */
+  private async postAutoHeaders(raw: unknown): Promise<void> {
+    let req: ApiRequest;
+    try { req = normalizeRequest(raw); } catch { return; }
+    let cookieHeader: string | undefined;
+    try {
+      const url = buildRequest(req, this.env.varMaps()).url;
+      cookieHeader = (await jarFor(this.env.active))?.jar.header(new URL(url));
+    } catch { /* invalid URL or no jar: no Cookie row */ }
+    const rows = autoHeaders(req, this.env.varMaps(), { cookieHeader }).map((h) => ({ ...h, value: sessionRedactor.redact(h.value) }));
+    void this.panel.webview.postMessage({ type: 'autoHeaders', rows });
   }
 
   private postCachedSchema(raw: unknown): void {
@@ -609,6 +623,9 @@ export class RequestPanel {
         break;
       case 'graphqlSchemaCached':
         this.postCachedSchema(m.request);
+        break;
+      case 'autoHeaders':
+        await this.postAutoHeaders(m.request);
         break;
       case 'cookies':
         await vscode.commands.executeCommand('plainwire.manageCookies');

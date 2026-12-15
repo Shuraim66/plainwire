@@ -29,6 +29,7 @@
     activeTab: saved.activeTab || 'params',
     respTab: saved.respTab || 'body',
     respMode: saved.respMode || 'pretty',
+    autoOpen: saved.autoOpen === true,
   };
   function persist() { vscode.setState(ui); }
 
@@ -98,6 +99,16 @@
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => vscode.postMessage({ type: 'save', request: req }), 400);
     scheduleVars();
+    if (ui.activeTab === 'headers') scheduleAutoHeaders();
+  }
+  // Headers tab "Auto-generated" rows, computed by the extension (variables, cookie jar; secrets masked).
+  let autoRows = null;
+  let autoTimer;
+  let autoBox = null;
+  function scheduleAutoHeaders() {
+    if (!req || isStream()) return;
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(() => vscode.postMessage({ type: 'autoHeaders', request: req }), 250);
   }
   function saveNow() {
     clearTimeout(saveTimer);
@@ -499,6 +510,29 @@
       out.append(h('p', { class: 'muted' }, 'This request has no body.'));
     }
     return out;
+  }
+
+  function headersPane() {
+    const table = kvTable(req.headers, ['header', 'value']);
+    if (isStream()) return table;
+    autoBox = h('div', { class: 'auto-headers' });
+    paintAutoHeaders();
+    scheduleAutoHeaders();
+    return h('div', null, table, autoBox);
+  }
+  function paintAutoHeaders() {
+    if (!autoBox) return;
+    const rows = autoRows || [];
+    const active = rows.filter((r) => !r.overridden).length;
+    const det = h('details', { open: ui.autoOpen ? '' : null, ontoggle: (e) => { ui.autoOpen = e.target.open; persist(); } },
+      h('summary', null, `Auto-generated headers (${autoRows ? active : '...'})`,
+        h('span', { class: 'muted' }, ' - added when the request is sent; read-only. A header with the same name above replaces one.')),
+      autoRows ? h('table', { class: 'kv auto', 'aria-label': 'Auto-generated headers' },
+        h('tbody', null, rows.map((r) => h('tr', { class: r.overridden ? 'overridden' : '' },
+          h('td', { class: 'mono' }, r.name),
+          h('td', { class: 'mono' }, r.value),
+          h('td', { class: 'muted' }, r.overridden ? 'Overridden by your header' + (r.note ? ` - ${r.note}` : '') : (r.note || '')))))) : h('p', { class: 'muted' }, 'Loading...'));
+    autoBox.replaceChildren(det);
   }
 
   let certMode = 'pem';
@@ -1214,7 +1248,7 @@
     if (ui.activeTab === 'message') pane = isGrpc() ? grpcMessageEditor() : messageEditor();
     else if (ui.activeTab === 'grpc') pane = grpcEditor();
     else if (ui.activeTab === 'params') pane = kvTable(req.params, ['name', 'value']);
-    else if (ui.activeTab === 'headers') pane = kvTable(req.headers, ['header', 'value']);
+    else if (ui.activeTab === 'headers') pane = headersPane();
     else if (ui.activeTab === 'body') pane = bodyEditor();
     else if (ui.activeTab === 'auth') pane = authEditor();
     else if (ui.activeTab === 'tests') pane = testsEditor();
@@ -1396,7 +1430,7 @@
       case 'load': {
         const focusedId = document.activeElement && document.activeElement.id;
         if (!req || req.url !== m.request.url || file !== m.file) Object.assign(gql, { asked: false, schema: null, status: '', state: 'none', nav: null, search: '' });
-        req = m.request; file = m.file; drafts = null; capDrafts = null; grpcList = null;
+        req = m.request; file = m.file; drafts = null; capDrafts = null; grpcList = null; autoRows = null;
         if (isDuplex() && !saved.activeTab) ui.activeTab = 'message';
         renderRequest(); renderResponse();
         if (focusedId) { const el = document.getElementById(focusedId); if (el) el.focus(); }
@@ -1404,6 +1438,10 @@
         break;
       }
       case 'env': envName = m.active; renderRequest(); renderResponse(); break;
+      case 'autoHeaders':
+        autoRows = Array.isArray(m.rows) ? m.rows : [];
+        paintAutoHeaders();
+        break;
       case 'vars':
         varInfo = new Map((Array.isArray(m.info) ? m.info : []).map((v) => [v.name, v]));
         varLine = typeof m.line === 'string' ? m.line : '';

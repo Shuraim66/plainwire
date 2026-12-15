@@ -134,3 +134,8 @@ select.method.WS { color: var(--patch); } select.method.SSE { color: var(--teal)
 .cm-host { height: 160px; border: 1px solid var(--vscode-input-border, var(--vscode-panel-border, transparent)); }
 .cm-host:focus-within { outline: 1px solid var(--vscode-focusBorder); }
 .cm-host .pw-var { color: var(--vscode-textLink-foreground) !important; font-weight: 600; }
+.auto-headers { margin-top: 10px; }
+.auto-headers summary { cursor: pointer; padding: 4px 0; }
+.auto-headers table.auto td { padding: 2px 8px 2px 0; vertical-align: top; }
+.auto-headers table.auto td:first-child { white-space: nowrap; }
+.auto-headers tr.overridden td.mono { text-decoration: line-through; color: var(--vscode-disabledForeground, var(--vscode-descriptionForeground)); }
