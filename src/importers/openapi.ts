@@ -300,6 +300,8 @@ export function convertOpenApi(spec: Any, source: string, external = 0): ImportR
       }
       let pathPart = p;
       const req = newRequest(name, method, '');
+      req.origin = { source: 'openapi', op: `${method} ${p}` };
+      if (typeof op.operationId === 'string' && op.operationId) req.origin.operationId = op.operationId;
       const cookieParts: string[] = [];
       for (const prm of params.values()) {
         const ex = firstExample(prm, warn, label);

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Post-launch 11: OpenAPI sync
+
+- **Plainwire: Sync with OpenAPI File...** (palette or collection context menu): per-field three-way merge against the new spec using a new additive `origin` field (operation key, operationId, base hashes) written by OpenAPI import.
+- Untouched fields are updated; fields edited on both sides keep yours and are reported. New operations are added; removed ones are listed, never deleted. Paths renamed in the spec are followed by operationId. Preview in the output channel, then a modal Apply.
+
 ### Post-launch 10: mock server
 
 - **Plainwire: Start Mock Server...** serves request files (new optional `mock` response per request: status, headers, body, delay; edited in the Settings tab) or an OpenAPI 3 file (examples, or schema samples; `Prefer: code=` for other statuses; base-path mount).

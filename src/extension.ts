@@ -5,6 +5,7 @@ import * as vscode from 'vscode';
 import { ApiRequest, HTTP_METHODS, HttpMethod, isStreaming, newRequest, newStreamRequest } from './model/schema';
 import { createFolder, createRequestFile, flattenRequests, FolderNode, readRequest, renameFolder, renameRequestFile, RequestNode } from './model/store';
 import { importPath, importPathAsync } from './importers';
+import { formatSyncPlan, syncOpenApi } from './importers/sync';
 import { thunderCandidateDirs } from './importers/thunder';
 import { countRequests, ImportResult } from './importers/types';
 import { appendDotenv, formatReport, planImports, writeImport } from './importers/writer';
@@ -372,6 +373,61 @@ export function activate(ctx: vscode.ExtensionContext): void {
       filters: { 'OpenAPI (JSON, YAML)': ['json', 'yaml', 'yml'], 'All files': ['*'] },
     });
     if (uris?.length) await runImport(await Promise.all(uris.map((u) => importPathAsync(u.fsPath))));
+  });
+
+  // Re-import an OpenAPI file into an existing collection without clobbering edits (docs/OPENAPI_SYNC.md).
+  reg('plainwire.syncOpenApi', async (node?: Node) => {
+    const p = requirePaths();
+    if (!p) return;
+    let dir = node?.type === 'folder' ? node.dir : undefined;
+    if (!dir) {
+      let subs: string[] = [];
+      try {
+        subs = fs.readdirSync(p.apiDir, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name);
+      } catch {
+        /* none */
+      }
+      if (!subs.length) {
+        void vscode.window.showWarningMessage('Plainwire: no collections yet. Import the OpenAPI file first.');
+        return;
+      }
+      const pick = await vscode.window.showQuickPick(subs, { title: 'Collection to sync (imported from OpenAPI)' });
+      if (!pick) return;
+      dir = path.join(p.apiDir, pick);
+    }
+    if (!isInside(p.apiDir, dir)) {
+      void vscode.window.showErrorMessage('Plainwire: target folder is outside the requests folder.');
+      return;
+    }
+    const uris = await vscode.window.showOpenDialog({ canSelectMany: false, openLabel: 'Sync', title: 'Updated OpenAPI 3.0 / 3.1 description', filters: { 'OpenAPI (JSON, YAML)': ['json', 'yaml', 'yml'], 'All files': ['*'] } });
+    if (!uris?.length) return;
+    try {
+      const result = await importPathAsync(uris[0].fsPath);
+      if (!result.collections.length) {
+        void vscode.window.showErrorMessage(`Plainwire: no OpenAPI operations found in ${path.basename(uris[0].fsPath)}. ${result.skipped.join(' ')}`);
+        return;
+      }
+      const plan = syncOpenApi(result, dir, p.root);
+      out.appendLine(formatSyncPlan(plan, false));
+      out.show(true);
+      const n = (a: string) => plan.items.filter((i) => i.action === a).length;
+      if (!n('update') && !n('add')) {
+        void vscode.window.showInformationMessage(`Plainwire: nothing to update. ${n('conflict')} conflict(s), ${plan.removed.length} operation(s) no longer in the spec (see the Plainwire output).`);
+        return;
+      }
+      const ok = await vscode.window.showInformationMessage(
+        `Sync ${path.basename(dir)} with ${path.basename(uris[0].fsPath)}?`,
+        { modal: true, detail: `${n('update')} file(s) updated, ${n('add')} added. ${n('conflict')} conflict(s) keep your version. ${plan.removed.length} operation(s) no longer in the spec are kept. No file is deleted. Details are in the Plainwire output.` },
+        'Apply Sync',
+      );
+      if (ok !== 'Apply Sync') return;
+      const done = syncOpenApi(result, dir, p.root, { apply: true });
+      out.appendLine(formatSyncPlan(done, true));
+      tree.refresh();
+      void vscode.window.showInformationMessage(`Plainwire: synced ${path.basename(dir)}: ${done.items.filter((i) => i.action === 'update').length} updated, ${done.items.filter((i) => i.action === 'add').length} added.`);
+    } catch (e) {
+      void vscode.window.showErrorMessage(`Plainwire: sync failed: ${(e as Error).message}`);
+    }
   });
 
   reg('plainwire.import', async () => {

@@ -125,6 +125,11 @@
         "category": "Plainwire"
       },
       {
+        "command": "plainwire.syncOpenApi",
+        "title": "Sync with OpenAPI File...",
+        "category": "Plainwire"
+      },
+      {
         "command": "plainwire.switchEnvironment",
         "title": "Switch Environment",
         "category": "Plainwire",
@@ -267,6 +272,11 @@
           "command": "plainwire.runFolderWithData",
           "when": "view == plainwire.requests && viewItem == folder",
           "group": "2_run"
+        },
+        {
+          "command": "plainwire.syncOpenApi",
+          "when": "view == plainwire.requests && viewItem == folder",
+          "group": "4_import"
         },
         {
           "command": "plainwire.newRequest",

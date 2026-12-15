@@ -315,6 +315,42 @@ export interface MockResponse {
 }
 export const MAX_MOCK_DELAY_MS = 10000;
 
+/**
+ * Where an imported request came from, so OpenAPI sync can update it without
+ * clobbering edits (docs/OPENAPI_SYNC.md). `base` holds a short hash per synced
+ * field of the content as last imported or synced.
+ */
+export interface RequestOrigin {
+  source: 'openapi';
+  /** "METHOD /path/{template}" as in the spec. */
+  op: string;
+  operationId?: string;
+  base?: Record<string, string>;
+}
+
+export function parseOrigin(v: unknown): RequestOrigin | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'object' || Array.isArray(v)) throw new FormatError('"origin" must be an object');
+  const o = v as Record<string, unknown>;
+  if (o.source !== 'openapi') throw new FormatError('"origin.source" must be "openapi"');
+  if (typeof o.op !== 'string' || !o.op) throw new FormatError('"origin.op" must be a non-empty string');
+  const r: RequestOrigin = { source: 'openapi', op: o.op };
+  if (o.operationId !== undefined) {
+    if (typeof o.operationId !== 'string') throw new FormatError('"origin.operationId" must be a string');
+    if (o.operationId) r.operationId = o.operationId;
+  }
+  if (o.base !== undefined) {
+    if (!o.base || typeof o.base !== 'object' || Array.isArray(o.base)) throw new FormatError('"origin.base" must be an object');
+    const b: Record<string, string> = {};
+    for (const [k, h] of Object.entries(o.base as Record<string, unknown>)) {
+      if (typeof h !== 'string') throw new FormatError(`"origin.base.${k}" must be a string`);
+      b[k] = h;
+    }
+    r.base = b;
+  }
+  return r;
+}
+
 export function parseMock(v: unknown): MockResponse | undefined {
   if (v === undefined || v === null) return undefined;
   if (typeof v !== 'object' || Array.isArray(v)) throw new FormatError('"mock" must be an object');
@@ -461,6 +497,8 @@ export interface ApiRequest {
   settings?: RequestSettings;
   /** Response served by the mock server for this request (docs/MOCK.md). */
   mock?: MockResponse;
+  /** Import origin for OpenAPI sync (docs/OPENAPI_SYNC.md). */
+  origin?: RequestOrigin;
   /** Free-form notes. */
   docs?: string;
 }
@@ -635,6 +673,8 @@ export function normalizeRequest(raw: unknown): ApiRequest {
   if (settings) req.settings = settings;
   const mock = parseMock(o.mock);
   if (mock) req.mock = mock;
+  const origin = parseOrigin(o.origin);
+  if (origin) req.origin = origin;
   if (typeof o.docs === 'string' && o.docs) req.docs = o.docs;
   return req;
 }
@@ -816,6 +856,12 @@ export function serializeRequest(req: ApiRequest): string {
     out.mock = m;
   }
   if (req.docs) out.docs = req.docs;
+  if (req.origin) {
+    const g: Record<string, unknown> = { source: req.origin.source, op: req.origin.op };
+    if (req.origin.operationId) g.operationId = req.origin.operationId;
+    if (req.origin.base && Object.keys(req.origin.base).length) g.base = req.origin.base;
+    out.origin = g;
+  }
   return JSON.stringify(out, null, 2) + '\n';
 }
 

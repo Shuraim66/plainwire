@@ -15,6 +15,7 @@ import { looksSecret, parseDotenv, serializeDotenv, VarMap } from '../model/vari
 import { createFolder, createRequestFile } from '../model/store';
 import { serializeRequest } from '../model/schema';
 import { assertSafeTarget, safeWriteFile } from '../model/safefs';
+import { stampBase } from './origin';
 import { countFolders, countRequests, ImportFolder, ImportResult } from './types';
 
 export interface WriteReport {
@@ -110,7 +111,7 @@ function envKey(...parts: string[]): string {
     .slice(0, 60) || 'SECRET';
 }
 
-class SecretSink {
+export class SecretSink {
   readonly vars: VarMap = {};
   private byValue = new Map<string, string>();
   count = 0;
@@ -152,7 +153,7 @@ export function scrubRequest(req: ApiRequest, sink: SecretSink): void {
   }
 }
 
-function scrubFolder(f: ImportFolder, sink: SecretSink): void {
+export function scrubFolder(f: ImportFolder, sink: SecretSink): void {
   f.requests.forEach((r) => scrubRequest(r, sink));
   f.folders.forEach((c) => scrubFolder(c, sink));
 }
@@ -160,6 +161,7 @@ function scrubFolder(f: ImportFolder, sink: SecretSink): void {
 function writeFolder(ops: Ops, dir: string, f: ImportFolder, report: WriteReport): void {
   f.requests.forEach((r, i) => {
     if (r.seq === undefined) r.seq = (i + 1) * 10;
+    stampBase(r);
     const w = ops.request(dir, r);
     report.files!.push(w.file);
     report.bytes = (report.bytes ?? 0) + w.bytes;

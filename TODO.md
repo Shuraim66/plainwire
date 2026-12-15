@@ -14,6 +14,9 @@
 - [x] Socket.IO on WebSocket (post-launch 4).
 - [ ] Socket.IO: emit with acknowledgement, `auth` handshake payload, multiple/binary arguments, CLI execution.
 - [x] Import preview step (post-launch 5).
+- [x] OpenAPI sync: re-import diff, update without clobbering (post-launch 11).
+- [ ] OpenAPI sync: sync environments from servers, per-conflict "take spec" action, CLI command, remember the spec path per collection.
+- [ ] Manual GUI check of post-launch 11: folder context menu entry, collection quick pick, preview in output, Apply Sync modal, tree refresh after added files.
 - [x] Mock server from request files / OpenAPI (post-launch 10).
 - [ ] Mock: response templating (path params, request fields), several examples per request, request validation against OpenAPI, CLI `plainwire mock`, auto-reload on file change.
 - [x] Data-driven iterations, parallel runs, HTML reports (post-launch 8).
