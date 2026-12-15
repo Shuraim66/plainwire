@@ -2,7 +2,8 @@
 
 ## Product (after launch)
 - [x] **Load testing for the CLI** (`plainwire load`, post-launch 9). Pro candidate.
-- [ ] Load: ramp-up stages, per-request breakdown, thresholds (fail if p95 > X), HTML output, extension UI.
+- [x] Load: extension UI (GUI pass 2): Load Test panel with live chart.
+- [ ] Load: ramp-up stages, per-request breakdown, thresholds (fail if p95 > X), HTML output; export the panel's report to JSON; optional trusted-host list for load (today confirmed per run).
 - [x] WebSocket + SSE requests in the extension (launch polish 4).
 - [ ] WebSocket/SSE: assertions on messages; CLI support (today SKIPPED); saved message drafts list; SSE auto-reconnect option.
 - [x] OpenAPI 3.0 / 3.1 import (launch polish 5).

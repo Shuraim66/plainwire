@@ -1,6 +1,6 @@
 # CLI load testing (`plainwire load`)
 
-Post-launch 9. CLI only. A quick check of how an API you own behaves under modest load, not a stress-testing platform.
+Post-launch 9 (CLI), extension panel added in GUI pass 2. A quick check of how an API you own behaves under modest load, not a stress-testing platform.
 
 ```bash
 plainwire load api/orders --env staging --allow-host https://staging.example.com --vus 10 --duration 30s --rps 50
@@ -66,3 +66,30 @@ Progress goes to stderr every 5 seconds. Exit code 0 means no errors, 1 means er
 - `golang.org/x/term` 0.49.0 (BSD-3-Clause): terminal detection for the confirmation prompt. It pulls in `golang.org/x/sys` (BSD-3-Clause).
 
 Percentiles are computed exactly from all samples (bounded by the request cap), so no histogram library is needed.
+
+## In the extension: Load Test panel
+
+Right-click a folder or request in the Requests view, **Load Test...** (or run **Plainwire: Load Test...** and pick one).
+
+- Form: **Virtual users**, **Duration (s)**, **Rate cap (req/s)**, with the same limits as the CLI. Invalid values are shown and Start is disabled.
+- **Host gate:** loopback origins run directly. Any other origin needs a modal confirmation that lists the origins, VUs, duration and rate ("I own or may load-test these hosts"). It is the same rule as the CLI's interactive prompt. The confirmation is asked for on every run and never stored. The run is then pinned to exactly those origins.
+- **Live chart** (a canvas, no chart library), one point per second: VUs, req/s (left axis), latency p50 and p95 in ms (right axis), and error rate (dashed, 0 to 100%).
+- **Summary cards:** total requests, errors %, p50, p95, p99 and average req/s. Below them are the status-code counts and the top 5 error reasons (masked).
+- **Stop** ends the test early. Requests in flight finish and are counted. Closing the panel also stops it.
+- It uses the active environment's variables (`.env.<env>`, `environments.json`, `.env`). Captured values chain within one loop, and every loop starts fresh.
+
+### Shared with the CLI, and what differs
+
+The caps, config validation and its messages, the loopback rule and the nearest-rank percentile are the same. Both sides are tested against the same golden cases in `test/fixtures/parity/load.json` (`test/load.test.ts` and `cli/internal/load/parity_test.go`). The caps are `src/load/caps.ts` in the extension and `cli/internal/load` in the CLI.
+
+The run loop is a TypeScript port (`src/load/engine.ts`). The Go engine cannot run inside the extension without shipping the CLI binaries (several MB per platform). Known differences:
+
+| | CLI | Extension |
+| --- | --- | --- |
+| HTTP client | Go `net/http` | Node `fetch` via the collection runner (same as Send) |
+| Rate cap | `golang.org/x/time/rate`, burst 1 | own scheduler, one slot every 1/rps s (burst 1) |
+| Redirects | followed only to pinned origins | **not followed** (a 3xx is the result) |
+| Non-loopback hosts | `--allow-host` or typing `yes` | modal confirmation per run |
+| Progress | stderr every 5 s | chart and cards every 1 s |
+| Report output | table or JSON, `--output` | panel only, no file written |
+| User-Agent | `plainwire-cli/<v> (load)` | `Plainwire/<v>` |

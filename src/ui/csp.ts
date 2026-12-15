@@ -11,3 +11,8 @@
 export function editorCsp(cspSource: string, nonce: string): string {
   return `default-src 'none'; style-src ${cspSource} 'nonce-${nonce}'; style-src-attr 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src ${cspSource} data:; font-src data:; connect-src ${cspSource}; worker-src blob:;`;
 }
+
+/** CSP of the load test panel: nonce scripts, extension styles only (the chart is a canvas). */
+export function loadCsp(cspSource: string, n: string): string {
+  return `default-src 'none'; style-src ${cspSource}; script-src 'nonce-${n}'; img-src ${cspSource} data:;`;
+}

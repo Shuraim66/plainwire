@@ -1,0 +1,197 @@
+{
+  "caps": {
+    "maxVus": 100,
+    "minDurationSeconds": 1,
+    "maxDurationSeconds": 600,
+    "maxRps": 1000,
+    "maxRequests": 1000000
+  },
+  "validate": [
+    {
+      "vus": 1,
+      "durationSeconds": 10,
+      "rps": 0,
+      "error": null
+    },
+    {
+      "vus": 100,
+      "durationSeconds": 600,
+      "rps": 1000,
+      "error": null
+    },
+    {
+      "vus": 0,
+      "durationSeconds": 10,
+      "rps": 0,
+      "error": "--vus must be 1 to 100"
+    },
+    {
+      "vus": 101,
+      "durationSeconds": 10,
+      "rps": 0,
+      "error": "--vus must be 1 to 100"
+    },
+    {
+      "vus": 1,
+      "durationSeconds": 0.5,
+      "rps": 0,
+      "error": "--duration must be 1s to 10m0s"
+    },
+    {
+      "vus": 1,
+      "durationSeconds": 601,
+      "rps": 0,
+      "error": "--duration must be 1s to 10m0s"
+    },
+    {
+      "vus": 1,
+      "durationSeconds": 10,
+      "rps": -1,
+      "error": "--rps must be 0 (no limit) to 1000"
+    },
+    {
+      "vus": 1,
+      "durationSeconds": 10,
+      "rps": 1001,
+      "error": "--rps must be 0 (no limit) to 1000"
+    }
+  ],
+  "loopback": [
+    [
+      "localhost",
+      true
+    ],
+    [
+      "LOCALHOST",
+      true
+    ],
+    [
+      "api.localhost",
+      true
+    ],
+    [
+      "127.0.0.1",
+      true
+    ],
+    [
+      "127.255.0.9",
+      true
+    ],
+    [
+      "::1",
+      true
+    ],
+    [
+      "[::1]",
+      true
+    ],
+    [
+      "::ffff:127.0.0.1",
+      true
+    ],
+    [
+      "128.0.0.1",
+      false
+    ],
+    [
+      "10.0.0.1",
+      false
+    ],
+    [
+      "example.com",
+      false
+    ],
+    [
+      "localhost.example.com",
+      false
+    ],
+    [
+      "0.0.0.0",
+      false
+    ],
+    [
+      "::",
+      false
+    ]
+  ],
+  "percentile": [
+    {
+      "sorted": [],
+      "p": 50,
+      "want": 0
+    },
+    {
+      "sorted": [
+        1
+      ],
+      "p": 99,
+      "want": 1
+    },
+    {
+      "sorted": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "p": 50,
+      "want": 5
+    },
+    {
+      "sorted": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "p": 95,
+      "want": 10
+    },
+    {
+      "sorted": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "p": 0,
+      "want": 1
+    },
+    {
+      "sorted": [
+        10,
+        20,
+        30
+      ],
+      "p": 66,
+      "want": 20
+    },
+    {
+      "sorted": [
+        10,
+        20,
+        30
+      ],
+      "p": 67,
+      "want": 30
+    }
+  ]
+}

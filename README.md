@@ -522,7 +522,7 @@ plainwire version
 
 ### Load testing
 
-`plainwire load <path> --vus 10 --duration 30s --rps 50` runs the requests in a loop with virtual users and reports req/s, error rate and latency p50/p95/p99. Only against hosts you own: non-loopback origins must be pinned with `--allow-host` or confirmed by typing `yes`. Hard caps: 100 VUs, 10 minutes, 1000 req/s. Details: [docs/LOAD.md](docs/LOAD.md).
+`plainwire load <path> --vus 10 --duration 30s --rps 50` runs the requests in a loop with virtual users and reports req/s, error rate and latency p50/p95/p99. Only against hosts you own: non-loopback origins must be pinned with `--allow-host` or confirmed by typing `yes`. Hard caps: 100 VUs, 10 minutes, 1000 req/s. In VS Code, right-click a folder or request and choose **Load Test...**. The panel has the same caps and host rule (loopback runs directly, other hosts need a confirmation), a live chart of VUs, req/s, p50/p95 latency and error rate, summary cards (total, errors %, p50, p95, p99, avg req/s) and a Stop button. Details and the differences from the CLI: [docs/LOAD.md](docs/LOAD.md).
 
 ### Order, variables and results
 

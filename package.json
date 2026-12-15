@@ -286,6 +286,12 @@
         "title": "Delete Variable",
         "category": "Plainwire",
         "icon": "$(trash)"
+      },
+      {
+        "command": "plainwire.loadTest",
+        "title": "Load Test...",
+        "category": "Plainwire",
+        "icon": "$(pulse)"
       }
     ],
     "menus": {
@@ -466,6 +472,16 @@
           "command": "plainwire.env.deleteVariable",
           "when": "view == plainwire.environments && viewItem == variable",
           "group": "9_delete@1"
+        },
+        {
+          "command": "plainwire.loadTest",
+          "when": "view == plainwire.requests && viewItem == folder",
+          "group": "2_run"
+        },
+        {
+          "command": "plainwire.loadTest",
+          "when": "view == plainwire.requests && viewItem == request",
+          "group": "2_run"
         }
       ],
       "commandPalette": [

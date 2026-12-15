@@ -785,6 +785,44 @@ export function activate(ctx: vscode.ExtensionContext): void {
     void vscode.window.showInformationMessage(`Plainwire: report saved to ${target.fsPath}`);
   };
   reg('plainwire.exportRunReport', exportReport);
+  reg('plainwire.loadTest', async (node?: Node) => {
+    const p = requirePaths();
+    if (!p) return;
+    let target: Node | undefined = node ?? view.selection[0];
+    if (!target) {
+      const root = tree.rootNode();
+      if (!root) return;
+      const picks: (vscode.QuickPickItem & { n: Node })[] = [{ label: '$(folder) (all requests)', n: root }];
+      const walk = (f: FolderNode, prefix: string) => {
+        for (const c of f.folders) {
+          picks.push({ label: `$(folder) ${prefix}${c.name}`, n: c });
+          walk(c, prefix + c.name + '/');
+        }
+        for (const r of f.requests) picks.push({ label: `$(file) ${prefix}${r.name}`, description: r.method, n: r });
+      };
+      walk(root, '');
+      const pick = await vscode.window.showQuickPick(picks, { title: 'Load test which request or collection?' });
+      if (!pick) return;
+      target = pick.n;
+    }
+    const nodes = target.type === 'folder' ? flattenRequests(target) : [target];
+    if (!nodes.length) {
+      void vscode.window.showInformationMessage('No requests in this folder.');
+      return;
+    }
+    const base = target.type === 'folder' ? target.dir : path.dirname(target.file);
+    const items: RunItem[] = nodes.map((n) => {
+      const label = path.relative(base, n.file).replace(/\.json$/, '').split(path.sep).join('/');
+      try {
+        return { file: n.file, label, request: readRequest(n.file) };
+      } catch (e) {
+        return { file: n.file, label, loadError: (e as Error).message };
+      }
+    });
+    const { LoadPanel } = await import('./ui/loadPanel');
+    new LoadPanel(ctx, env, target.name, items);
+  });
+
   reg('plainwire.runFolder', (node?: Node) => runFolder(node, false));
   reg('plainwire.runFolderWithData', (node?: Node) => runFolder(node, true));
 
