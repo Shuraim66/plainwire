@@ -36,3 +36,13 @@ export async function confirmHosts(
   }
   return pick === once;
 }
+
+/** True when sending these requests would show the new-host confirmation (no prompt). */
+export function hostsNeedConfirmation(
+  ctx: vscode.ExtensionContext,
+  reqs: { name: string; request: ApiRequest }[],
+  maps: VarMap[],
+): boolean {
+  if (!vscode.workspace.getConfiguration('plainwire').get<boolean>('confirmNewHosts', true)) return false;
+  return collectUntrusted(reqs, maps, getTrustedHosts(ctx)).length > 0;
+}

@@ -22,7 +22,7 @@ import { EnvManager } from './env';
 import { nonce } from './util';
 import { editorCsp } from './csp';
 import { jarFor } from './cookieStore';
-import { confirmHosts } from './hostGate';
+import { confirmHosts, hostsNeedConfirmation } from './hostGate';
 import { describeVars, unresolvedLine } from '../model/varTokens';
 import { isStreaming } from '../model/schema';
 import { substitute, VarMap } from '../model/variables';
@@ -498,29 +498,43 @@ export class RequestPanel {
   }
 
   /** List services/methods for the gRPC tab (same host gate as Invoke). */
-  private async grpcDescribe(raw: unknown): Promise<void> {
-    const req = this.save(raw);
-    if (!req || req.protocol !== 'grpc') return;
-    const maps = this.env.varMaps();
-    const post = (o: Record<string, unknown>) => void this.panel.webview.postMessage({ type: 'grpcMethods', ...o });
-    if (!req.grpc?.protoFiles?.length && !(await confirmHosts(this.ctx, [{ name: req.name, request: req }], maps))) return post({ error: 'Host not confirmed.' });
-    const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
-    const prep = await prepareStream(req, maps, { timeoutMs, redactor: sessionRedactor, cache: sessionTokenCache, send: sendRequest });
-    if (!prep.ok) return post({ error: sessionRedactor.redact(prep.error) });
-    const warnings: string[] = [];
-    const s = await this.grpcSchema({ ...req, grpc: { ...(req.grpc ?? { method: '' }), service: '' } }, prep.value, (m) => warnings.push(m));
-    if ('error' in s) return post({ error: sessionRedactor.redact(s.error ?? 'error') });
-    const { listMethods, reflect } = await grpcLib();
-    let methods = s.root ? listMethods(s.root) : [];
-    if (!s.root && s.services.length) {
-      // Reflection: resolve each service (bounded) to list its methods.
-      for (const svc of s.services.slice(0, 50)) {
-        const r = await reflect(s.target, s.creds, s.md, prep.value.timeoutMs, svc);
-        if (r.ok && r.root) methods.push(...listMethods(r.root).filter((x) => x.service === svc));
+  /**
+   * List gRPC services/methods (reflection or proto files). Always answers the
+   * webview (error included), echoing `seq` so a newer Refresh supersedes an
+   * older one. `auto` (on open / target change) never prompts: an untrusted
+   * host answers `needsConfirm` and waits for a manual Refresh.
+   */
+  private async grpcDescribe(raw: unknown, seq: unknown, auto: boolean): Promise<void> {
+    const post = (o: Record<string, unknown>) => void this.panel.webview.postMessage({ type: 'grpcMethods', seq: typeof seq === 'number' ? seq : undefined, ...o });
+    try {
+      const req = auto ? normalizeRequest(raw) : this.save(raw);
+      if (!req || req.protocol !== 'grpc') return post({ error: 'Not a gRPC request.' });
+      const maps = this.env.varMaps();
+      if (!req.grpc?.protoFiles?.length) {
+        const reqs = [{ name: req.name, request: req }];
+        if (auto && hostsNeedConfirmation(this.ctx, reqs, maps)) return post({ needsConfirm: true });
+        if (!(await confirmHosts(this.ctx, reqs, maps))) return post({ error: 'Host not confirmed.' });
       }
+      const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
+      const prep = await prepareStream(req, maps, { timeoutMs, redactor: sessionRedactor, cache: sessionTokenCache, send: sendRequest });
+      if (!prep.ok) return post({ error: sessionRedactor.redact(prep.error) });
+      const warnings: string[] = [];
+      const s = await this.grpcSchema({ ...req, grpc: { ...(req.grpc ?? { method: '' }), service: '' } }, prep.value, (m) => warnings.push(m));
+      if ('error' in s) return post({ error: sessionRedactor.redact(s.error ?? 'error') });
+      const { listMethods, reflect } = await grpcLib();
+      let methods = s.root ? listMethods(s.root) : [];
+      if (!s.root && s.services.length) {
+        // Reflection: resolve each service (bounded) to list its methods.
+        for (const svc of s.services.slice(0, 50)) {
+          const r = await reflect(s.target, s.creds, s.md, prep.value.timeoutMs, svc);
+          if (r.ok && r.root) methods.push(...listMethods(r.root).filter((x) => x.service === svc));
+        }
+      }
+      methods = methods.filter((x, i, a) => a.findIndex((y) => y.service === x.service && y.method === x.method) === i);
+      post({ methods, source: req.grpc?.protoFiles?.length ? 'proto files' : 'server reflection', warnings });
+    } catch (e) {
+      post({ error: sessionRedactor.redact((e as Error).message || String(e)) });
     }
-    methods = methods.filter((x, i, a) => a.findIndex((y) => y.service === x.service && y.method === x.method) === i);
-    post({ methods, source: req.grpc?.protoFiles?.length ? 'proto files' : 'server reflection', warnings });
   }
 
   /** Send a WebSocket text message. {{vars}} are substituted; unresolved ones block the send. */
@@ -576,7 +590,7 @@ export class RequestPanel {
 
   private async onMessage(raw: unknown): Promise<void> {
     if (typeof raw !== 'object' || raw === null) return;
-    const m = raw as { type?: unknown; name?: unknown; request?: unknown; index?: unknown; text?: unknown; names?: unknown; target?: unknown; event?: unknown; json?: unknown; id?: unknown };
+    const m = raw as { type?: unknown; name?: unknown; request?: unknown; index?: unknown; text?: unknown; names?: unknown; target?: unknown; event?: unknown; json?: unknown; id?: unknown; seq?: unknown; auto?: unknown };
     switch (m.type) {
       case 'ready': {
         const r = this.load();
@@ -593,7 +607,7 @@ export class RequestPanel {
         this.disconnect();
         break;
       case 'grpcDescribe':
-        await this.grpcDescribe(m.request);
+        await this.grpcDescribe(m.request, m.seq, m.auto === true);
         break;
       case 'wsSend':
         if (typeof m.text === 'string') this.wsSend(m.text);

@@ -61,6 +61,39 @@
   const isStream = () => isWs() || isSse() || isGrpc() || isSio();
   let grpcList = null; // { methods, source, warnings } or { error } from "Load methods"
   let grpcLoading = false;
+  let grpcSeq = 0; // id of the latest describe request; older replies are ignored
+  let grpcAutoKey = ''; // target the methods were last auto-loaded for
+  let grpcAutoTimer = null;
+  const GRPC_AUTO_MS = 600;
+  function grpcTargetKey() {
+    const g = (req && req.grpc) || {};
+    return [req.url, (g.protoFiles || []).join(','), (g.importPaths || []).join(','), (req.settings && req.settings.verifySsl) === false].join('|');
+  }
+  /** Ask the host for the service/method list. Always allowed, in any state (a newer request supersedes an older one). */
+  function grpcRefresh(auto) {
+    if (!isGrpc()) return;
+    grpcAutoKey = grpcTargetKey();
+    grpcLoading = true; grpcList = null;
+    if (!auto) saveNow();
+    vscode.postMessage({ type: 'grpcDescribe', request: req, seq: ++grpcSeq, auto: !!auto });
+  }
+  /** Repaint gRPC method UI without stealing focus from a field being typed in. */
+  function grpcRepaint() {
+    const a = document.activeElement;
+    const typing = a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || (a.closest && a.closest('.cm-host')));
+    if (!typing) { renderRequest(); return; }
+    const sel = document.getElementById('grpc-method');
+    if (sel) sel.replaceWith(grpcMethodSelect());
+  }
+  /** Auto-load on open and when the target changes (debounced); never repeats for the same target. */
+  function grpcAutoLoad() {
+    clearTimeout(grpcAutoTimer);
+    if (!isGrpc() || !req.url.trim()) return;
+    grpcAutoTimer = setTimeout(() => {
+      if (!isGrpc() || !req.url.trim() || grpcTargetKey() === grpcAutoKey) return;
+      grpcRefresh(true); grpcRepaint();
+    }, GRPC_AUTO_MS);
+  }
 
   function h(tag, attrs, ...children) {
     const el = document.createElement(tag);
@@ -1095,6 +1128,34 @@
     return out;
   }
 
+  /** Row 1 method dropdown for gRPC: service/method from reflection or proto files, plus Refresh. */
+  function grpcMethodSelect() {
+    const g = req.grpc || {};
+    const methods = (grpcList && grpcList.methods) || [];
+    const cur = g.service && g.method ? g.service + '/' + g.method : '';
+    const opts = [h('option', { value: '' }, grpcLoading ? 'Loading methods...' : grpcList && grpcList.error ? 'Methods: error (see gRPC tab)' : methods.length ? 'Choose a method' : cur ? '' : 'No methods loaded')];
+    const bySvc = new Map();
+    for (const m of methods) { if (!bySvc.has(m.service)) bySvc.set(m.service, []); bySvc.get(m.service).push(m); }
+    for (const [svc, list] of bySvc) {
+      opts.push(h('optgroup', { label: svc }, list.map((m) => {
+        const unsupported = /client|bidi/.test(m.kind);
+        return h('option', { value: m.service + '/' + m.method, disabled: unsupported, title: unsupported ? 'Client and bidirectional streaming are not supported yet' : m.kind }, m.method + (m.kind && m.kind !== 'unary' ? ` (${m.kind})` : ''));
+      })));
+    }
+    if (cur && !methods.some((m) => m.service + '/' + m.method === cur)) opts.push(h('option', { value: cur }, cur));
+    opts.push(h('option', { value: '__refresh__' }, '↻ Refresh methods'));
+    const sel = h('select', { class: 't grpc-method', id: 'grpc-method', 'aria-label': 'gRPC method', title: cur || 'gRPC service/method', onchange: (e) => {
+      const v = e.target.value;
+      if (v === '__refresh__') { grpcRefresh(false); renderRequest(); return; }
+      if (!v) return;
+      const i = v.lastIndexOf('/');
+      req.grpc = Object.assign({}, req.grpc || {}, { service: v.slice(0, i), method: v.slice(i + 1) });
+      saveNow(); renderRequest();
+    } }, opts);
+    sel.value = cur;
+    return sel;
+  }
+
   function grpcEditor() {
     req.grpc = req.grpc || { service: '', method: '' };
     const g = req.grpc;
@@ -1102,7 +1163,7 @@
     const PATHOK = (p) => p && !/^[\\/]/.test(p) && !/^[A-Za-z]:/.test(p) && !p.split(/[\\/]/).includes('..');
     const note = h('span', { class: 'note err' });
     const nameField = (label, key, ph) => h('label', { class: 'row' }, h('span', { class: 'w' }, label),
-      h('input', { class: 't grow mono', spellcheck: 'false', 'aria-label': label, placeholder: ph, value: g[key] || '', list: key === 'service' ? 'grpc-services' : 'grpc-methods', oninput: (e) => {
+      h('input', { class: 't grow mono', spellcheck: 'false', 'aria-label': label, placeholder: ph, value: g[key] || '', oninput: (e) => {
         const v = e.target.value.trim();
         if (v && !NAME.test(v)) { note.textContent = `Not saved: ${label} must look like ${ph}`; return; }
         note.textContent = ''; g[key] = v; scheduleSave(); refreshCounts();
@@ -1111,32 +1172,31 @@
       h('input', { class: 't grow mono', spellcheck: 'false', 'aria-label': label, placeholder: ph, value: (g[key] || []).join(', '), oninput: (e) => {
         const list = e.target.value.split(',').map((x) => x.trim()).filter(Boolean);
         if (!list.every(PATHOK)) { note.textContent = `Not saved: ${label} must be workspace-relative paths (no .., not absolute)`; return; }
-        note.textContent = ''; if (list.length) g[key] = list; else delete g[key]; scheduleSave();
+        note.textContent = ''; if (list.length) g[key] = list; else delete g[key]; scheduleSave(); grpcAutoLoad();
       } }));
     const methods = (grpcList && grpcList.methods) || [];
-    const services = [...new Set(methods.map((m) => m.service))];
+    const fromProto = !!(g.protoFiles && g.protoFiles.length);
+    const statusText = grpcLoading ? `Loading methods from ${fromProto ? 'proto files' : 'server reflection'}...`
+      : grpcList && grpcList.needsConfirm ? 'Not loaded automatically: this host is not trusted yet. Press Refresh to confirm it and load the methods.'
+      : grpcList && grpcList.error ? ''
+      : grpcList ? `${methods.length} method${methods.length === 1 ? '' : 's'} from ${grpcList.source || (fromProto ? 'proto files' : 'server reflection')}.`
+      : req.url.trim() ? 'Methods not loaded yet.' : 'Enter grpc://host:port to load methods.';
     const out = h('div', { class: 'pane-body' },
-      h('datalist', { id: 'grpc-services' }, services.map((x) => h('option', { value: x }))),
-      h('datalist', { id: 'grpc-methods' }, methods.filter((m) => !g.service || m.service === g.service).map((m) => h('option', { value: m.method }, m.kind))),
-      nameField('Service', 'service', 'helloworld.Greeter'), nameField('Method', 'method', 'SayHello'),
-      listField('Proto files', 'protoFiles', 'protos/greeter.proto (empty = server reflection)'), listField('Import paths', 'importPaths', 'protos'), note,
       h('div', { class: 'row' },
-        h('button', { class: 'btn2', disabled: grpcLoading, title: 'List services and methods from the proto files, or from the server with reflection (host confirmed first)', onclick: () => {
-          grpcLoading = true; grpcList = null; saveNow(); vscode.postMessage({ type: 'grpcDescribe', request: req }); renderRequest();
-        } }, grpcLoading ? 'Loading...' : 'Load methods'),
-        h('span', { class: 'muted' }, g.protoFiles && g.protoFiles.length ? 'from proto files' : 'from server reflection')));
-    if (grpcList && grpcList.error) out.append(h('p', { class: 'err' }, grpcList.error));
-    if (methods.length) {
-      const tb = h('tbody');
-      for (const m of methods) {
-        tb.append(h('tr', { class: m.service === g.service && m.method === g.method ? 'on' : '' },
-          h('td', { class: 'mono' }, m.service), h('td', { class: 'mono' }, m.method), h('td', { class: 'muted' }, m.kind),
-          h('td', null, h('button', { class: 'btn2', disabled: /client|bidi/.test(m.kind), title: /client|bidi/.test(m.kind) ? 'Client and bidirectional streaming are not supported yet' : 'Use this method', onclick: () => { g.service = m.service; g.method = m.method; saveNow(); renderRequest(); } }, 'Use'))));
-      }
-      out.append(h('table', { class: 'kv' }, h('thead', null, h('tr', null, h('th', null, 'Service'), h('th', null, 'Method'), h('th', null, 'Kind'), h('th'))), tb));
-    }
-    for (const w of (grpcList && grpcList.warnings) || []) out.append(h('p', { class: 'muted' }, '\u26a0 ' + w));
-    out.append(h('p', { class: 'muted' }, 'URL: grpc://host:port (plaintext) or grpcs://host:port (TLS). Headers are sent as metadata. Unary and server-streaming calls are supported; client and bidirectional streaming are not yet. Proto files are read from this workspace only; reflection uses grpc.reflection v1, then v1alpha.'));
+        h('span', { class: 'w' }, 'Method'),
+        h('span', { class: 'mono grow', id: 'grpc-current' }, g.service && g.method ? g.service + '/' + g.method : 'none chosen (use the method dropdown next to the URL)'),
+        h('button', { class: 'btn2', id: 'grpc-refresh', title: 'Reload services and methods (server reflection or proto files). Works in any state; new hosts are confirmed first.', onclick: () => { grpcRefresh(false); renderRequest(); } }, '↻ Refresh')),
+      h('p', { class: 'muted', id: 'grpc-status' }, statusText));
+    if (grpcList && grpcList.error) out.append(h('p', { class: 'err', id: 'grpc-error' }, grpcList.error + ' Press Refresh to retry, or set the service definition below.'));
+    for (const w of (grpcList && grpcList.warnings) || []) out.append(h('p', { class: 'muted' }, '⚠ ' + w));
+    const def = h('details', { class: 'grpc-def', open: fromProto || (!!grpcList && !!grpcList.error) },
+      h('summary', null, 'Service definition', h('span', { class: 'muted' }, fromProto ? ' (proto files)' : ' (server reflection)')),
+      h('p', { class: 'muted' }, 'Empty proto files = use server reflection (grpc.reflection v1, then v1alpha). Proto files are read from this workspace only.'),
+      listField('Proto files', 'protoFiles', 'protos/greeter.proto'), listField('Import paths', 'importPaths', 'protos'),
+      h('div', { class: 'label' }, 'Manual service / method (when the list cannot be loaded)'),
+      nameField('Service', 'service', 'helloworld.Greeter'), nameField('Method', 'method', 'SayHello'), note);
+    out.append(def,
+      h('p', { class: 'muted' }, 'URL: grpc://host:port (plaintext) or grpcs://host:port (TLS). Headers are sent as metadata. Unary and server-streaming calls are supported; client and bidirectional streaming are not yet.'));
     return out;
   }
 
@@ -1398,8 +1458,9 @@
         METHODS.map((m) => h('option', { value: m, class: 'm ' + m }, m)))
       : null;
     if (methodSel) methodSel.value = req.method;
+    const grpcSel = isGrpc() ? grpcMethodSelect() : null;
     urlInput = h('input', { id: 'url', class: 'url', 'aria-label': 'URL', placeholder: isWs() ? 'wss://api.example.com/socket or {{wsUrl}}' : isSio() ? 'http://localhost:3000/namespace or {{sioUrl}}' : isGrpc() ? 'grpc://localhost:50051 or grpcs://api.example.com:443' : isSse() ? 'https://api.example.com/events' : 'https://api.example.com/items or {{baseUrl}}/items', value: req.url, spellcheck: 'false', autocomplete: 'off',
-      oninput: (e) => { req.url = e.target.value; paintUrl(); scheduleSave(); if (ui.activeTab === 'params') paintPathParams(); },
+      oninput: (e) => { req.url = e.target.value; paintUrl(); scheduleSave(); if (ui.activeTab === 'params') paintPathParams(); if (isGrpc()) grpcAutoLoad(); },
       onscroll: () => { urlHl.scrollLeft = urlInput.scrollLeft; },
       onkeyup: () => { urlHl.scrollLeft = urlInput.scrollLeft; },
       onmousemove: urlHover,
@@ -1415,7 +1476,7 @@
       ? h('button', { class: 'btn', onclick: () => vscode.postMessage({ type: 'cancel' }) }, 'Cancel')
       : h('button', { class: 'btn', title: 'Send (Ctrl+Enter)', onclick: send }, 'Send');
     // Row 1: Protocol | Method | URL (takes all free width) | Send.
-    const top = h('div', { class: 'urlbar' }, protoSel, methodSel, h('div', { class: 'urlwrap' }, urlHl, urlInput), sendBtn);
+    const top = h('div', { class: 'urlbar' }, protoSel, methodSel || grpcSel, h('div', { class: 'urlwrap' }, urlHl, urlInput), sendBtn);
 
     // Row 2: environment left, secondary actions, overflow menu, file path right.
     // Actions marked `opt` collapse into the overflow menu at narrow widths
@@ -1628,19 +1689,24 @@
         break;
       }
       case 'grpcMethods': {
+        if (typeof m.seq === 'number' && m.seq !== grpcSeq) break; // superseded by a newer Refresh
         grpcLoading = false;
-        grpcList = m.error ? { error: String(m.error) } : { methods: Array.isArray(m.methods) ? m.methods : [], source: m.source, warnings: Array.isArray(m.warnings) ? m.warnings : [] };
-        if (isGrpc() && ui.activeTab === 'grpc') renderRequest();
+        grpcList = m.needsConfirm ? { needsConfirm: true, methods: [] }
+          : m.error ? { error: String(m.error) } : { methods: Array.isArray(m.methods) ? m.methods : [], source: m.source, warnings: Array.isArray(m.warnings) ? m.warnings : [] };
+        if (isGrpc()) grpcRepaint();
         break;
       }
       case 'load': {
         const focusedId = document.activeElement && document.activeElement.id;
-        if (!req || req.url !== m.request.url || file !== m.file) Object.assign(gql, { asked: false, schema: null, status: '', state: 'none', nav: null, search: '' });
-        req = m.request; file = m.file; drafts = null; capDrafts = null; grpcList = null; autoRows = null;
+        const fileChanged = file !== m.file;
+        if (!req || req.url !== m.request.url || fileChanged) Object.assign(gql, { asked: false, schema: null, status: '', state: 'none', nav: null, search: '' });
+        req = m.request; file = m.file; drafts = null; capDrafts = null; autoRows = null;
+        if (fileChanged) { grpcList = null; grpcLoading = false; grpcAutoKey = ''; }
         if (isDuplex() && !saved.activeTab) ui.activeTab = 'message';
         renderRequest(); renderResponse();
         if (focusedId) { const el = document.getElementById(focusedId); if (el) el.focus(); }
         scheduleVars(true);
+        if (isGrpc()) grpcAutoLoad();
         break;
       }
       case 'env': envName = m.active; renderRequest(); renderResponse(); break;

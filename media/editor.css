@@ -174,3 +174,8 @@ select.proto option { color: var(--input-fg); background: var(--input); }
 /* Binary WebSocket frames: hexdump view. */
 pre.hexdump { font-family: var(--vscode-editor-font-family, monospace); white-space: pre; overflow-x: auto; }
 .tl-head .seg { margin-left: 6px; }
+/* gRPC: service/method dropdown in row 1; service definition section. */
+select.grpc-method { flex: 0 1 auto; width: 200px; min-width: 110px; font-family: var(--mono); font-size: 12px; padding: 3px 2px; }
+@container req (max-width: 470px) { select.grpc-method { width: 130px; } }
+details.grpc-def { border: 1px solid var(--border); border-radius: 2px; padding: 4px 8px; }
+details.grpc-def summary { cursor: pointer; padding: 2px 0; }

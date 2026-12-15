@@ -1,0 +1,130 @@
+// gRPC UX (Window 1 item 5): method dropdown in row 1, auto-load on open and
+// target change (debounced), Refresh in any state, Service definition section.
+import { describe, expect, it } from 'vitest';
+import { httpRequest, loadWebview } from './helpers/webview';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const AUTO = 700;
+const grpcReq = (over: Record<string, unknown> = {}) => httpRequest({ protocol: 'grpc', url: 'grpc://127.0.0.1:50051', grpc: { service: '', method: '' }, body: { type: 'json', content: '{}' }, ...over });
+const describes = (h: any) => h.posted.filter((m: any) => m.type === 'grpcDescribe');
+const METHODS = [
+  { service: 'helloworld.Greeter', method: 'SayHello', kind: 'unary' },
+  { service: 'helloworld.Greeter', method: 'StreamHellos', kind: 'server-streaming' },
+  { service: 'helloworld.Greeter', method: 'Chat', kind: 'bidi-streaming' },
+  { service: 'other.Svc', method: 'Ping', kind: 'unary' },
+];
+
+async function open(over: Record<string, unknown> = {}) {
+  const h = await loadWebview();
+  await h.post({ type: 'load', request: grpcReq(over), file: 'g.json' });
+  return h;
+}
+
+describe('gRPC editor', () => {
+  it('auto-loads methods on open (debounced, no prompt: auto flag) and fills the row-1 dropdown', async () => {
+    const h = await open();
+    expect(describes(h)).toHaveLength(0);
+    await sleep(AUTO);
+    const d = describes(h);
+    expect(d).toHaveLength(1);
+    expect(d[0]).toMatchObject({ auto: true, seq: 1 });
+    await h.post({ type: 'grpcMethods', seq: 1, methods: METHODS, source: 'server reflection', warnings: [] });
+    const sel = h.document.querySelector('.urlbar select#grpc-method') as any;
+    expect(sel).toBeTruthy();
+    const groups = Array.from(sel.querySelectorAll('optgroup') as ArrayLike<any>).map((g) => g.getAttribute('label'));
+    expect(groups).toEqual(['helloworld.Greeter', 'other.Svc']);
+    const chat = Array.from(sel.querySelectorAll('option') as ArrayLike<any>).find((o) => o.value === 'helloworld.Greeter/Chat');
+    expect(chat.disabled).toBe(true);
+    sel.value = 'helloworld.Greeter/SayHello';
+    sel.dispatchEvent(new h.window.Event('change'));
+    const saved = h.posted.filter((m) => m.type === 'save').pop() as any;
+    expect(saved.request.grpc).toMatchObject({ service: 'helloworld.Greeter', method: 'SayHello' });
+    await h.close();
+  });
+
+  it('Refresh works after an error (e.g. DEADLINE_EXCEEDED) and while loading; stale replies are ignored', async () => {
+    const h = await open();
+    await sleep(AUTO);
+    await h.post({ type: 'grpcMethods', seq: 1, error: '4 DEADLINE_EXCEEDED: Deadline exceeded' });
+    h.document.querySelector('.subtabs [data-tab="grpc"]')!.dispatchEvent(new h.window.Event('click'));
+    expect(h.text()).toContain('DEADLINE_EXCEEDED');
+    const btn = () => h.document.getElementById('grpc-refresh') as any;
+    expect(btn().disabled).toBe(false);
+    btn().click();
+    expect(describes(h).at(-1)).toMatchObject({ auto: false, seq: 2 });
+    // still loading: Refresh stays usable and supersedes
+    expect(btn().disabled).toBe(false);
+    btn().click();
+    expect(describes(h).at(-1)).toMatchObject({ seq: 3 });
+    await h.post({ type: 'grpcMethods', seq: 2, error: 'old' });
+    expect(h.document.getElementById('grpc-status')!.textContent).toMatch(/Loading/);
+    await h.post({ type: 'grpcMethods', seq: 3, methods: METHODS, source: 'server reflection' });
+    expect(h.document.getElementById('grpc-status')!.textContent).toBe('4 methods from server reflection.');
+    await h.close();
+  });
+
+  it('the row-1 dropdown offers Refresh too (any state)', async () => {
+    const h = await open();
+    await sleep(AUTO);
+    await h.post({ type: 'grpcMethods', seq: 1, error: 'UNAVAILABLE' });
+    const sel = h.document.querySelector('#grpc-method') as any;
+    sel.value = '__refresh__';
+    sel.dispatchEvent(new h.window.Event('change'));
+    expect(describes(h).at(-1)).toMatchObject({ auto: false, seq: 2 });
+    await h.close();
+  });
+
+  it('untrusted host: auto-load does not prompt; status asks for a manual Refresh', async () => {
+    const h = await open();
+    await sleep(AUTO);
+    await h.post({ type: 'grpcMethods', seq: 1, needsConfirm: true });
+    h.document.querySelector('.subtabs [data-tab="grpc"]')!.dispatchEvent(new h.window.Event('click'));
+    expect(h.document.getElementById('grpc-status')!.textContent).toMatch(/Press Refresh/);
+    await h.close();
+  });
+
+  it('target change re-loads once after the debounce; same target does not repeat', async () => {
+    const h = await open();
+    await sleep(AUTO);
+    await h.post({ type: 'grpcMethods', seq: 1, methods: METHODS });
+    const url = h.document.getElementById('url') as any;
+    for (const v of ['grpc://127.0.0.1:5', 'grpc://127.0.0.1:50', 'grpc://127.0.0.1:50052']) { url.value = v; url.dispatchEvent(new h.window.Event('input')); await sleep(50); }
+    await sleep(AUTO);
+    expect(describes(h)).toHaveLength(2);
+    expect(describes(h)[1].request.url).toBe('grpc://127.0.0.1:50052');
+    // a save echo (load of the same file) does not trigger another load
+    await h.post({ type: 'load', request: grpcReq({ url: 'grpc://127.0.0.1:50052' }), file: 'g.json' });
+    await sleep(AUTO);
+    expect(describes(h)).toHaveLength(2);
+    await h.close();
+  });
+
+  it('proto files / import paths live in a "Service definition" section, not the main form', async () => {
+    const h = await open();
+    h.document.querySelector('.subtabs [data-tab="grpc"]')!.dispatchEvent(new h.window.Event('click'));
+    const def = h.document.querySelector('details.grpc-def') as any;
+    expect(def.querySelector('summary').textContent).toContain('Service definition');
+    for (const l of ['Proto files', 'Import paths', 'Service', 'Method']) expect(def.querySelector(`input[aria-label="${l}"]`), l).toBeTruthy();
+    const main = h.document.querySelector('.pane .pane-body') as any;
+    const outside = Array.from(main.querySelectorAll('input') as ArrayLike<any>).filter((i) => !i.closest('details'));
+    expect(outside).toHaveLength(0);
+    expect(def.open).toBe(false);
+    await h.close();
+  });
+
+  it('proto-file flow still works: editing proto files saves and auto-loads from them', async () => {
+    const h = await open();
+    await sleep(AUTO);
+    await h.post({ type: 'grpcMethods', seq: 1, methods: [] });
+    h.document.querySelector('.subtabs [data-tab="grpc"]')!.dispatchEvent(new h.window.Event('click'));
+    const pf = h.document.querySelector('details.grpc-def input[aria-label="Proto files"]') as any;
+    pf.value = 'protos/greeter.proto';
+    pf.dispatchEvent(new h.window.Event('input'));
+    await sleep(AUTO);
+    const last = describes(h).at(-1);
+    expect(last.request.grpc.protoFiles).toEqual(['protos/greeter.proto']);
+    expect(describes(h)).toHaveLength(2);
+    await h.close();
+  });
+});
