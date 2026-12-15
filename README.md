@@ -162,6 +162,26 @@ golden tests. Failures show expected vs received; values of secret-looking field
 password, api key, cookie, authorization, session) are shown as `<masked>`. Edit them in the editor's
 **Assertions** tab. Assertions never run code.
 
+### Variable chaining (capture)
+
+Capture a value from a response into a variable for later requests: a login token, a created id, a header. In the **Tests** tab, under **Capture into variables**, add a variable name, a source (`json` path, `header` or `status`) and, optionally, mark it **Secret**. In the file:
+
+```json
+"capture": [
+  { "var": "authToken", "source": "json", "path": "$.access_token" },
+  { "var": "orderId", "source": "json", "path": "$.data.id" }
+]
+```
+
+Later requests use `{{authToken}}` and `{{orderId}}` like any variable. Captured values:
+
+- are kept in **memory only**: per environment for the VS Code session, or per run in the CLI. They are never written to a file. **Plainwire: Captured Variables** lists them (masked) and clears them.
+- take precedence over environment and `.env` values with the same name.
+- are masked everywhere when secret. A value is secret when marked, or when the variable, JSON key or header name looks secret (`token`, `secret`, `password`, `session`, `cookie`, `authorization`...).
+- show up as checks in the response Tests view, Run Collection and CLI reports. A capture that finds nothing fails the request, and dependent requests are then blocked as unresolved.
+
+When a captured value changes a later request's host, Run Collection asks for confirmation before sending to that host. The CLI applies `--allow-host` to every resolved URL. Full rules: [docs/CAPTURE.md](docs/CAPTURE.md).
+
 ### Environments
 
 `plainwire/environments.json`:
@@ -388,7 +408,7 @@ plainwire version
 ### Order, variables and results
 
 - **Order** matches the extension's tree. Files and folders starting with `.`, `node_modules` and `.git` are skipped, and only `*.json` files with `"kind": "request"` count. Within a folder, requests come first, sorted by `seq` ascending (missing `seq` last), ties by name (case-insensitive). Files that fail to load sort by file name as if `seq` were missing. Sub-folders follow, alphabetically, each run depth-first.
-- **Variable precedence** (first match wins): `--var` > `--var-from-env` > `.env.<env>` > `environments.json[env]` > `.env`. The process environment is never read implicitly, so CI secrets don't leak into requests unless you name them with `--var-from-env`.
+- **Variable precedence** (first match wins): values captured earlier in the run (`capture`, see [Variable chaining](#variable-chaining-capture)) > `--var` > `--var-from-env` > `.env.<env>` > `environments.json[env]` > `.env`. The process environment is never read implicitly, so CI secrets don't leak into requests unless you name them with `--var-from-env`.
 - A request with an unresolved `{{variable}}` fails without being sent, unless `--allow-unresolved` is given.
 - A request **passes** when its status equals its expected status (the editor's **Settings** tab), or is any 2xx when none is set. Network and safety errors always fail.
 - **Exit codes**: `0` all passed, `1` any request failed, `2` usage or configuration error (bad flag, unreadable environments, no request files).

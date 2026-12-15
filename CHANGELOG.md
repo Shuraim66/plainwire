@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Post-launch 1: variable chaining
+
+- Capture response values into variables (`capture` in the request file: `json` path, `header` or `status`, optional `secret`). Editable in the Tests tab, used by later requests as `{{var}}`, in the extension (Send and Run Collection) and the CLI. Golden parity fixture shared by both.
+- Captured values live in memory only (per environment per session in VS Code, per run in the CLI) and override file variables. Secret captures are masked everywhere, including variable tooltips. New **Plainwire: Captured Variables** command.
+- A capture that finds nothing fails the request with a named check.
+- Run Collection re-checks host trust before each request, so a host that comes from a captured value is confirmed before anything is sent to it.
+
 ### Launch polish 5
 
 - OpenAPI 3.0 / 3.1 import (JSON or YAML), via **Plainwire: Import OpenAPI (3.0 / 3.1)** or the Import picker. Operations are grouped by tag and servers become environments. Parameters get example values, and bodies get the spec example or a schema sample. Security schemes become auth placeholders, listed as commented lines in `.env`. Warnings cover skipped callbacks, links and webhooks and best-effort composed schemas. External `$ref`s are never fetched. One-time import, no sync.

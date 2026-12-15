@@ -9,6 +9,8 @@
 - [ ] WebSocket/SSE: assertions on messages; CLI support (today SKIPPED); saved message drafts list; SSE auto-reconnect option; Socket.IO.
 - [x] OpenAPI 3.0 / 3.1 import (launch polish 5).
 - [ ] OpenAPI: Swagger 2.0 input; multiple examples as separate requests; expected status/response assertions from `responses`; local multi-file specs with explicit opt-in for sibling `$ref` files; re-import sync (queue C11).
+- [x] Variable chaining / capture (post-launch 1).
+- [ ] Capture: regex/body-text source; persisting captured values to an environment on request (explicit, never secrets); capture from WebSocket/SSE messages.
 - [ ] Import preview step (dry-run plan: files, conflicts, warnings before writing).
 - [ ] OAuth2 authorization code flow (with PKCE). Needs a redirect handling design in VS Code (URI handler or loopback server) - post-launch.
 - [ ] Assertions: JSONPath wildcards/filters, numeric comparisons (greater/less than), regex match - only if asked for.
@@ -26,6 +28,7 @@
 - [ ] Manual GUI check of launch polish 2: body editor (highlighting, line numbers, validation line, Format, Content-Type line, mode switching, theme colours light/dark, Ctrl+Enter sends from inside the editor), Cookies button / Manage Cookies quick pick (reveal, edit, delete, clear all), SecretStorage persistence across a VS Code restart.
 - [ ] Manual GUI check of launch polish 3: Multipart table (Text/File select, Choose file picker, path stored relative), File body mode, outside-workspace confirm modal, Settings tab network section + TLS OFF banner/marker, response "TLS verification was OFF", runner banner, Code button quick pick + Open in Editor. Insecure send relies on Node's global undici Agent class; confirm it works inside the VS Code extension host (fails closed with a clear message if not).
 - [ ] Manual GUI check of launch polish 4: WS/SSE method picker scheme flip, Connect/Disconnect, unresolved-variable modal, Message tab Text/JSON + Format, Ping, timeline filter/copy/clear, timeline restore after webview reload, TLS OFF marker, tree WS/SSE badges.
+- [ ] Manual GUI check of post-launch 1: Tests tab capture table (validation note, Secret checkbox, Add/remove), response Tests view capture lines, Captured Variables quick pick + Clear, mid-run host prompt for a captured host.
 - [ ] Manual GUI check of launch polish 1: Send-anyway modal, Copy as cURL button, guided environment creation.
 - [x] CLI: plain-language network error headlines (launch polish 3).
 - [ ] macOS / Windows binary smoke tests for the CLI.
