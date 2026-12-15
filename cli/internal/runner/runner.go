@@ -85,6 +85,9 @@ type Options struct {
 	ReadFile build.FileReader
 	// StrictTLS ignores settings.verifySsl = false (--strict-tls): verification always on.
 	StrictTLS bool
+	// Captured holds variables captured during the run ("capture" in request
+	// files). Memory only; resolved before Maps. Nil creates one per run.
+	Captured model.VarMap
 }
 
 // TLSOffWarning is attached to every result sent with TLS verification off.
@@ -114,6 +117,10 @@ func Run(ctx context.Context, items []discover.Item, o Options) Summary {
 	if o.Tokens == nil {
 		o.Tokens = oauth2.NewCache()
 	}
+	if o.Captured == nil {
+		o.Captured = model.VarMap{}
+	}
+	o.Maps = append([]model.VarMap{o.Captured}, o.Maps...)
 	red := o.Redactor.Redact
 	started := time.Now()
 	var s Summary
@@ -218,7 +225,7 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 	send := func() (*httpx.Response, error) {
 		st := it.Request.Settings
 		ho := httpx.Options{Timeout: o.Timeout, CheckHost: checkHost, Transport: o.Transport, UserAgent: o.UserAgent,
-			KeepBody: len(it.Request.Assertions) > 0, Jar: o.Jar, NoRedirects: st.NoRedirects, MaxRedirects: st.MaxRedirects}
+			KeepBody: len(it.Request.Assertions) > 0 || len(it.Request.Captures) > 0, Jar: o.Jar, NoRedirects: st.NoRedirects, MaxRedirects: st.MaxRedirects}
 		if st.TimeoutMs > 0 {
 			ho.Timeout = time.Duration(st.TimeoutMs) * time.Millisecond
 		}
@@ -272,10 +279,12 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 	}
 	if err != nil {
 		r.Reason = strings.Join(append([]string{err.Error()}, notes...), "; ")
-		r.Assertions = evaluate(it.Request, nil, err, o)
+		r.Assertions = append(evaluate(it.Request, nil, err, o), capture(it.Request, nil, err, o)...)
 		return r
 	}
 	r.Sent = true
+	// Captures first: secret values are registered before headers are masked.
+	capChecks := capture(it.Request, res, nil, o)
 	r.Status, r.Duration = res.Status, res.Duration
 	r.ContentType, r.Size, r.Truncated, r.Redirects = res.ContentType, res.Size, res.Truncated, res.Hops
 	keys := make([]string, 0, len(res.Headers))
@@ -289,7 +298,7 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 		}
 	}
 	statusPassed, _ := CheckStatus(it.Request, res.Status, false)
-	r.Assertions = evaluate(it.Request, res, nil, o)
+	r.Assertions = append(evaluate(it.Request, res, nil, o), capChecks...)
 	r.Passed = statusPassed
 	for _, c := range r.Assertions {
 		r.Passed = r.Passed && c.Passed
@@ -318,11 +327,29 @@ func applyBearer(b *build.Built, token string) {
 	b.Headers = append(kept, build.Header{Name: "Authorization", Value: "Bearer " + token})
 }
 
+// capture evaluates req.Captures, registers secret values with the redactor and
+// stores the values in o.Captured for later requests. nil when there are none.
+func capture(req *model.Request, res *httpx.Response, sendErr error, o Options) []assert.Check {
+	if len(req.Captures) == 0 {
+		return nil
+	}
+	cr := assert.EvaluateCaptures(req.Captures, assertResponse(res, sendErr))
+	o.Redactor.Add(cr.Secrets...)
+	for k, v := range cr.Vars {
+		o.Captured[k] = v
+	}
+	return cr.Checks
+}
+
 // evaluate runs expect.assertions / maxTimeMs; nil when the request has none.
 func evaluate(req *model.Request, res *httpx.Response, sendErr error, o Options) []assert.Check {
 	if len(req.Assertions) == 0 && req.MaxTimeMs == 0 {
 		return nil
 	}
+	return assert.Evaluate(req, assertResponse(res, sendErr), o.Maps, o.Redactor.Redact).Checks
+}
+
+func assertResponse(res *httpx.Response, sendErr error) assert.Response {
 	ar := assert.Response{}
 	if sendErr != nil {
 		ar.Error = sendErr.Error()
@@ -340,7 +367,7 @@ func evaluate(req *model.Request, res *httpx.Response, sendErr error, o Options)
 			}
 		}
 	}
-	return assert.Evaluate(req, ar, o.Maps, o.Redactor.Redact).Checks
+	return ar
 }
 
 // HostPolicy pins requests to a set of origins. With no origins configured,

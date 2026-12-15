@@ -183,6 +183,71 @@ function serializeExpect(e: RequestExpect | undefined): Record<string, unknown> 
 }
 
 /**
+ * Variable capture (additive, optional): after a response is received, store
+ * a value from it in a variable that later requests can use as {{var}}.
+ * Captured values live in memory only (extension: per environment for the
+ * VS Code session; CLI: per run) and take precedence over file variables.
+ * See docs/CAPTURE.md.
+ */
+export type CaptureSource = 'json' | 'header' | 'status';
+export const CAPTURE_SOURCES: readonly CaptureSource[] = ['json', 'header', 'status'];
+export interface Capture {
+  var: string;
+  source: CaptureSource;
+  /** json: restricted JSONPath like $.data[0].id */
+  path?: string;
+  /** header: header name (case-insensitive) */
+  name?: string;
+  /** Mask the value everywhere. Names that look secret are masked anyway. */
+  secret?: boolean;
+}
+export const MAX_CAPTURES = 50;
+export const CAPTURE_VAR_RE = /^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/;
+const UNSAFE_VAR_NAMES = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** Parse "capture". Throws FormatError. Undefined when absent or empty. */
+export function parseCaptures(v: unknown): Capture[] | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (!Array.isArray(v)) throw new FormatError('"capture" must be an array');
+  if (v.length > MAX_CAPTURES) throw new FormatError(`"capture" has more than ${MAX_CAPTURES} entries`);
+  const out = v.map((x, i): Capture => {
+    const n = `capture[${i}]`;
+    if (!x || typeof x !== 'object' || Array.isArray(x)) throw new FormatError(`${n} must be an object`);
+    const o = x as Record<string, unknown>;
+    if (typeof o.var !== 'string' || !CAPTURE_VAR_RE.test(o.var) || UNSAFE_VAR_NAMES.has(o.var)) {
+      throw new FormatError(`${n}: "var" must be a variable name (letters, digits, _ . -; starting with a letter or _)`);
+    }
+    if (typeof o.source !== 'string' || !(CAPTURE_SOURCES as readonly string[]).includes(o.source)) {
+      throw new FormatError(`${n}: "source" must be json, header or status`);
+    }
+    const c: Capture = { var: o.var, source: o.source as CaptureSource };
+    if (c.source === 'json') {
+      if (typeof o.path !== 'string' || !parseJsonPath(o.path)) throw new FormatError(`${n}: "path" must be a JSONPath like $.data[0].id`);
+      c.path = o.path;
+    }
+    if (c.source === 'header') {
+      if (typeof o.name !== 'string' || !o.name.trim()) throw new FormatError(`${n}: "name" (header name) is required`);
+      c.name = o.name;
+    }
+    if (o.secret !== undefined && typeof o.secret !== 'boolean') throw new FormatError(`${n}: "secret" must be true or false`);
+    if (o.secret === true) c.secret = true;
+    return c;
+  });
+  return out.length ? out : undefined;
+}
+
+function serializeCaptures(c: Capture[] | undefined): Record<string, unknown>[] | undefined {
+  if (!c?.length) return undefined;
+  return c.map((x) => {
+    const o: Record<string, unknown> = { var: x.var, source: x.source };
+    if (x.source === 'json') o.path = x.path;
+    if (x.source === 'header') o.name = x.name;
+    if (x.secret) o.secret = true;
+    return o;
+  });
+}
+
+/**
  * Per-request network settings (additive, all optional). Only non-default
  * values are written: verifySsl and followRedirects default to true,
  * maxRedirects to 10, timeoutMs to the plainwire.timeoutMs setting (CLI: --timeout).
@@ -269,6 +334,7 @@ export interface ApiRequest {
   body: RequestBody;
   auth: RequestAuth;
   expect?: RequestExpect;
+  capture?: Capture[];
   settings?: RequestSettings;
   /** Free-form notes. */
   docs?: string;
@@ -418,6 +484,8 @@ export function normalizeRequest(raw: unknown): ApiRequest {
   parseProtocol(o, req);
   const expect = parseExpect(o.expect);
   if (expect) req.expect = expect;
+  const capture = parseCaptures(o.capture);
+  if (capture) req.capture = capture;
   const settings = parseSettings(o.settings);
   if (settings) req.settings = settings;
   if (typeof o.docs === 'string' && o.docs) req.docs = o.docs;
@@ -518,6 +586,8 @@ export function serializeRequest(req: ApiRequest): string {
   out.auth = auth;
   const expect = serializeExpect(req.expect);
   if (expect) out.expect = expect;
+  const capture = serializeCaptures(req.capture);
+  if (capture) out.capture = capture;
   const settings = serializeSettings(req.settings);
   if (settings) out.settings = settings;
   if (req.docs) out.docs = req.docs;

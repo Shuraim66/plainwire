@@ -92,9 +92,9 @@ function isMasked(a: Assertion): boolean {
   return false;
 }
 
-type Lookup = { found: true; value: unknown } | { found: false };
+export type Lookup = { found: true; value: unknown } | { found: false };
 
-function walk(root: unknown, segs: (string | number)[]): Lookup {
+export function walk(root: unknown, segs: (string | number)[]): Lookup {
   let cur: unknown = root;
   for (const s of segs) {
     if (typeof s === 'number') {

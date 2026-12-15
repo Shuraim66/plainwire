@@ -15,7 +15,7 @@ import { sessionTokenCache } from './auth/oauth2';
 import { sessionRedactor } from './security/redact';
 import { SNIPPET_LANGS, SnippetLang, toSnippet } from './snippets';
 import { confirmHosts, getTrustedHosts, setTrustedHosts } from './ui/hostGate';
-import { BUILTIN_TRUSTED_HOSTNAMES } from './security/hostTrust';
+import { BUILTIN_TRUSTED_HOSTNAMES, collectUntrusted } from './security/hostTrust';
 import { EnvManager } from './ui/env';
 import { RequestPanel } from './ui/editorPanel';
 import { assertSafeTarget, isInside } from './model/safefs';
@@ -326,6 +326,25 @@ export function activate(ctx: vscode.ExtensionContext): void {
     if (uris?.length) await runImport(uris.map((u) => importPath(u.fsPath)));
   });
 
+  reg('plainwire.capturedVariables', async () => {
+    const m = env.capturedMap();
+    const names = Object.keys(m).sort();
+    type Item = vscode.QuickPickItem & { clear?: boolean };
+    const items: Item[] = names.map((n) => {
+      const shown = sessionRedactor.redact(m[n]);
+      return { label: `{{${n}}}`, description: shown.length > 60 ? shown.slice(0, 60) + '...' : shown };
+    });
+    if (names.length) items.push({ label: '$(trash) Clear all captured variables', clear: true });
+    const pick = await vscode.window.showQuickPick(items, {
+      title: `Captured variables (${env.active ?? 'No Environment'}) - memory only, cleared when VS Code closes`,
+      placeHolder: names.length ? 'Captured values override environment and .env values with the same name' : 'Nothing captured yet. Add captures in a request\'s Tests tab.',
+    });
+    if (pick?.clear) {
+      const n = env.clearCaptured();
+      void vscode.window.showInformationMessage(`Plainwire: cleared ${n} captured variable(s).`);
+    }
+  });
+
   reg('plainwire.importOpenApi', async () => {
     const uris = await vscode.window.showOpenDialog({
       canSelectMany: true,
@@ -540,6 +559,9 @@ export function activate(ctx: vscode.ExtensionContext): void {
     });
     const maps = env.varMaps();
     const sendable = items.flatMap((it) => (it.request && !isStreaming(it.request) ? [{ name: it.label, request: it.request }] : []));
+    // Origins confirmed for this run ("Allow once" included). Captured values can
+    // change a later request's host mid-run, so every request is re-checked before sending.
+    const allowed = new Set(collectUntrusted(sendable, maps, getTrustedHosts(ctx)).map((u) => u.origin));
     if (!(await confirmHosts(ctx, sendable, maps))) {
       void vscode.window.showInformationMessage('Plainwire: run cancelled, nothing was sent.');
       return;
@@ -563,7 +585,18 @@ export function activate(ctx: vscode.ExtensionContext): void {
       tokenCache: sessionTokenCache,
       redactor: sessionRedactor,
       readFile,
+      captured: maps[0],
+      beforeSend: async (request, current) => {
+        if (!vscode.workspace.getConfiguration('plainwire').get<boolean>('confirmNewHosts', true)) return undefined;
+        const item = [{ name: request.name, request }];
+        const fresh = collectUntrusted(item, current, [...getTrustedHosts(ctx), ...allowed]);
+        if (!fresh.length) return undefined;
+        if (!(await confirmHosts(ctx, item, current))) return `Not sent: ${fresh.map((u) => u.origin).join(', ')} was not confirmed (the host came from a captured variable).`;
+        for (const u of fresh) allowed.add(u.origin);
+        return undefined;
+      },
     });
+    if (Object.keys(maps[0]).length) env.notifyChanged();
     panel.finish(summary);
   });
 }

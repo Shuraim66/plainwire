@@ -73,7 +73,32 @@ export class EnvManager implements vscode.Disposable {
     }
   }
 
+  /** Captured variables per environment ('' = no environment). Memory only, never written to disk. */
+  private readonly captured = new Map<string, VarMap>();
+
+  /** The live captured-variable map for the active environment. */
+  capturedMap(): VarMap {
+    const k = this.active ?? '';
+    let m = this.captured.get(k);
+    if (!m) this.captured.set(k, (m = {}));
+    return m;
+  }
+
+  /** Drop captured variables (all environments). Returns how many were dropped. */
+  clearCaptured(): number {
+    let n = 0;
+    for (const m of this.captured.values()) n += Object.keys(m).length;
+    this.captured.clear();
+    this.emitter.fire();
+    return n;
+  }
+
+  /** Variable maps in resolution order: captured values first, then .env.<active>, environments.json, .env. */
   varMaps(): VarMap[] {
+    return [this.capturedMap(), ...this.fileVarMaps()];
+  }
+
+  fileVarMaps(): VarMap[] {
     const active = this.active;
     return resolveVarMaps({
       envFile: this.readEnvFile().file,

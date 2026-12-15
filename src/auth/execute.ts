@@ -15,6 +15,7 @@ import { CookieJar, maskSetCookie } from '../http/cookies';
 import { buildTokenRequest, fetchToken, TokenCache, tokenCacheKey } from './oauth2';
 import { Redactor } from '../security/redact';
 import { evaluateExpect, ExpectResult } from '../assert/evaluate';
+import { evaluateCaptures } from '../assert/capture';
 
 export interface ExecuteOptions {
   timeoutMs?: number;
@@ -28,6 +29,12 @@ export interface ExecuteOptions {
   onCookiesChanged?: () => void;
   /** Reads file uploads (form-data file fields, binary body). Without it such requests are not sent. */
   readFile?: FileReader;
+  /**
+   * Captured-variable store (memory only). Values from req.capture are written
+   * here after a response is received; callers put the same object first in
+   * `maps` so later requests resolve {{var}} from it.
+   */
+  captured?: VarMap;
 }
 
 export interface ExecuteResult {
@@ -44,6 +51,8 @@ export interface ExecuteResult {
   notSent: boolean;
   /** Set when TLS verification was off for this request (settings.verifySsl false). Always shown. */
   tlsWarning?: string;
+  /** Names of variables captured from this response (values never returned). */
+  captured?: string[];
 }
 
 export const TLS_OFF_WARNING = 'TLS certificate verification is OFF for this request (settings.verifySsl = false). Anyone on the network path could read or change this traffic.';
@@ -85,8 +94,18 @@ export async function executeRequest(req: ApiRequest, maps: VarMap[], send: Send
   const missing = [...built.missingVars];
   const finish = (raw: ResponseData, notSent: boolean): ExecuteResult => {
     // Evaluate on the raw response, then redact the outputs (contract section 2).
-    const expect = evaluateExpect(req.expect, { status: raw.status, headers: raw.headers, bodyText: raw.body, timeMs: raw.timeMs, error: raw.error }, maps, redactor.redact);
+    const ar = { status: raw.status, headers: raw.headers, bodyText: raw.body, timeMs: raw.timeMs, error: raw.error };
+    // Captures first: secret values are registered before anything is redacted or returned.
+    const cap = req.capture?.length ? evaluateCaptures(req.capture, notSent ? { ...ar, error: ar.error ?? 'not sent' } : ar) : undefined;
+    if (cap) for (const v of cap.secrets) redactor.add(v);
+    const expect = evaluateExpect(req.expect, ar, maps, redactor.redact);
+    if (cap) {
+      expect.checks.push(...cap.checks.map((c) => ({ ...c, received: redactor.redact(c.received) })));
+      expect.passed = expect.passed && cap.passed;
+      if (opts.captured) Object.assign(opts.captured, cap.vars);
+    }
     const r: ExecuteResult = { method: built.method, url: redactor.redact(built.url), missingVars: missing, response: redactResponse(raw, redactor.redact), expect, notSent };
+    if (cap && Object.keys(cap.vars).length) r.captured = Object.keys(cap.vars);
     if (st.verifySsl === false) r.tlsWarning = TLS_OFF_WARNING;
     return r;
   };

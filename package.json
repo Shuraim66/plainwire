@@ -115,6 +115,11 @@
         "category": "Plainwire"
       },
       {
+        "command": "plainwire.capturedVariables",
+        "title": "Captured Variables",
+        "category": "Plainwire"
+      },
+      {
         "command": "plainwire.importOpenApi",
         "title": "Import OpenAPI (3.0 / 3.1)",
         "category": "Plainwire"

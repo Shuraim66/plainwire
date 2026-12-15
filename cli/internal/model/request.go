@@ -83,7 +83,9 @@ type Request struct {
 	// MaxTimeMs and Assertions come from expect (0 / nil when absent).
 	MaxTimeMs  int
 	Assertions []Assertion
-	Settings   Settings
+	// Captures come from the additive "capture" array (nil when absent).
+	Captures []Capture
+	Settings Settings
 }
 
 // Settings mirrors the optional per-request "settings" object (src/model/schema.ts
@@ -421,6 +423,9 @@ func NormalizeRequest(raw any) (*Request, error) {
 		return nil, err
 	}
 	r.applyExpect(e)
+	if r.Captures, err = ParseCaptures(o["capture"]); err != nil {
+		return nil, err
+	}
 	return r, nil
 }
 

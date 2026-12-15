@@ -1,0 +1,87 @@
+{
+  "cases": [
+    {
+      "name": "json, header, status; secret by name, flag, key and header",
+      "response": { "status": 201, "headers": [["Content-Type", "application/json"], ["X-Request-Id", "req-9"], ["Set-Cookie", "sid=abc; Path=/"]], "body": "{\"data\":{\"id\":42,\"name\":\"Ann\",\"ok\":true,\"tags\":[\"a\",{\"k\":1.5}],\"none\":null},\"auth\":{\"access_token\":\"tok-XYZ\"},\"code\":\"c-1\"}" },
+      "capture": [
+        { "var": "userId", "source": "json", "path": "$.data.id" },
+        { "var": "userName", "source": "json", "path": "$.data[\"name\"]" },
+        { "var": "flag", "source": "json", "path": "$.data.ok" },
+        { "var": "tags", "source": "json", "path": "$.data.tags" },
+        { "var": "nothing", "source": "json", "path": "$.data.none" },
+        { "var": "at", "source": "json", "path": "$.auth.access_token" },
+        { "var": "authToken", "source": "json", "path": "$.code" },
+        { "var": "code2", "source": "json", "path": "$.code", "secret": true },
+        { "var": "reqId", "source": "header", "name": "x-request-id" },
+        { "var": "cookie1", "source": "header", "name": "Set-Cookie" },
+        { "var": "st", "source": "status" }
+      ],
+      "vars": { "userId": "42", "userName": "Ann", "flag": "true", "tags": "[\"a\",{\"k\":1.5}]", "nothing": "null", "at": "tok-XYZ", "authToken": "c-1", "code2": "c-1", "reqId": "req-9", "cookie1": "sid=abc; Path=/", "st": "201" },
+      "secrets": ["tok-XYZ", "c-1", "c-1", "sid=abc; Path=/"],
+      "passed": true,
+      "checks": [
+        { "label": "capture {{userId}} from json $.data.id", "passed": true, "expected": "a value", "received": "42" },
+        { "label": "capture {{userName}} from json $.data[\"name\"]", "passed": true, "expected": "a value", "received": "Ann" },
+        { "label": "capture {{flag}} from json $.data.ok", "passed": true, "expected": "a value", "received": "true" },
+        { "label": "capture {{tags}} from json $.data.tags", "passed": true, "expected": "a value", "received": "[\"a\",{\"k\":1.5}]" },
+        { "label": "capture {{nothing}} from json $.data.none", "passed": true, "expected": "a value", "received": "null" },
+        { "label": "capture {{at}} from json $.auth.access_token", "passed": true, "expected": "a value", "received": "<masked>" },
+        { "label": "capture {{authToken}} from json $.code", "passed": true, "expected": "a value", "received": "<masked>" },
+        { "label": "capture {{code2}} from json $.code", "passed": true, "expected": "a value", "received": "<masked>" },
+        { "label": "capture {{reqId}} from header x-request-id", "passed": true, "expected": "a value", "received": "req-9" },
+        { "label": "capture {{cookie1}} from header set-cookie", "passed": true, "expected": "a value", "received": "<masked>" },
+        { "label": "capture {{st}} from status", "passed": true, "expected": "a value", "received": "201" }
+      ]
+    },
+    {
+      "name": "missing values fail; long values truncated",
+      "response": { "status": 200, "headers": [], "body": "{\"a\":[1],\"long\":\"0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789\"}" },
+      "capture": [
+        { "var": "x", "source": "json", "path": "$.a[1]" },
+        { "var": "y", "source": "json", "path": "$.b" },
+        { "var": "h", "source": "header", "name": "X-Nope" },
+        { "var": "long", "source": "json", "path": "$.long" }
+      ],
+      "vars": { "long": "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789" },
+      "secrets": [],
+      "passed": false,
+      "checks": [
+        { "label": "capture {{x}} from json $.a[1]", "passed": false, "expected": "a value", "received": "missing" },
+        { "label": "capture {{y}} from json $.b", "passed": false, "expected": "a value", "received": "missing" },
+        { "label": "capture {{h}} from header x-nope", "passed": false, "expected": "a value", "received": "header missing" },
+        { "label": "capture {{long}} from json $.long", "passed": true, "expected": "a value", "received": "012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789..." }
+      ]
+    },
+    {
+      "name": "non-JSON body",
+      "response": { "status": 200, "headers": [["X-A", "1"]], "body": "<html>" },
+      "capture": [{ "var": "a", "source": "json", "path": "$.a" }, { "var": "xa", "source": "header", "name": "x-a" }],
+      "vars": { "xa": "1" },
+      "secrets": [],
+      "passed": false,
+      "checks": [
+        { "label": "capture {{a}} from json $.a", "passed": false, "expected": "a value", "received": "body is not JSON" },
+        { "label": "capture {{xa}} from header x-a", "passed": true, "expected": "a value", "received": "1" }
+      ]
+    },
+    {
+      "name": "transport error",
+      "response": { "status": 0, "headers": [], "body": "", "error": "connection refused" },
+      "capture": [{ "var": "st", "source": "status" }],
+      "vars": {},
+      "secrets": [],
+      "passed": false,
+      "checks": [{ "label": "capture {{st}} from status", "passed": false, "expected": "a value", "received": "no response" }]
+    }
+  ],
+  "invalid": [
+    { "capture": {}, "error": "\"capture\" must be an array" },
+    { "capture": [1], "error": "capture[0] must be an object" },
+    { "capture": [{ "var": "1x", "source": "status" }], "error": "capture[0]: \"var\" must be a variable name (letters, digits, _ . -; starting with a letter or _)" },
+    { "capture": [{ "var": "__proto__", "source": "status" }], "error": "capture[0]: \"var\" must be a variable name (letters, digits, _ . -; starting with a letter or _)" },
+    { "capture": [{ "var": "a", "source": "body" }], "error": "capture[0]: \"source\" must be json, header or status" },
+    { "capture": [{ "var": "a", "source": "json", "path": "data.id" }], "error": "capture[0]: \"path\" must be a JSONPath like $.data[0].id" },
+    { "capture": [{ "var": "a", "source": "header", "name": " " }], "error": "capture[0]: \"name\" (header name) is required" },
+    { "capture": [{ "var": "a", "source": "status", "secret": "yes" }], "error": "capture[0]: \"secret\" must be true or false" }
+  ]
+}

@@ -163,7 +163,9 @@ export class RequestPanel {
 
   /** Tooltip info for {{vars}}. describeVars masks secret-looking names; real secret values never reach the webview. */
   private postVars(): void {
-    const info = describeVars(this.varNames, ...this.env.varMaps());
+    // Values registered with the session redactor (OAuth2 tokens, captured secrets) are masked too.
+    const masked = this.env.varMaps().map((m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, sessionRedactor.redact(v)])));
+    const info = describeVars(this.varNames, ...masked);
     const line = unresolvedLine(info.filter((v) => !v.resolved).map((v) => v.name));
     void this.panel.webview.postMessage({ type: 'vars', info, line, env: this.env.active ?? null });
   }
@@ -230,10 +232,11 @@ export class RequestPanel {
     const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
     // OAuth2 token (if any) comes from the in-memory session cache; everything returned is redacted.
     const cj = await jarFor(this.env.active);
-    const x = await executeRequest(req, maps, sendRequest, { timeoutMs, signal: ctrl.signal, cache: sessionTokenCache, redactor: sessionRedactor, allowUnresolved, cookieJar: cj?.jar, onCookiesChanged: cj?.changed, readFile });
+    const x = await executeRequest(req, maps, sendRequest, { timeoutMs, signal: ctrl.signal, cache: sessionTokenCache, redactor: sessionRedactor, allowUnresolved, cookieJar: cj?.jar, onCookiesChanged: cj?.changed, readFile, captured: maps[0] });
+    if (x.captured?.length) this.env.notifyChanged();
     if (this.inflight !== ctrl) return; // superseded
     this.inflight = undefined;
-    const hasExpect = !!req.expect && (req.expect.status !== undefined || req.expect.maxTimeMs !== undefined || !!req.expect.assertions?.length);
+    const hasExpect = (!!req.expect && (req.expect.status !== undefined || req.expect.maxTimeMs !== undefined || !!req.expect.assertions?.length)) || !!req.capture?.length;
     const entry: HistoryEntry = {
       at: new Date().toLocaleTimeString(),
       method: x.method,

@@ -214,7 +214,7 @@
       ['headers', 'Headers', countEnabled(req.headers) || ''],
       ['body', 'Body', b.type === 'none' ? '' : formN || (BODY_TYPES.find((x) => x[0] === b.type) || [, ''])[1]],
       ['auth', 'Auth', req.auth.type === 'none' ? '' : req.auth.type],
-      ['tests', 'Tests', (drafts ? drafts.length : ((req.expect && req.expect.assertions) || []).length) || ''],
+      ['tests', 'Tests', ((drafts ? drafts.length : ((req.expect && req.expect.assertions) || []).length) + (capDrafts ? capDrafts.length : (req.capture || []).length)) || ''],
       ['settings', 'Settings', ''],
     ];
   }
@@ -533,6 +533,60 @@
     pruneExpect();
     changed();
   }
+  // ---------- captures (response value -> {{variable}}) ----------
+  let capDrafts = null;
+  const CAP_VAR_RE = /^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/;
+  function capToDraft(c) { return { var: c.var, source: c.source, key: c.source === 'json' ? c.path || '' : c.source === 'header' ? c.name || '' : '', secret: !!c.secret }; }
+  /** -> { capture } or { error } */
+  function draftToCapture(d) {
+    if (!d.var) return { error: 'variable name is required' };
+    if (!CAP_VAR_RE.test(d.var) || ['__proto__', 'constructor', 'prototype'].includes(d.var)) return { error: 'variable: letters, digits, _ . - (start with a letter or _)' };
+    const c = { var: d.var, source: d.source };
+    if (d.source === 'json') {
+      if (!d.key) return { error: 'JSON path is required (e.g. $.token)' };
+      if (!PATH_RE.test(d.key)) return { error: 'path must look like $.data[0].id' };
+      c.path = d.key;
+    } else if (d.source === 'header') {
+      if (!d.key.trim()) return { error: 'header name is required' };
+      c.name = d.key;
+    }
+    if (d.secret) c.secret = true;
+    return { capture: c };
+  }
+  function commitCaps() {
+    const valid = [];
+    for (const d of capDrafts) { const r = draftToCapture(d); if (r.capture) valid.push(r.capture); }
+    if (valid.length) req.capture = valid; else delete req.capture;
+    changed();
+  }
+  function capturesEditor() {
+    if (!capDrafts) capDrafts = (req.capture || []).map(capToDraft);
+    const out = [h('div', { class: 'label' }, 'Capture into variables (after each response; use later as {{name}})')];
+    const body = h('tbody');
+    capDrafts.forEach((d, i) => {
+      const status = h('td', { class: 'note err' });
+      const paint = () => { const r = draftToCapture(d); status.textContent = r.error ? 'not saved: ' + r.error : ''; };
+      const rerender = () => { commitCaps(); renderRequest(); };
+      const varIn = h('input', { class: 'cell mono', spellcheck: 'false', 'aria-label': 'Variable name', placeholder: 'authToken', value: d.var, oninput: (ev) => { d.var = ev.target.value.trim(); paint(); commitCaps(); } });
+      const srcSel = h('select', { class: 't', 'aria-label': 'Source', onchange: (ev) => { d.source = ev.target.value; if (d.source === 'status') d.key = ''; rerender(); } },
+        ['json', 'header', 'status'].map((x) => h('option', { value: x }, x)));
+      srcSel.value = d.source;
+      const keyCell = d.source === 'status'
+        ? h('span', { class: 'muted' }, 'status code')
+        : h('input', { class: 'cell mono', spellcheck: 'false', 'aria-label': d.source === 'json' ? 'JSON path' : 'Header name', placeholder: d.source === 'json' ? '$.token' : 'x-request-id', value: d.key, oninput: (ev) => { d.key = ev.target.value; paint(); commitCaps(); } });
+      const sec = h('input', { type: 'checkbox', 'aria-label': 'Secret (mask everywhere)', title: 'Secret: mask this value everywhere. Names like token, secret, password are masked anyway.', onchange: (ev) => { d.secret = ev.target.checked; commitCaps(); } });
+      sec.checked = d.secret;
+      body.append(h('tr', null, h('td', null, varIn), h('td', null, srcSel), h('td', null, keyCell), h('td', null, sec), status,
+        h('td', { class: 'del' }, h('button', { class: 'ib', title: 'Remove capture', 'aria-label': 'Remove capture', onclick: () => { capDrafts.splice(i, 1); rerender(); } }, '\u00d7'))));
+      paint();
+    });
+    if (capDrafts.length) out.push(h('table', { class: 'kv asserts' }, h('thead', null, h('tr', null, h('th', null, 'Variable'), h('th', null, 'Source'), h('th', null, 'Path / header'), h('th', null, 'Secret'), h('th', null, ''), h('th', { class: 'del' }))), body));
+    else out.push(h('p', { class: 'muted' }, 'No captures. Capture a token or id from the response for later requests.'));
+    out.push(h('div', { class: 'row' }, h('button', { class: 'btn2', onclick: () => { capDrafts.push({ var: '', source: 'json', key: '', secret: false }); renderRequest(); } }, 'Add capture')),
+      h('p', { class: 'muted' }, 'Captured values are kept in memory for this VS Code session (per environment), never written to files, and override environment and .env values with the same name. A capture that finds nothing fails the request. Plainwire: Captured Variables lists or clears them.'));
+    return out;
+  }
+
   function testsEditor() {
     if (!drafts) drafts = ((req.expect && req.expect.assertions) || []).map(draftFromAssertion);
     const e = req.expect || {};
@@ -590,7 +644,8 @@
     if (!drafts.length) out.append(h('p', { class: 'muted' }, 'No assertions yet. Add one to check a JSON field, a header, or the body text after each send.'));
     out.append(...(drafts.length ? [table] : []),
       h('div', { class: 'row' }, h('button', { class: 'btn2', onclick: () => { drafts.push({ source: 'json', key: '', op: 'equals', value: '' }); renderRequest(); } }, 'Add assertion')),
-      h('p', { class: 'muted' }, 'JSON values are parsed as JSON when possible (42, true, "42"), otherwise used as text. Text values may use {{VARS}}. Values of secret-looking headers and fields are masked in results.'));
+      h('p', { class: 'muted' }, 'JSON values are parsed as JSON when possible (42, true, "42"), otherwise used as text. Text values may use {{VARS}}. Values of secret-looking headers and fields are masked in results.'),
+      ...capturesEditor());
     return out;
   }
 
@@ -607,7 +662,7 @@
       req.method = 'GET';
       if (v === 'SSE') { req.body = { type: 'none' }; delete req.websocket; }
       else if (!['none', 'text', 'json'].includes(req.body.type)) req.body = { type: 'none' };
-      delete req.expect; drafts = null;
+      delete req.expect; drafts = null; delete req.capture; capDrafts = null;
       if (v === 'WS' && /^https?:\/\//i.test(req.url)) req.url = req.url.replace(/^http/i, 'ws');
       if (v === 'SSE' && /^wss?:\/\//i.test(req.url)) req.url = req.url.replace(/^ws/i, 'http');
     } else {
@@ -1006,7 +1061,7 @@
     switch (m.type) {
       case 'load': {
         const focusedId = document.activeElement && document.activeElement.id;
-        req = m.request; file = m.file; drafts = null;
+        req = m.request; file = m.file; drafts = null; capDrafts = null;
         if (isWs() && !saved.activeTab) ui.activeTab = 'message';
         renderRequest(); renderResponse();
         if (focusedId) { const el = document.getElementById(focusedId); if (el) el.focus(); }

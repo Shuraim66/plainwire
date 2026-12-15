@@ -74,8 +74,21 @@ export async function runCollection(
     onCookiesChanged?: () => void;
     /** Reads file uploads; see executeRequest. */
     readFile?: FileReader;
+    /**
+     * Captured variables (memory only); defaults to a fresh per-run map.
+     * Resolved before `maps`; when maps[0] is this same object it is not added twice.
+     */
+    captured?: VarMap;
+    /**
+     * Called right before each HTTP request is sent, with the current maps
+     * (captured values included). Return a reason to not send it. Used to
+     * re-check host trust when a captured value changes a request's host.
+     */
+    beforeSend?: (req: ApiRequest, maps: VarMap[]) => Promise<string | undefined>;
   } = {},
 ): Promise<RunSummary> {
+  const captured = opts.captured ?? {};
+  if (maps[0] !== captured) maps = [captured, ...maps];
   const tokenCache = opts.tokenCache ?? new TokenCache();
   const redactor = opts.redactor ?? new Redactor();
   const results: RunResult[] = [];
@@ -88,13 +101,16 @@ export async function runCollection(
     }
     const it = items[i];
     let r: RunResult;
+    let blocked: string | undefined;
     if (!it.request) {
       r = { label: it.label, file: it.file, method: '?', url: '', status: 0, expected: '-', passed: false, timeMs: 0, message: it.loadError ?? 'Could not load request' };
     } else if (isStreaming(it.request)) {
       const kind = it.request.protocol === 'websocket' ? 'WebSocket' : 'SSE';
       r = { label: it.label, file: it.file, method: it.request.protocol === 'websocket' ? 'WS' : 'SSE', url: redactor.redact(it.request.url), status: 0, expected: '-', passed: false, skipped: true, timeMs: 0, message: `SKIPPED: ${kind} requests are not run by the collection runner yet (open the request to connect).` };
+    } else if ((blocked = opts.beforeSend ? await opts.beforeSend(it.request, maps) : undefined) !== undefined) {
+      r = { label: it.label, file: it.file, method: it.request.method, url: redactor.redact(it.request.url), status: 0, expected: '-', passed: false, timeMs: 0, message: redactor.redact(blocked) };
     } else {
-      const x = await executeRequest(it.request, maps, send, { timeoutMs: opts.timeoutMs, cache: tokenCache, redactor, cookieJar: opts.cookieJar, onCookiesChanged: opts.onCookiesChanged, readFile: opts.readFile });
+      const x = await executeRequest(it.request, maps, send, { timeoutMs: opts.timeoutMs, cache: tokenCache, redactor, cookieJar: opts.cookieJar, onCookiesChanged: opts.onCookiesChanged, readFile: opts.readFile, captured });
       const res = x.response;
       const check = checkStatus(it.request, res);
       const msgs: string[] = [];
