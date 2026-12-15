@@ -367,6 +367,7 @@
 
   // ---------- multipart table (text and file fields) ----------
   function pickFile(target) { vscode.postMessage({ type: 'pickFile', target }); }
+  // Postman-style form-data table: key | type | value | Content-Type | description.
   function formDataTable(list) {
     const table = h('table', { class: 'kv form-data' });
     const rebuild = () => table.replaceWith(formDataTable(list));
@@ -374,31 +375,41 @@
     list.forEach((f, i) => {
       const isFile = f.type === 'file';
       const tr = h('tr', { class: f.enabled === false ? 'off' : '' });
-      const typeSel = h('select', { class: 'cell', 'aria-label': 'Field type', onchange: (e) => {
+      const typeSel = h('select', { class: 'cell', 'aria-label': 'Field type', title: 'Text value or file upload', onchange: (e) => {
         if (e.target.value === 'file') f.type = 'file'; else { delete f.type; delete f.contentType; delete f.fileName; }
         f.value = ''; changed(); rebuild();
       } }, h('option', { value: 'text', selected: !isFile }, 'Text'), h('option', { value: 'file', selected: isFile }, 'File'));
+      const pathInput = h('input', { class: 'cell mono', placeholder: 'Choose a file or type a path', 'aria-label': 'File path', spellcheck: 'false', value: f.value, title: f.value || 'Path relative to the workspace folder',
+        oninput: (e) => { f.value = e.target.value; e.target.title = f.value || 'Path relative to the workspace folder'; changed(); } });
       const valueCell = isFile
-        ? h('div', { class: 'file-cell' },
-          h('input', { class: 'cell mono', placeholder: 'path (relative to workspace)', 'aria-label': 'File path', spellcheck: 'false', value: f.value, oninput: (e) => { f.value = e.target.value; changed(); } }),
-          h('button', { class: 'ib', title: 'Choose file', 'aria-label': 'Choose file', onclick: () => pickFile(i) }, '\u2026'),
-          h('input', { class: 'cell ct', placeholder: 'Content-Type: auto', 'aria-label': 'Part Content-Type', spellcheck: 'false', value: f.contentType || '', oninput: (e) => { if (e.target.value) f.contentType = e.target.value; else delete f.contentType; changed(); } }))
+        ? h('div', { class: 'file-cell' }, pathInput,
+          h('button', { class: 'btn2 small', title: 'Choose file', 'aria-label': 'Choose file', onclick: () => pickFile(i) }, 'Choose...'))
         : h('input', { class: 'cell', placeholder: 'value', 'aria-label': 'value', spellcheck: 'false', value: f.value, oninput: (e) => { f.value = e.target.value; changed(); } });
+      const ctCell = isFile
+        ? h('input', { class: 'cell mono', placeholder: 'auto', 'aria-label': 'Part Content-Type', title: 'Content-Type of this part. Empty = auto: detected from the file extension (for example .png -> image/png, unknown -> application/octet-stream).', spellcheck: 'false', value: f.contentType || '',
+          oninput: (e) => { if (e.target.value) f.contentType = e.target.value; else delete f.contentType; changed(); } })
+        : h('span', { class: 'muted small', title: 'Text parts are sent without a Content-Type header; servers read them as text/plain.' }, 'text (none sent)');
       tr.append(
         h('td', { class: 'cb' }, h('input', { type: 'checkbox', title: 'Enabled', 'aria-label': 'Enabled', checked: f.enabled !== false, onchange: (e) => {
           if (e.target.checked) delete f.enabled; else f.enabled = false;
           tr.classList.toggle('off', f.enabled === false); changed();
         } })),
-        h('td', null, h('input', { class: 'cell', placeholder: 'field', 'aria-label': 'field', spellcheck: 'false', value: f.name, oninput: (e) => { f.name = e.target.value; changed(); } })),
+        h('td', null, h('input', { class: 'cell', placeholder: 'key', 'aria-label': 'Key', spellcheck: 'false', value: f.name, oninput: (e) => { f.name = e.target.value; changed(); } })),
         h('td', { class: 'ftype' }, typeSel),
-        h('td', null, valueCell),
+        h('td', { class: 'fval' }, valueCell),
+        h('td', { class: 'fct' }, ctCell),
+        h('td', { class: 'fdesc' }, h('input', { class: 'cell', placeholder: 'description', 'aria-label': 'Description (not sent)', title: 'Your note; never sent', spellcheck: 'false', value: f.description || '',
+          oninput: (e) => { if (e.target.value) f.description = e.target.value; else delete f.description; scheduleSave(); } })),
         h('td', { class: 'del' }, h('button', { class: 'ib', title: 'Remove row', 'aria-label': 'Remove row', onclick: () => { list.splice(i, 1); changed(); rebuild(); } }, '\u00d7')));
       body.append(tr);
     });
-    body.append(h('tr', { class: 'ghost' }, h('td', { class: 'cb' }), h('td', { colspan: '4' },
+    body.append(h('tr', { class: 'ghost' }, h('td', { class: 'cb' }), h('td', { colspan: '6' },
       h('button', { class: 'btn2', onclick: () => { list.push({ name: '', value: '' }); changed(); rebuild(); } }, '+ Text field'), ' ',
       h('button', { class: 'btn2', onclick: () => { list.push({ name: 'file', value: '', type: 'file' }); changed(); rebuild(); pickFile(list.length - 1); } }, '+ File'))));
-    table.append(h('thead', null, h('tr', null, h('th', { class: 'cb' }), h('th', null, 'field'), h('th', null, 'type'), h('th', null, 'value / file'), h('th', { class: 'del' }))), body);
+    table.append(
+      h('colgroup', null, h('col', { class: 'c-cb' }), h('col', { class: 'c-key' }), h('col', { class: 'c-type' }), h('col', { class: 'c-val' }), h('col', { class: 'c-ct' }), h('col', { class: 'c-desc' }), h('col', { class: 'c-del' })),
+      h('thead', null, h('tr', null, h('th', { class: 'cb' }), h('th', null, 'Key'), h('th', null, 'Type'), h('th', null, 'Value'),
+        h('th', { title: 'Per-part Content-Type for file fields. Empty = auto (from the file extension).' }, 'Content-Type'), h('th', null, 'Description'), h('th', { class: 'del' }))), body);
     return table;
   }
 
@@ -534,9 +545,16 @@
       own !== undefined ? ' (from your Headers tab, overrides the body type)' : ' (from body type; add a Content-Type header to override)');
   }
 
+  // A send that was refused before anything went out (e.g. "File upload: no file chosen") is about the
+  // body as it was; once the body type changes it would describe fields that are no longer shown.
+  function clearStalePreSendError() {
+    if (lastEntry && lastEntry.response && lastEntry.response.status === 0 && /Nothing was sent\.?$/.test(lastEntry.response.error || '')) { lastEntry = null; renderResponse(); }
+    showError('');
+  }
   function bodyEditor() {
     const b = req.body;
     const out = h('div', { class: 'pane-body' }, seg(BODY_TYPES, b.type, (t) => {
+      if (t !== b.type) clearStalePreSendError();
       b.type = t;
       if ((t === 'form-urlencoded' || t === 'form-data') && !b.form) b.form = [];
       scheduleSave(); renderRequest();
@@ -560,8 +578,8 @@
       out.append(kvTable(b.form, ['field', 'value']));
     } else if (b.type === 'form-data') {
       b.form = b.form || [];
-      out.append(formDataTable(b.form),
-        h('p', { class: 'muted' }, 'File paths are relative to the workspace folder and are read when you send; contents are never saved in the request file. Files outside the workspace need confirmation on every send.'));
+      out.append(h('div', { class: 'form-data-wrap' }, formDataTable(b.form)),
+        h('p', { class: 'muted' }, 'File paths are relative to the workspace folder and are read when you send; contents are never saved in the request file. Files outside the workspace need confirmation on every send. Content-Type "auto" is detected from the file extension; type one to override it for that part. Description is a note for you and is not sent.'));
     } else if (b.type === 'binary') {
       out.append(h('div', { class: 'row' }, h('span', { class: 'w' }, 'File'),
         h('input', { class: 't grow mono', placeholder: 'path/relative/to/workspace.bin', spellcheck: 'false', 'aria-label': 'File path', value: b.file || '', oninput: (e) => { b.file = e.target.value; scheduleSave(); } }),

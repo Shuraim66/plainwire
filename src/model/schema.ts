@@ -33,6 +33,8 @@ export interface FormField extends KeyValue {
   contentType?: string;
   /** File name sent in Content-Disposition; default the path's base name. */
   fileName?: string;
+  /** Note shown in the editor's form-data table; never sent. */
+  description?: string;
 }
 
 export interface RequestBody {
@@ -549,13 +551,17 @@ function formList(v: unknown, multipart: boolean): FormField[] {
   if (!Array.isArray(v)) return list;
   return list.map((kv, i) => {
     const o = v[i] as Record<string, unknown>;
-    if (o.type === undefined || o.type === 'text') return kv;
+    const withDesc = <T extends FormField>(f: T): T => {
+      if (multipart && typeof o.description === 'string' && o.description) f.description = o.description;
+      return f;
+    };
+    if (o.type === undefined || o.type === 'text') return withDesc({ ...kv });
     if (o.type !== 'file') throw new FormatError(`"body.form[${i}].type" must be "text" or "file"`);
     if (!multipart) throw new FormatError(`"body.form[${i}]": file fields are only allowed in form-data bodies`);
     const f: FormField = { ...kv, type: 'file' };
     if (typeof o.contentType === 'string' && o.contentType) f.contentType = o.contentType;
     if (typeof o.fileName === 'string' && o.fileName) f.fileName = o.fileName;
-    return f;
+    return withDesc(f);
   });
 }
 
@@ -783,6 +789,7 @@ function kvOut(list: FormField[]): FormField[] {
       if (kv.contentType) o.contentType = kv.contentType;
       if (kv.fileName) o.fileName = kv.fileName;
     }
+    if (kv.description) o.description = kv.description;
     if (kv.enabled === false) o.enabled = false;
     return o;
   });

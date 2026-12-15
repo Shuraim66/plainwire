@@ -95,9 +95,17 @@ table.grid.tests td { vertical-align: top; }
 .body-status.bad { color: var(--vscode-errorForeground); }
 .body-status.ok { color: var(--vscode-descriptionForeground); }
 .ctype { font-size: 12px; margin-top: 6px; }
-.kv.form-data .file-cell { display: flex; gap: 4px; align-items: center; }
-.kv.form-data .file-cell .ct { max-width: 11em; }
-.kv.form-data td.ftype select { width: auto; }
+.form-data-wrap { overflow-x: auto; }
+.kv.form-data { table-layout: fixed; width: 100%; min-width: 760px; }
+.kv.form-data col.c-cb { width: 28px; } .kv.form-data col.c-key { width: 18%; } .kv.form-data col.c-type { width: 76px; }
+.kv.form-data col.c-val { width: auto; } .kv.form-data col.c-ct { width: 17%; } .kv.form-data col.c-desc { width: 18%; } .kv.form-data col.c-del { width: 28px; }
+.kv.form-data td { vertical-align: middle; }
+.kv.form-data .cell { width: 100%; box-sizing: border-box; }
+.kv.form-data .file-cell { display: flex; gap: 4px; align-items: center; min-width: 0; }
+.kv.form-data .file-cell input { flex: 1 1 auto; min-width: 0; }
+.kv.form-data .file-cell button { flex: none; white-space: nowrap; }
+.kv.form-data td.ftype select { width: 100%; }
+.kv.form-data td.fct .muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
 
 /* WebSocket / SSE */
 select.method.WS { color: var(--patch); } select.method.SSE { color: var(--teal); } select.method.SIO { color: var(--teal); }

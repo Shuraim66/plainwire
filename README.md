@@ -303,7 +303,7 @@ The Body tab is a real code editor (CodeMirror 6, bundled in the extension, no C
 
 ### File uploads
 
-Multipart bodies can mix text and file fields; the **File** body type sends one file as the whole body.
+Multipart bodies can mix text and file fields; the **File** body type sends one file as the whole body. The Multipart tab is a table like Postman's form-data: **Key**, **Type** (Text or File), **Value** (the full file path, also in the tooltip, with a **Choose...** button), **Content-Type** per file part (empty means auto: detected from the file extension; text parts are sent without one) and **Description** (a note saved in the request file, never sent).
 
 ```json
 "body": {
