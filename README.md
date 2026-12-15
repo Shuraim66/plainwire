@@ -254,11 +254,37 @@ Plainwire keeps a cookie jar per environment, like a browser:
 - `Set-Cookie` values are masked (`sid=•••; Path=/`) in the response Headers view and history; cookie values never appear in logs or error messages.
 - Turn the jar off with `plainwire.cookies.enabled`.
 
+### WebSocket and SSE
+
+A request file can set `"protocol": "websocket"` or `"protocol": "sse"` (additive to format version 1; omitted means HTTP). Pick **WS** or **SSE** in the method picker; switching keeps the host and flips the scheme (`ws://` / `wss://`).
+
+```json
+{
+  "kind": "request",
+  "version": 1,
+  "protocol": "websocket",
+  "name": "Live prices",
+  "method": "GET",
+  "url": "wss://{{host}}/prices",
+  "headers": [{ "name": "Authorization", "value": "Bearer {{TOKEN}}" }],
+  "websocket": { "subprotocols": ["v2.prices"] },
+  "body": { "type": "json", "content": "{ \"subscribe\": \"BTC\" }" }
+}
+```
+
+- **WebSocket:** headers, auth (basic, bearer, API key header, OAuth2 client credentials), environments and `.env` variables, subprotocols, connect timeout and Verify TLS (off is loudly warned). Connect / Disconnect, a Message tab (Text or JSON with the same editor, validation and Format), Send and Ping. Close code and reason are shown. Redirects are not followed. The body is the message draft (none, text or JSON).
+- **SSE:** a GET with `Accept: text/event-stream`. Events show `event`, `id`, `data` and `retry`. No automatic reconnect.
+- **Timeline:** direction, kind, timestamp and size for each entry, a JSON pretty view, a text filter, All / Messages / Sent / Received, copy one entry or all, and clear. It is rendered as plain text (never HTML). The last 2000 entries are kept in memory and come back when the editor reloads; nothing is written to disk.
+- **Safety:** the same host confirmation gate as HTTP runs before connecting, and unresolved `{{variables}}` block the connect with a message naming them. Secrets are registered before connecting and masked in every timeline entry, status line and error.
+- **Not yet:** assertions on messages, Socket.IO, and the CLI. `plainwire run` and Run Collection report WebSocket and SSE requests as **SKIPPED** (table, JSON and JUnit) and never connect. Copy as cURL works for SSE (adds `-N`); WebSocket has no snippet export.
+
 ## Importing existing collections
 
 Plainwire imports Thunder Client and Postman collections and environments.
 
 The importer only **reads** the source. It never modifies or deletes Thunder Client or Postman data, and never overwrites existing files in your workspace (a second import of the same collection lands in `name-2/`). A summary with counts, plus everything that was skipped, is written to the **Plainwire** output channel.
+
+Postman and Thunder Client have no WebSocket request type in their exports. An item whose URL starts with `ws://` or `wss://` is imported as a WebSocket request (a `Sec-WebSocket-Protocol` header becomes the subprotocol list; methods other than GET, form bodies and test assertions are dropped and reported). A GET with `Accept: text/event-stream` and no body is imported as an SSE request. Each mapping is listed in the import output.
 
 Secret handling during import:
 

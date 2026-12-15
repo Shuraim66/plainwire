@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Launch polish 4
+
+- WebSocket and SSE requests: additive `"protocol": "websocket" | "sse"` field in request format v1, with WS/SSE in the method picker. WebSocket: headers, auth, subprotocols, connect timeout, Verify TLS, Connect/Disconnect, Text/JSON messages, Ping, close code and reason. SSE: event/id/data/retry, no auto-reconnect. Shared live timeline with filter, copy and clear, rendered as text only and kept in memory (2000 entries).
+- Host confirmation gate, unresolved-variable check and secret masking apply to WebSocket and SSE connections.
+- CLI and Run Collection report WebSocket and SSE requests as SKIPPED (table, JSON, JUnit) and never connect.
+- Importers: Postman/Thunder items with `ws://` / `wss://` URLs become WebSocket requests, GET `Accept: text/event-stream` items become SSE requests, each with an import warning.
+- Tree badges for WS and SSE requests. Copy as cURL for SSE adds `-N`.
+
 ### Launch polish 3
 
 - Multipart file upload: form-data file fields (file picker, workspace-relative path, optional part Content-Type and file name) and a File (binary) body type. Files are read only at send time and never stored, logged or shown; files outside the workspace need a modal confirmation (CLI: `--allow-files-outside-root`), symlink escapes are refused. CLI parity. Postman/Thunder file fields and binary bodies, and cURL `-F name=@file` / `--data-binary @file`, are imported with their paths.

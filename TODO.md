@@ -5,6 +5,8 @@
   - Virtual users (VUs) and duration flags.
   - Report rps, error rate, latency p50/p95/p99.
   - Reuse host-confirmation / host pinning; hard caps on VUs, rps and duration; print a clear warning before generating load (only against hosts you own).
+- [x] WebSocket + SSE requests in the extension (launch polish 4).
+- [ ] WebSocket/SSE: assertions on messages; CLI support (today SKIPPED); saved message drafts list; SSE auto-reconnect option; Socket.IO.
 - [ ] Import preview step (dry-run plan: files, conflicts, warnings before writing).
 - [ ] OAuth2 authorization code flow (with PKCE). Needs a redirect handling design in VS Code (URI handler or loopback server) - post-launch.
 - [ ] Assertions: JSONPath wildcards/filters, numeric comparisons (greater/less than), regex match - only if asked for.
@@ -21,6 +23,7 @@
 - [ ] GUI screenshots for README (needs a display; placeholder section removed until they exist).
 - [ ] Manual GUI check of launch polish 2: body editor (highlighting, line numbers, validation line, Format, Content-Type line, mode switching, theme colours light/dark, Ctrl+Enter sends from inside the editor), Cookies button / Manage Cookies quick pick (reveal, edit, delete, clear all), SecretStorage persistence across a VS Code restart.
 - [ ] Manual GUI check of launch polish 3: Multipart table (Text/File select, Choose file picker, path stored relative), File body mode, outside-workspace confirm modal, Settings tab network section + TLS OFF banner/marker, response "TLS verification was OFF", runner banner, Code button quick pick + Open in Editor. Insecure send relies on Node's global undici Agent class; confirm it works inside the VS Code extension host (fails closed with a clear message if not).
+- [ ] Manual GUI check of launch polish 4: WS/SSE method picker scheme flip, Connect/Disconnect, unresolved-variable modal, Message tab Text/JSON + Format, Ping, timeline filter/copy/clear, timeline restore after webview reload, TLS OFF marker, tree WS/SSE badges.
 - [ ] Manual GUI check of launch polish 1: Send-anyway modal, Copy as cURL button, guided environment creation.
 - [x] CLI: plain-language network error headlines (launch polish 3).
 - [ ] macOS / Windows binary smoke tests for the CLI.
