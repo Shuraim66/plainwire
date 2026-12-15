@@ -327,6 +327,8 @@ export class RequestPanel {
       history: this.historyItems(),
       missing: x.missingVars,
     });
+    // Values may have changed since the last check (.env edited, captures): refresh the unresolved line.
+    this.postVars();
   }
 
   // ---------- WebSocket / SSE ----------

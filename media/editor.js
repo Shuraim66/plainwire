@@ -1033,7 +1033,7 @@
       mode === 'json' && CM ? h('button', { class: 'btn2', onclick: () => {
         try { req.body.content = CM.formatJson(req.body.content || ''); scheduleSave(); renderRequest(); } catch (err) { showError('Message is not valid JSON, so it cannot be formatted.'); }
       } }, 'Format JSON') : null,
-      h('span', { class: 'muted' }, open ? 'Connected' : 'Not connected')));
+      h('span', { id: 'conn-label', class: 'muted' }, open ? 'Connected' : 'Not connected')));
     out.append(h('p', { class: 'muted' }, isSio()
       ? 'Emits the event with one argument: the JSON value, or the text as a string (an empty JSON draft emits no argument). {{VARS}} are substituted when you emit; secret-looking variables are masked in the timeline. Every event the server sends appears in the timeline with its name.'
       : 'The message draft is saved in the request file. {{VARS}} are substituted when you send; secret-looking variables are masked in the timeline. Pings from the server are answered automatically.'));
@@ -1365,7 +1365,9 @@
   function renderRequestKeepFocus() {
     if (ui.activeTab === 'message' && document.activeElement && document.activeElement.closest && document.activeElement.closest('.cm-host')) {
       const open = streamState === 'open';
-      document.querySelectorAll('.req .pane .row .btn, .req .pane .row .btn2').forEach((b) => { if (/^(Send message|Ping)$/.test(b.textContent)) b.disabled = !open; });
+      document.querySelectorAll('.req .pane .row .btn, .req .pane .row .btn2').forEach((b) => { if (/^(Send message|Ping|Emit)$/.test(b.textContent)) b.disabled = !open; });
+      const label = document.getElementById('conn-label');
+      if (label) label.textContent = open ? 'Connected' : 'Not connected';
       const top = document.querySelector('.urlbar .btn');
       if (top) top.replaceWith(topButton());
       return;
@@ -1468,6 +1470,8 @@
         break;
       case 'streamState':
         streamState = m.state || 'closed'; streamConnecting = !!m.connecting; streamInfo = m.info || {};
+        // A "Not connected" error from an earlier send/ping is stale once the connection is open.
+        if (streamState === 'open') { const eb = document.getElementById('err'); if (eb && /^Not connected/.test(eb.textContent || '')) showError(''); }
         if (isStream()) { renderRequestKeepFocus(); renderTimeline(); }
         break;
       case 'graphqlSchema': {

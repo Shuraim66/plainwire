@@ -26,6 +26,7 @@ import { confirmHosts, getTrustedHosts, setTrustedHosts } from './ui/hostGate';
 import { authCodeOptions, refreshTokenStore } from './ui/authCodeHost';
 import { BUILTIN_TRUSTED_HOSTNAMES, collectUntrusted } from './security/hostTrust';
 import { EnvManager } from './ui/env';
+import { isVariableSource } from './model/environments';
 import { RequestPanel } from './ui/editorPanel';
 import { assertSafeTarget, isInside } from './model/safefs';
 import { CurlParseError, parseCurl, scrubCurlSecrets } from './curl';
@@ -122,19 +123,36 @@ export function activate(ctx: vscode.ExtensionContext): void {
       clearTimeout(timer);
       timer = setTimeout(() => tree.refresh(), 150);
     };
-    w.onDidCreate(bump);
+    // Variable sources (environments.json, .env, .env.<name>): re-resolve {{vars}} in open editors.
+    const varsChanged = (u: vscode.Uri) => {
+      if (isVariableSource(p.root, p.apiDir, u.fsPath)) env.notifyChanged();
+    };
+    w.onDidCreate((u) => {
+      varsChanged(u);
+      bump();
+    });
     w.onDidDelete((u) => {
       RequestPanel.onFileDeleted(u.fsPath);
+      varsChanged(u);
       bump();
     });
     w.onDidChange((u) => {
       RequestPanel.onFileChanged(u.fsPath);
-      if (u.fsPath.endsWith('environments.json')) env.notifyChanged();
+      varsChanged(u);
       bump();
     });
-    return w;
+    const dot = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(p.root, '.env*'));
+    dot.onDidCreate(varsChanged);
+    dot.onDidChange(varsChanged);
+    dot.onDidDelete(varsChanged);
+    return vscode.Disposable.from(w, dot);
   };
   let watcher = setupWatcher();
+  // Saves from a VS Code editor also refresh variables (covers watcher-excluded paths).
+  ctx.subscriptions.push(vscode.workspace.onDidSaveTextDocument((d) => {
+    const p = paths();
+    if (p && isVariableSource(p.root, p.apiDir, d.uri.fsPath)) env.notifyChanged();
+  }));
   ctx.subscriptions.push({ dispose: () => watcher?.dispose() });
   ctx.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {

@@ -77,3 +77,15 @@ export function resolveVarMaps(opts: {
   if (opts.dotenv) maps.push(opts.dotenv);
   return maps;
 }
+
+/**
+ * Does a change to `file` affect variable resolution? True for
+ * `<apiDir>/environments.json` and for `.env` / `.env.<name>` at the workspace root.
+ */
+export function isVariableSource(root: string, apiDir: string, file: string): boolean {
+  const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '');
+  const f = norm(file);
+  if (f === `${norm(apiDir)}/${ENV_FILE}`) return true;
+  const slash = f.lastIndexOf('/');
+  return f.slice(0, slash) === norm(root) && /^\.env(\.[^/]+)?$/.test(f.slice(slash + 1));
+}
