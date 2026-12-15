@@ -576,7 +576,7 @@ export class RequestPanel {
 
   private async onMessage(raw: unknown): Promise<void> {
     if (typeof raw !== 'object' || raw === null) return;
-    const m = raw as { type?: unknown; name?: unknown; request?: unknown; index?: unknown; text?: unknown; names?: unknown; target?: unknown; event?: unknown; json?: unknown };
+    const m = raw as { type?: unknown; name?: unknown; request?: unknown; index?: unknown; text?: unknown; names?: unknown; target?: unknown; event?: unknown; json?: unknown; id?: unknown };
     switch (m.type) {
       case 'ready': {
         const r = this.load();
@@ -664,6 +664,12 @@ export class RequestPanel {
       case 'copy':
         if (typeof m.text === 'string') await vscode.env.clipboard.writeText(m.text);
         break;
+      case 'clipboardRead': {
+        let text = '';
+        try { text = await vscode.env.clipboard.readText(); } catch { /* empty */ }
+        void this.panel.webview.postMessage({ type: 'clipboardText', id: typeof m.id === 'number' ? m.id : 0, text });
+        break;
+      }
       case 'vars': {
         if (!Array.isArray(m.names)) break;
         const names = m.names.filter((n): n is string => typeof n === 'string' && VAR_NAME_RE.test(n));

@@ -20,6 +20,7 @@ export async function loadWebview(script = 'editor.js'): Promise<Harness> {
   w.acquireVsCodeApi = () => ({ postMessage: (m: Record<string, unknown>) => posted.push(m), getState: () => state, setState: (s: unknown) => { state = s; } });
   w.ResizeObserver = class { observe() {} disconnect() {} };
   window.document.body.innerHTML = '<div id="app"></div>';
+  (globalThis as unknown as { __pwPre?: (w: unknown) => void }).__pwPre?.(window);
   const src = fs.readFileSync(path.join(__dirname, '..', '..', 'media', script), 'utf8');
   window.eval(src);
   const post = async (data: Record<string, unknown>) => {

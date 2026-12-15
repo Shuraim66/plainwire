@@ -422,6 +422,21 @@
   // Falls back to a plain textarea if the bundle failed to load.
   const CM = window.PlainwireBodyEditor;
   let liveViews = [];
+  // Clipboard for every Monaco instance goes through the extension host
+  // (vscode.env.clipboard): the webview iframe cannot read the OS clipboard.
+  const clipWaits = new Map();
+  let clipSeq = 0;
+  if (CM && CM.setClipboardBridge) {
+    CM.setClipboardBridge({
+      read: () => new Promise((resolve, reject) => {
+        const id = ++clipSeq;
+        const t = setTimeout(() => { clipWaits.delete(id); reject(new Error('clipboard timeout')); }, 3000);
+        clipWaits.set(id, (text) => { clearTimeout(t); resolve(text); });
+        vscode.postMessage({ type: 'clipboardRead', id });
+      }),
+      write: (text) => { vscode.postMessage({ type: 'copy', text: String(text) }); },
+    });
+  }
   function destroyViews() { for (const v of liveViews) v.destroy(); liveViews = []; }
   function codeEditor(value, mode, label, onText, schema) {
     if (!CM) return codeArea(value, onText);
@@ -1583,6 +1598,11 @@
     const m = ev.data;
     if (!m || typeof m !== 'object') return;
     switch (m.type) {
+      case 'clipboardText': {
+        const done = clipWaits.get(m.id);
+        if (done) { clipWaits.delete(m.id); done(typeof m.text === 'string' ? m.text : ''); }
+        break;
+      }
       case 'grpcMethods': {
         grpcLoading = false;
         grpcList = m.error ? { error: String(m.error) } : { methods: Array.isArray(m.methods) ? m.methods : [], source: m.source, warnings: Array.isArray(m.warnings) ? m.warnings : [] };
