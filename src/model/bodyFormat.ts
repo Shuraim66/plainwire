@@ -1,5 +1,6 @@
 // Pure body helpers shared by the request builder and the webview body editor
 // (bundled into dist/bodyEditor.js). No vscode or DOM imports.
+import { XMLValidator } from 'fast-xml-parser';
 
 export type BodyMode = 'none' | 'json' | 'text' | 'xml' | 'form-urlencoded' | 'form-data' | 'graphql' | 'binary';
 
@@ -121,12 +122,25 @@ function scanJson(s: string): { offset: number; message: string } | undefined {
 /**
  * Validate a JSON body. Unquoted {{variables}} are allowed (they are substituted
  * before sending). Returns undefined when valid or empty.
+ *
+ * JSON.parse decides validity (after masking {{variables}}); the scanner only
+ * supplies a readable message and position. So this never reports "valid" for
+ * text JSON.parse rejects, and never reports an error for text it accepts.
  */
 export function validateJson(text: string): BodyProblem | undefined {
   if (!text.trim()) return undefined;
-  const r = scanJson(maskVars(text));
-  if (!r) return undefined;
-  return { message: r.message, offset: r.offset, ...lineCol(text, r.offset) };
+  const masked = maskVars(text);
+  try {
+    JSON.parse(masked);
+    return undefined;
+  } catch (e) {
+    const r = scanJson(masked);
+    if (r) return { message: r.message, offset: r.offset, ...lineCol(text, r.offset) };
+    const msg = (e as Error).message || 'Invalid JSON';
+    const pos = /position (\d+)/.exec(msg);
+    const offset = pos ? Math.min(Number(pos[1]), text.length) : 0;
+    return { message: msg.replace(/^JSON\.parse: /, ''), offset, ...lineCol(text, offset) };
+  }
 }
 
 /** Pretty-print JSON with 2-space indent. Throws on invalid JSON. Variables must be inside strings to format. */
@@ -137,9 +151,11 @@ export function formatJson(text: string): string {
 /**
  * Light XML pretty-printer: one element per line, 2-space indent. Text-only
  * elements stay on one line. CDATA, comments and processing instructions are
- * kept verbatim. Not a validator.
+ * kept verbatim. Throws when the XML is not well-formed (like formatJson).
  */
 export function formatXml(text: string): string {
+  const bad = validateXml(text);
+  if (bad) throw new Error(`Invalid XML at line ${bad.line}, column ${bad.column}: ${bad.message}`);
   const tokens = text.replace(/>\s+</g, '><').trim().match(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|<[^>]+>|[^<]+/g) ?? [];
   const out: string[] = [];
   let depth = 0;
@@ -167,24 +183,77 @@ export function formatXml(text: string): string {
   return out.join('\n');
 }
 
-/** Basic XML well-formedness check (tag balance). Returns undefined when it looks fine. */
+function offsetOf(text: string, line: number, column: number): number {
+  let off = 0;
+  for (let l = 1; l < line; l++) {
+    const nl = text.indexOf('\n', off);
+    if (nl < 0) return text.length;
+    off = nl + 1;
+  }
+  return Math.min(text.length, off + Math.max(0, column - 1));
+}
+
+/** Innermost element still open at the end of the text (text already passed tag-matching). */
+function unclosedTag(text: string): { name: string; offset: number } | undefined {
+  const stack: { name: string; offset: number }[] = [];
+  const re = /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<(\/?)([A-Za-z_:][\w.:-]*)(?:"[^"]*"|'[^']*'|[^'">])*?(\/?)>/g;
+  for (const m of text.matchAll(re)) {
+    if (!m[2]) continue;
+    if (m[1] === '/') stack.pop();
+    else if (m[3] !== '/') stack.push({ name: m[2], offset: m.index ?? 0 });
+  }
+  return stack.pop();
+}
+
+const XML_PREDEFINED = new Set(['amp', 'lt', 'gt', 'quot', 'apos']);
+
+/**
+ * XML well-formedness check. Returns undefined when well-formed or empty.
+ *
+ * fast-xml-parser's XMLValidator checks tags, nesting, attributes and
+ * characters; on top of that: exactly one root element, no text outside it,
+ * and only the five predefined entities (or character references) unless the
+ * document has a DOCTYPE that may declare more. {{variables}} are plain text.
+ */
 export function validateXml(text: string): BodyProblem | undefined {
   if (!text.trim()) return undefined;
-  const re = /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<\/?([A-Za-z_][\w.:-]*)[^>]*?(\/?)>/g;
-  const stack: { name: string; offset: number }[] = [];
-  for (const m of text.matchAll(re)) {
-    const name = m[1];
-    if (!name) continue;
-    const off = m.index ?? 0;
-    if (m[0].startsWith('</')) {
-      const top = stack.pop();
-      if (!top || top.name !== name) {
-        const message = top ? `Closing </${name}> does not match <${top.name}>` : `Unexpected closing </${name}>`;
-        return { message, offset: off, ...lineCol(text, off) };
-      }
-    } else if (m[2] !== '/') stack.push({ name, offset: off });
+  const fail = (message: string, offset: number): BodyProblem => ({ message, offset, ...lineCol(text, offset) });
+  const r = XMLValidator.validate(text, { allowBooleanAttributes: false });
+  if (r !== true) {
+    const { code, msg, line, col } = r.err;
+    // "Invalid '[ "a", "b" ]' found." = tags left open at the end: name the innermost one.
+    if (code === 'InvalidXml' && /^Invalid '\[/.test(msg)) {
+      const open = unclosedTag(text);
+      if (open) return fail(`<${open.name}> is never closed`, open.offset);
+    }
+    return { message: msg, offset: offsetOf(text, line, col), line, column: col };
   }
-  const open = stack.pop();
-  if (open) return { message: `<${open.name}> is never closed`, offset: open.offset, ...lineCol(text, open.offset) };
+  // Top level: one root element, only whitespace/comments/PIs/DOCTYPE around it.
+  const re = /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!DOCTYPE(?:[^[>]|\[[\s\S]*?\])*>|<(\/?)[A-Za-z_:][\w.:-]*(?:"[^"]*"|'[^']*'|[^'">])*?(\/?)>|[^<]+/g;
+  let depth = 0;
+  let roots = 0;
+  let doctype = false;
+  for (const m of text.matchAll(re)) {
+    const t = m[0];
+    const off = m.index ?? 0;
+    if (t.startsWith('<!DOCTYPE')) { doctype = true; continue; }
+    if (t.startsWith('<!--') || t.startsWith('<?')) continue;
+    if (t.startsWith('<![CDATA[')) { if (depth === 0) return fail('Text outside the root element', off); continue; }
+    if (t.startsWith('<')) {
+      if (m[1] === '/') { depth--; continue; }
+      if (depth === 0 && ++roots > 1) return fail('More than one root element (XML allows exactly one)', off);
+      if (m[2] !== '/') depth++;
+      continue;
+    }
+    if (depth === 0 && t.trim()) return fail('Text outside the root element', off + (t.length - t.trimStart().length));
+    if (!doctype) {
+      for (const e of t.matchAll(/&([^;\s&<]*);?/g)) {
+        const name = e[1];
+        const ok = e[0].endsWith(';') && (XML_PREDEFINED.has(name) || /^#(?:\d+|x[0-9a-fA-F]+)$/.test(name));
+        if (!ok) return fail(e[0].endsWith(';') ? `Undefined entity &${name};` : 'Bare & (write &amp;)', off + (e.index ?? 0));
+      }
+    }
+  }
+  if (roots === 0) return fail('No root element', 0);
   return undefined;
 }

@@ -20,6 +20,7 @@ Release notes draft. Everything under "Unreleased" and "0.1.0 - unreleased" belo
 ### GUI pass fixes (2026-12-15)
 - Body editor is now Monaco (the VS Code editor), bundled locally - no CDN, works offline. Line numbers, highlighting for JSON, XML and GraphQL, colors follow the VS Code light/dark theme (and update when it changes), `{{variables}}` highlighted, red squiggles for syntax errors with the message on hover, Format JSON/XML (button or Shift+Alt+F, one undo step), Ctrl+Enter sends from inside the editor. GraphQL keeps schema autocomplete and validation.
 - Fix: the body editor never loaded in the webview (its bundle in `dist/` was not an allowed resource root), so bodies were edited in a plain textarea. Replaces CodeMirror 6.
+- Fix: body validation now really parses. JSON validity comes from `JSON.parse` (with `{{variables}}` masked), XML from a well-formedness parser (fast-xml-parser) plus checks for a single root element, text outside the root and undefined entities. Errors show line, column and message under the editor and as a red squiggle. A body like `{ date":"1,708,612,970.194", ...}` showed "Valid JSON" (and "Valid XML" in XML mode); the status now never says Valid unless the parse succeeded, and says "not checked" if the editor failed to load. Format XML refuses malformed XML.
 
 ### Post-launch 12: licensing code (offline)
 

@@ -433,6 +433,8 @@
   function statusLine(mode, getText) {
     const el = h('div', { class: 'body-status', role: 'status' });
     const paint = () => {
+      // Never claim "Valid" without a parse: if the editor bundle failed to load there is no validator.
+      if (!CM && (mode === 'json' || mode === 'xml') && (getText() || '').trim()) { el.className = 'body-status bad'; el.textContent = `${mode.toUpperCase()} not checked: the body editor did not load (reload the editor tab).`; return; }
       const p = problemFor(mode, getText());
       if (p) { el.className = 'body-status bad'; el.textContent = `Invalid ${mode.toUpperCase()} at line ${p.line}, column ${p.column}: ${p.message}`; }
       else if ((mode === 'json' || mode === 'xml') && (getText() || '').trim()) { el.className = 'body-status ok'; el.textContent = `Valid ${mode.toUpperCase()}` + (mode === 'json' && /\{\{/.test(getText()) ? ' ({{variables}} are substituted before sending)' : ''); }

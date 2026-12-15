@@ -68,8 +68,8 @@ describe('format', () => {
   });
   it('validates XML tag balance', () => {
     expect(validateXml('<a><b/></a>')).toBeUndefined();
-    expect(validateXml('<a><b></a>')?.message).toMatch(/does not match/);
-    expect(validateXml('<a>\n<b>')?.line).toBe(2);
+    expect(validateXml('<a><b></a>')?.message).toMatch(/Expected closing tag 'b'/);
+    expect(validateXml('<a>\n<b>')).toMatchObject({ line: 2, message: '<b> is never closed' });
   });
 });
 
@@ -82,4 +82,65 @@ describe('validateJson agrees with JSON.parse', () => {
       expect(validateJson(c) === undefined).toBe(ok);
     });
   }
+});
+
+// GUI pass 2026-12-15 (real Postman Opensearch collection): this body showed
+// "Valid JSON", and "Valid XML" in XML mode.
+describe('regression: broken body from the Opensearch collection', () => {
+  const broken = '{ date":"1,708,612,970.194", "size": 10, "query": { "match_all": {} } }';
+
+  it('JSON mode: invalid, at the missing opening quote', () => {
+    expect(() => JSON.parse(broken)).toThrow();
+    const p = validateJson(broken);
+    expect(p).toBeDefined();
+    expect(p).toMatchObject({ line: 1, column: 3, offset: 2 });
+    expect(p!.message).toMatch(/quoted/);
+  });
+
+  it('JSON mode: invalid when spread over lines too (line/column of the error)', () => {
+    const p = validateJson('{\n  date":"1,708,612,970.194",\n  "size": 10\n}');
+    expect(p).toMatchObject({ line: 2, column: 3 });
+  });
+
+  it('XML mode: not well-formed', () => {
+    const p = validateXml(broken);
+    expect(p).toBeDefined();
+    expect(p).toMatchObject({ line: 1, column: 1 });
+  });
+
+  it('format refuses it in both modes', () => {
+    expect(() => formatJson(broken)).toThrow();
+    expect(() => formatXml(broken)).toThrow(/Invalid XML at line 1/);
+  });
+});
+
+describe('validateXml is a real well-formedness check', () => {
+  const bad: [string, RegExp][] = [
+    ['plain text', /not expected/],
+    ['<a>1</a><b/>', /one root/],
+    ['<a/>trailing', /outside the root/],
+    ['<a x=1/>', /without value/],
+    ['<a x="1" x="2"/>', /repeated/i],
+    ['<a>&bogus;</a>', /Undefined entity &bogus;/],
+    ['<a>fish & chips</a>', /&/],
+    ['<a><!-- ok --></b>', /closing tag/],
+    ['<a', /./],
+  ];
+  for (const [x, msg] of bad) it(`rejects ${JSON.stringify(x)}`, () => expect(validateXml(x)?.message).toMatch(msg));
+
+  const good = [
+    '<a/>',
+    '<?xml version="1.0" encoding="UTF-8"?>\n<!-- c -->\n<a xmlns:s="urn:x"><s:b k=\'v\'>t &amp; &lt; &#65; &#x41;</s:b><![CDATA[ <raw> & ]]></a>\n',
+    '<a>{{token}}</a>',
+    '<a id="{{id}}"/>',
+    '<!DOCTYPE a [<!ENTITY e "x">]><a>&e;</a>',
+  ];
+  for (const x of good) it(`accepts ${JSON.stringify(x).slice(0, 40)}`, () => expect(validateXml(x)).toBeUndefined());
+});
+
+describe('validateJson: JSON.parse is the authority', () => {
+  it('accepts what JSON.parse accepts after {{var}} masking, rejects the rest', () => {
+    for (const x of ['{"a":{{n}}}', '[{{a}}, {{b}}]', '{"s":"{{x}}"}']) expect(validateJson(x)).toBeUndefined();
+    for (const x of ['{"a":{{n}}', '{a:1}', '{"a":1,}', 'NaN', '{"a":01}']) expect(validateJson(x)).toBeDefined();
+  });
 });
