@@ -357,7 +357,7 @@
     const host = /^[a-z][a-z0-9+.-]*:\/\/[^/]*/i.exec(p);
     if (host) p = p.slice(host[0].length); else p = p.replace(/^\{\{\s*[A-Za-z0-9_.$-]+\s*\}\}/, '');
     const seen = [];
-    for (const tok of tokenize(p)) if (tok.kind === 'var' && !seen.includes(tok.name)) seen.push(tok.name);
+    for (const tok of tokenize(p)) if (tok.kind === 'var' && tok.name[0] !== '$' && !seen.includes(tok.name)) seen.push(tok.name);
     return seen;
   }
   let pathBox = null;

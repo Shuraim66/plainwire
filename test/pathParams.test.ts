@@ -25,5 +25,6 @@ describe('path params (parity with the Go CLI: pathparams.json)', () => {
     expect(pathVariables('{{baseUrl}}/u/{{id}}/{{id}}?x={{q}}#{{h}}')).toEqual(['id']);
     expect(pathVariables('http://{{host}}:8080/a/{{token}}')).toEqual(['token']);
     expect(pathVariables('/a/{{x}}')).toEqual(['x']);
+    expect(pathVariables('{{baseUrl}}/orders/{{$uuid}}/{{id}}')).toEqual(['id']);
   });
 });

@@ -161,5 +161,6 @@ export function pathVariables(url: string): string[] {
   const host = /^[a-z][a-z0-9+.-]*:\/\/[^/]*/i.exec(p);
   if (host) p = p.slice(host[0].length);
   else p = p.replace(/^\{\{\s*[A-Za-z0-9_.$-]+\s*\}\}/, '');
-  return listVariables(p);
+  // {{$uuid}} and other dynamic/built-in names are not path params.
+  return listVariables(p).filter((n) => !n.startsWith('$'));
 }
