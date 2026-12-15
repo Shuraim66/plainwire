@@ -128,3 +128,17 @@ describe('gRPC editor', () => {
     await h.close();
   });
 });
+
+describe('gRPC auto-load after switching protocol', () => {
+  it('switching an HTTP request to gRPC loads methods once the URL is set', async () => {
+    const h = await loadWebview();
+    await h.post({ type: 'load', request: httpRequest({ url: 'grpc://127.0.0.1:50051' }), file: 'x.json' });
+    const sel = h.document.querySelector('.urlbar select.proto') as any;
+    sel.value = 'grpc';
+    sel.dispatchEvent(new h.window.Event('change'));
+    await sleep(AUTO);
+    expect(describes(h)).toHaveLength(1);
+    expect(describes(h)[0].auto).toBe(true);
+    await h.close();
+  });
+});

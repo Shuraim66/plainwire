@@ -1515,6 +1515,7 @@
       subtabs(reqTabs(), ui.activeTab, (t) => { ui.activeTab = t; persist(); renderRequest(); }),
       h('div', { class: 'pane' }, pane));
     paintUrl(); paintMeta();
+    if (isGrpc()) grpcAutoLoad(); // debounced; only when the target changed (e.g. just switched to gRPC)
   }
 
   // ---------- response section ----------
