@@ -1,0 +1,143 @@
+openapi: 3.0.3
+info:
+  title: Petstore
+  version: 1.0.0
+servers:
+  - url: https://{region}.petstore.test/v1/
+    description: Production
+    variables:
+      region:
+        default: eu
+        enum: [eu, us]
+  - url: http://localhost:8080/v1
+    description: Local
+tags:
+  - name: store
+  - name: pets
+security:
+  - bearerAuth: []
+paths:
+  /pets:
+    parameters:
+      - name: X-Trace
+        in: header
+        schema: { type: string }
+    get:
+      tags: [pets]
+      summary: List pets
+      operationId: listPets
+      parameters:
+        - name: limit
+          in: query
+          required: true
+          schema: { type: integer, default: 20 }
+        - name: tag
+          in: query
+          schema: { type: string }
+        - name: Accept
+          in: header
+          schema: { type: string }
+      responses:
+        '200':
+          description: ok
+          links:
+            GetPet:
+              operationId: getPet
+    post:
+      tags: [pets, store]
+      summary: Create pet
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewPet' }
+          application/xml:
+            schema: { $ref: '#/components/schemas/NewPet' }
+      callbacks:
+        onAdopt:
+          '{$request.body#/callbackUrl}':
+            post:
+              responses: { '200': { description: ok } }
+      responses: { '201': { description: created } }
+  /pets/{petId}:
+    get:
+      tags: [pets]
+      summary: Get pet
+      deprecated: true
+      parameters:
+        - name: petId
+          in: path
+          required: true
+          schema: { type: integer }
+          example: 7
+      security:
+        - apiKeyHeader: []
+          sessionCookie: []
+      responses: { '200': { description: ok } }
+    delete:
+      tags: [pets]
+      operationId: deletePet
+      parameters:
+        - $ref: '#/components/parameters/PetId'
+      security: []
+      responses: { '204': { description: gone } }
+  /store/upload:
+    post:
+      tags: [store]
+      summary: Upload photo
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                caption: { type: string, example: Rex }
+                photo: { type: string, format: binary }
+      responses: { '200': { description: ok } }
+  /store/login:
+    post:
+      summary: Login form
+      security:
+        - oauth: [read, write]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                user: { type: string, example: alice }
+                remember: { type: boolean }
+      responses: { '200': { description: ok } }
+components:
+  parameters:
+    PetId:
+      name: petId
+      in: path
+      required: true
+      schema: { type: integer }
+  schemas:
+    NewPet:
+      type: object
+      required: [name]
+      properties:
+        id: { type: integer, readOnly: true }
+        name: { type: string, example: Rex }
+        tag: { type: string }
+        parent: { $ref: '#/components/schemas/NewPet' }
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer }
+    basicAuth: { type: http, scheme: basic }
+    apiKeyHeader: { type: apiKey, in: header, name: X-API-Key }
+    sessionCookie: { type: apiKey, in: cookie, name: sid }
+    oauth:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://auth.petstore.test/token
+          scopes: { read: r, write: w }
+        authorizationCode:
+          authorizationUrl: https://auth.petstore.test/authorize
+          tokenUrl: https://auth.petstore.test/token
+          scopes: {}

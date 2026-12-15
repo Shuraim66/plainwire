@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { HTTP_METHODS, HttpMethod, isStreaming, newRequest, newStreamRequest } from './model/schema';
 import { createFolder, createRequestFile, flattenRequests, FolderNode, readRequest, renameFolder, renameRequestFile, RequestNode } from './model/store';
-import { importPath } from './importers';
+import { importPath, importPathAsync } from './importers';
 import { thunderCandidateDirs } from './importers/thunder';
 import { countRequests, ImportResult } from './importers/types';
 import { appendDotenv, formatReport, writeImport } from './importers/writer';
@@ -286,13 +286,13 @@ export function activate(ctx: vscode.ExtensionContext): void {
     void vscode.window.showInformationMessage(`Imported ${reqs} request(s). See the "Plainwire" output for details and anything skipped.`);
   };
 
-  const pickFiles = async (title: string, folders = false) =>
+  const pickFiles = async (title: string, folders = false, exts = ['json']) =>
     vscode.window.showOpenDialog({
       title,
       canSelectMany: !folders,
       canSelectFiles: !folders,
       canSelectFolders: folders,
-      filters: folders ? undefined : { JSON: ['json'] },
+      filters: folders ? undefined : { [exts.join(', ').toUpperCase()]: exts },
     });
 
   reg('plainwire.importThunder', async () => {
@@ -326,11 +326,22 @@ export function activate(ctx: vscode.ExtensionContext): void {
     if (uris?.length) await runImport(uris.map((u) => importPath(u.fsPath)));
   });
 
+  reg('plainwire.importOpenApi', async () => {
+    const uris = await vscode.window.showOpenDialog({
+      canSelectMany: true,
+      openLabel: 'Import',
+      title: 'OpenAPI 3.0 / 3.1 description (JSON or YAML)',
+      filters: { 'OpenAPI (JSON, YAML)': ['json', 'yaml', 'yml'], 'All files': ['*'] },
+    });
+    if (uris?.length) await runImport(await Promise.all(uris.map((u) => importPathAsync(u.fsPath))));
+  });
+
   reg('plainwire.import', async () => {
     const pick = await vscode.window.showQuickPick(
       [
         { label: 'Thunder Client', description: 'local data or exported JSON', id: 'thunder' },
         { label: 'Postman', description: 'collection v2.1 / environment JSON', id: 'postman' },
+        { label: 'OpenAPI', description: '3.0 / 3.1 JSON or YAML', id: 'openapi' },
         { label: 'Any supported file(s)...', description: 'auto-detect format', id: 'any' },
       ],
       { title: 'Import requests' },
@@ -344,8 +355,12 @@ export function activate(ctx: vscode.ExtensionContext): void {
       await vscode.commands.executeCommand('plainwire.importPostman');
       return;
     }
-    const uris = await pickFiles('Files to import');
-    if (uris?.length) await runImport(uris.map((u) => importPath(u.fsPath)));
+    if (pick.id === 'openapi') {
+      await vscode.commands.executeCommand('plainwire.importOpenApi');
+      return;
+    }
+    const uris = await pickFiles('Files to import', false, ['json', 'yaml', 'yml']);
+    if (uris?.length) await runImport(await Promise.all(uris.map((u) => importPathAsync(u.fsPath))));
   });
 
   // ---------- cURL ----------

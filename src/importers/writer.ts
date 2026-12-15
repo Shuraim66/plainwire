@@ -30,6 +30,8 @@ export interface WriteReport {
   secrets?: { file: string; environment?: string; keys: string[]; added: string[] }[];
   /** Environment variables whose values could not be read at the source (names only). */
   unreadable?: { environment: string; keys: string[] }[];
+  /** Variables the user must fill in (commented `# KEY=` lines added to `.env`). */
+  fillIn?: { file: string; keys: string[] };
 }
 
 const SECRET_HEADERS = /^(authorization|proxy-authorization|x-api-key|api-key|apikey|x-auth-token|cookie|x-access-token)$/i;
@@ -193,7 +195,28 @@ export function writeImport(result: ImportResult, workspaceRoot: string, apiDir:
     report.secrets!.push({ file: dot, keys: Object.keys(sharedSink.vars), added });
     report.secretsMoved += sharedSink.count;
   }
+  if (result.dotenvHints?.length) {
+    const dot = path.join(workspaceRoot, '.env');
+    const keys = [...new Set(result.dotenvHints)].filter((k) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k));
+    if (appendDotenvHints(dot, keys, `Values needed by requests imported from ${result.source}.\nUncomment and fill in; requests using an empty variable are blocked until it has a value.\nKeep this file out of git.`, workspaceRoot)) {
+      if (!report.dotenvFiles.includes(dot)) report.dotenvFiles.push(dot);
+    }
+    report.fillIn = { file: dot, keys };
+  }
   return report;
+}
+
+/** Append commented `# KEY=` lines for keys not already set or hinted. Returns true if the file changed. */
+export function appendDotenvHints(file: string, keys: string[], header: string, root = path.dirname(file)): boolean {
+  assertSafeTarget(root, file);
+  const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const existing = parseDotenv(text);
+  const fresh = keys.filter((k) => !Object.hasOwn(existing, k) && !new RegExp(`^#\\s*${k}=`, 'm').test(text));
+  if (!fresh.length) return false;
+  const sep = text && !text.endsWith('\n') ? '\n' : '';
+  const block = [...header.split(/\r\n?|\n/).map((h) => `# ${h}`), ...fresh.map((k) => `# ${k}=`)].join('\n') + '\n';
+  safeWriteFile(root, file, text + sep + (text ? '\n' : '') + block);
+  return true;
 }
 
 export function formatReport(r: WriteReport): string {
@@ -202,6 +225,7 @@ export function formatReport(r: WriteReport): string {
   for (const c of r.collections) lines.push(`  - ${c.name}: ${c.requests} request(s), ${c.folders} folder(s) -> ${c.dir}`);
   if (r.environments.length) lines.push(`Environments: ${r.environments.join(', ')}`);
   if (r.secretsMoved) lines.push(`${r.secretsMoved} secret value(s) moved to: ${r.dotenvFiles.map((f) => path.basename(f)).join(', ') || '(already present)'}`);
+  if (r.fillIn?.keys.length) lines.push(`Fill in before sending (commented in ${path.basename(r.fillIn.file)}): ${r.fillIn.keys.join(', ')}`);
   if (r.skipped.length) {
     lines.push(`Skipped (${r.skipped.length}):`);
     r.skipped.forEach((s) => lines.push(`  - ${s}`));

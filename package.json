@@ -55,7 +55,7 @@
     "viewsWelcome": [
       {
         "view": "plainwire.requests",
-        "contents": "No requests yet. Requests are stored as JSON files in the plainwire/ folder of your workspace (setting: plainwire.requestsFolder).\n[New Request](command:plainwire.newRequest)\n[Import from Thunder Client](command:plainwire.importThunder)\n[Import Postman Collection](command:plainwire.importPostman)\n[Import from cURL](command:plainwire.importCurl)"
+        "contents": "No requests yet. Requests are stored as JSON files in the plainwire/ folder of your workspace (setting: plainwire.requestsFolder).\n[New Request](command:plainwire.newRequest)\n[Import from Thunder Client](command:plainwire.importThunder)\n[Import Postman Collection](command:plainwire.importPostman)\n[Import OpenAPI](command:plainwire.importOpenApi)\n[Import from cURL](command:plainwire.importCurl)"
       }
     ],
     "commands": [
@@ -112,6 +112,11 @@
       {
         "command": "plainwire.importPostman",
         "title": "Import Postman Collection / Environment",
+        "category": "Plainwire"
+      },
+      {
+        "command": "plainwire.importOpenApi",
+        "title": "Import OpenAPI (3.0 / 3.1)",
         "category": "Plainwire"
       },
       {
@@ -207,9 +212,14 @@
           "group": "2_import@2"
         },
         {
-          "command": "plainwire.importCurl",
+          "command": "plainwire.importOpenApi",
           "when": "view == plainwire.requests",
           "group": "2_import@3"
+        },
+        {
+          "command": "plainwire.importCurl",
+          "when": "view == plainwire.requests",
+          "group": "2_import@4"
         }
       ],
       "view/item/context": [
@@ -355,6 +365,7 @@
     "@codemirror/view": "6.44.3",
     "@eslint/js": "^10.0.1",
     "@lezer/highlight": "1.2.5",
+    "@types/js-yaml": "4.0.9",
     "@types/node": "^20.19.43",
     "@types/vscode": "^1.85.0",
     "@types/ws": "^8.18.2",
@@ -365,5 +376,10 @@
     "typescript-eslint": "^8.75.0",
     "vitest": "^4.1.12",
     "ws": "^8.23.2"
+  },
+  "dependencies": {
+    "@apidevtools/json-schema-ref-parser": "16.1.1",
+    "js-yaml": "5.6.0",
+    "openapi-sampler": "1.7.12"
   }
 }

@@ -22,6 +22,12 @@ export interface ImportResult {
   environments: ImportEnvironment[];
   warnings: string[];
   skipped: string[];
+  /**
+   * Variable names the user must fill in (e.g. OpenAPI security placeholders).
+   * Written to `.env` as commented `# KEY=` lines so they stay unresolved
+   * (and block sending with a named message) until a value is set.
+   */
+  dotenvHints?: string[];
 }
 
 export function emptyResult(source: string): ImportResult {
