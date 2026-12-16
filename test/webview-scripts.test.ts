@@ -33,3 +33,32 @@ describe('Scripts round-trip through the host save path', () => {
     expect(normalizeRequest(httpRequest({ scripts: { pre: 'a' } }) as never).scripts).toEqual({ pre: 'a' });
   });
 });
+
+describe('Scripts tab with the code editor bundle', () => {
+  it('pre and post use full-width JavaScript code editors; edits save into req.scripts', async () => {
+    /* eslint-disable @typescript-eslint/no-explicit-any */
+    const views: any[] = [];
+    (globalThis as any).__pwPre = (w: any) => {
+      w.PlainwireBodyEditor = {
+        setClipboardBridge() {}, setSchema() {}, contentTypeFor: () => 'application/json', validateJson: () => undefined, validateXml: () => undefined,
+        create: (_host: any, o: any) => { const v = { text: o.doc, o, mode: o.mode, destroy() {} }; views.push(v); return v; },
+        getText: (v: any) => v.text, setText() {}, insertAtCursor() {},
+      };
+    };
+    const h = await loadWebview();
+    delete (globalThis as any).__pwPre;
+    await h.post({ type: 'load', request: httpRequest({ scripts: { post: 'x()' } }), file: 'a.json' });
+    const tab = [...h.document.querySelectorAll('.subtabs .st')].find((b) => b.getAttribute('data-tab') === 'scripts') as unknown as El;
+    tab.click();
+    await sleep(0);
+    const js = views.filter((v) => v.mode === 'javascript');
+    expect(js.map((v) => v.o.label)).toEqual(['Pre-request script', 'Post-request script']);
+    expect(h.document.querySelectorAll('.scripts .cm-host.script-host').length).toBe(2);
+    expect(h.document.querySelector('textarea[data-script]')).toBeNull();
+    js[0].o.onChange('pw.variables.set("a","1")');
+    await sleep(800);
+    const last = h.posted.filter((m) => (m as { request?: unknown }).request).at(-1) as { request: { scripts?: Record<string, string> } };
+    expect(last.request.scripts).toEqual({ pre: 'pw.variables.set("a","1")', post: 'x()' });
+    await h.close();
+  });
+});

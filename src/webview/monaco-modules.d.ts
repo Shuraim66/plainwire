@@ -4,6 +4,11 @@ declare module 'monaco-editor/esm/vs/basic-languages/graphql/graphql.js' {
   export const conf: languages.LanguageConfiguration;
   export const language: languages.IMonarchLanguage;
 }
+declare module 'monaco-editor/esm/vs/basic-languages/javascript/javascript.js' {
+  import type { languages } from 'monaco-editor/esm/vs/editor/editor.api.js';
+  export const conf: languages.LanguageConfiguration;
+  export const language: languages.IMonarchLanguage;
+}
 declare module 'monaco-editor/esm/vs/editor/browser/*.js';
 declare module 'monaco-editor/esm/vs/editor/contrib/*.js';
 declare module 'monaco-editor/esm/vs/editor/common/standaloneStrings.js';

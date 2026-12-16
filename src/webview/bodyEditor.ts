@@ -10,6 +10,7 @@
 import * as monaco from './monacoLite';
 import { conf as xmlConf, language as xmlLang } from './xmlLang';
 import { conf as gqlConf, language as gqlLang } from 'monaco-editor/esm/vs/basic-languages/graphql/graphql.js';
+import { conf as jsConf, language as jsLang } from 'monaco-editor/esm/vs/basic-languages/javascript/javascript.js';
 import { getAutocompleteSuggestions, Position as GqlPosition } from 'graphql-language-service';
 import * as gqlSchema from './gqlSchema';
 import * as gqlBuilder from './gqlBuilder';
@@ -52,6 +53,10 @@ let workerBlobUrl: Promise<string> | undefined;
 monaco.languages.register({ id: 'xml' });
 monaco.languages.setMonarchTokensProvider('xml', xmlLang);
 monaco.languages.setLanguageConfiguration('xml', xmlConf);
+// Pre/post-request scripts: syntax colouring only (no TS language service / worker).
+monaco.languages.register({ id: 'javascript' });
+monaco.languages.setMonarchTokensProvider('javascript', jsLang);
+monaco.languages.setLanguageConfiguration('javascript', jsConf);
 monaco.languages.register({ id: 'graphql' });
 monaco.languages.setMonarchTokensProvider('graphql', gqlLang);
 monaco.languages.setLanguageConfiguration('graphql', gqlConf);
@@ -138,7 +143,7 @@ function ensureTheme(): void {
 // ---------- Editor ----------
 export interface CreateOptions {
   doc: string;
-  mode: string; // body mode ('json' | 'xml' | 'text') or 'graphql'; 'json' for GraphQL variables
+  mode: string; // body mode ('json' | 'xml' | 'text'), 'graphql', 'javascript' (scripts); 'json' for GraphQL variables
   label: string;
   onChange: (text: string) => void;
   /** Ctrl/Cmd+Enter inside the editor (Send). */
@@ -180,7 +185,7 @@ function refresh(view: BodyView, schema?: gqlSchema.GraphQLSchema): void {
 let seq = 0;
 export function create(parent: HTMLElement, opts: CreateOptions): BodyView {
   ensureTheme();
-  const lang = opts.mode === 'graphql' ? 'graphql' : languageFor(opts.mode) === 'text' ? 'plaintext' : languageFor(opts.mode);
+  const lang = opts.mode === 'graphql' || opts.mode === 'javascript' ? opts.mode : languageFor(opts.mode) === 'text' ? 'plaintext' : languageFor(opts.mode);
   const uri = monaco.Uri.parse(`inmemory://plainwire/${++seq}.${lang}`);
   const model = monaco.editor.createModel(opts.doc, lang, uri);
   const fontFamily = getComputedStyle(document.body).getPropertyValue('--vscode-editor-font-family').trim() || undefined;

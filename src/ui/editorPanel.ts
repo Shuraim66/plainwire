@@ -60,6 +60,8 @@ interface HistoryEntry {
   tlsWarning?: string;
   /** console output of pre/post scripts (redacted). */
   scriptLogs?: string[];
+  /** The request has pre/post scripts: the Script logs tab is shown even when nothing was logged. */
+  scriptsRan?: boolean;
   /** One-line summary of the pre-run phase (request paths only, no values). */
   preRun?: string;
 }
@@ -418,7 +420,9 @@ export class RequestPanel {
     if (x.captured?.length || x.preRun?.ran.length) this.env.notifyChanged();
     if (this.inflight !== ctrl) return; // superseded
     this.inflight = undefined;
-    const hasExpect = (!!req.expect && (req.expect.status !== undefined || req.expect.maxTimeMs !== undefined || !!req.expect.assertions?.length)) || !!req.capture?.length;
+    const hasScripts = !!(req.scripts?.pre || req.scripts?.post);
+    // Script-only requests show Tests too (pw.test results and script errors are checks).
+    const hasExpect = (!!req.expect && (req.expect.status !== undefined || req.expect.maxTimeMs !== undefined || !!req.expect.assertions?.length)) || !!req.capture?.length || (hasScripts && x.expect.checks.length > 0);
     const entry: HistoryEntry = {
       at: new Date().toLocaleTimeString(),
       method: x.method,
@@ -431,6 +435,7 @@ export class RequestPanel {
     };
     if (x.tlsWarning) entry.tlsWarning = x.tlsWarning;
     if (x.scriptLogs?.length) entry.scriptLogs = x.scriptLogs;
+    if (hasScripts) entry.scriptsRan = true;
     if (x.preRun && (x.preRun.ran.length || x.preRun.skipped.length || x.preRun.cookiesCleared)) entry.preRun = preRunSummary(x.preRun);
     const max = Math.max(1, vscode.workspace.getConfiguration('plainwire').get<number>('historySize', 20));
     this.history.unshift(entry);

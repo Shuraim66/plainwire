@@ -204,3 +204,8 @@ details.grpc-def summary { cursor: pointer; padding: 2px 0; }
 .prerun-row input.num { width: 5em; }
 .prerun-note { max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 pre.script-logs { margin: 0; padding: 8px; white-space: pre-wrap; }
+/* Scripts tab: full-width code editors */
+.scripts { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+.scripts .script-block { width: 100%; }
+.scripts .cm-host.script-host { width: 100%; height: 220px; box-sizing: border-box; }
+.scripts .script-area { width: 100%; box-sizing: border-box; }

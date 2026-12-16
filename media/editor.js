@@ -308,21 +308,30 @@
       ['settings', 'Settings', ''],
     ];
   }
-  // Pre/post-request JavaScript (docs/SCRIPTING.md). Plain textareas; empty removes the script.
+  // Pre/post-request JavaScript (docs/SCRIPTING.md). Full-width code editors (Monaco, JavaScript colouring,
+  // VS Code theme); plain textareas when the editor bundle is not available. Empty removes the script.
   function scriptsEditor() {
+    const setScript = (key, v) => {
+      const sc = Object.assign({}, req.scripts || {});
+      if (v) sc[key] = v; else delete sc[key];
+      if (sc.pre || sc.post) req.scripts = sc; else delete req.scripts;
+      refreshCounts();
+    };
     const area = (key, label, ph) => {
+      const value = (req.scripts && req.scripts[key]) || '';
+      if (CM) {
+        const host = codeEditor(value, 'javascript', label, (v) => setScript(key, v));
+        host.classList.add('script-host');
+        host.setAttribute('data-script', key);
+        return h('div', { class: 'script-block' }, h('div', { class: 'label' }, label), host, value ? null : h('div', { class: 'muted small mono' }, 'Example: ' + ph));
+      }
       const ta = h('textarea', { class: 'script-area', 'data-script': key, rows: '10', spellcheck: 'false', placeholder: ph, 'aria-label': label });
-      ta.value = (req.scripts && req.scripts[key]) || '';
-      ta.addEventListener('input', () => {
-        const sc = Object.assign({}, req.scripts || {});
-        if (ta.value) sc[key] = ta.value; else delete sc[key];
-        if (sc.pre || sc.post) req.scripts = sc; else delete req.scripts;
-        changed();
-      });
-      return h('div', { class: 'script-block' }, h('div', { class: 'hint' }, label), ta);
+      ta.value = value;
+      ta.addEventListener('input', () => { setScript(key, ta.value); scheduleSave(); });
+      return h('div', { class: 'script-block' }, h('div', { class: 'label' }, label), ta);
     };
     return h('div', { class: 'scripts' },
-      h('div', { class: 'hint' }, 'JavaScript with pw.variables, pw.request, pw.response, pw.test and pw.expect. Runs in a sandbox with no file, network or process access, 1 s limit. A pre-request error stops the send. Not run by the CLI.'),
+      h('div', { class: 'hint' }, 'JavaScript with pw.variables, pw.request, pw.response, pw.test and pw.expect. Runs in a sandbox with no file, network or process access, 1 s limit. A pre-request error stops the send. Results show in the response panel: pw.test results under Tests, console.log output under Logs. Not run by the CLI.'),
       area('pre', 'Pre-request script', "pw.variables.set('ts', String(Date.now()));"),
       area('post', 'Post-request script', "pw.test('ok', () => pw.response.to.have.status(200));"));
   }
@@ -1966,15 +1975,17 @@
     const respTabs = [['body', 'Body', ''], ['headers', 'Headers', r.headers.length || '']];
     if (tests) respTabs.push(['tests', 'Tests', `${testsPassedCount(tests)}/${tests.checks.length + 1}`]);
     const logs = Array.isArray(lastEntry.scriptLogs) ? lastEntry.scriptLogs : [];
-    if (logs.length) respTabs.push(['logs', 'Logs', logs.length]);
-    const tab = (ui.respTab === 'tests' && !tests) || (ui.respTab === 'logs' && !logs.length) ? 'body' : ui.respTab;
+    const showLogs = logs.length > 0 || !!lastEntry.scriptsRan;
+    if (showLogs) respTabs.push(['logs', 'Script logs', logs.length || '']);
+    const tab = (ui.respTab === 'tests' && !tests) || (ui.respTab === 'logs' && !showLogs) ? 'body' : ui.respTab;
     const tabsEl = subtabs(respTabs, tab, (t) => { ui.respTab = t; persist(); renderResponse(); });
     if (tab === 'body' && !r.error && !r.binary) {
       tabsEl.append(h('span', { class: 'grow' }), seg([['pretty', 'Pretty'], ['raw', 'Raw']], ui.respMode, (m) => { ui.respMode = m; persist(); renderResponse(); }, 'Body view'));
     }
     let content;
     if (tab === 'tests') content = testsView(r, tests);
-    else if (tab === 'logs') content = h('pre', { class: 'script-logs mono' }, logs.map(String).join('\n'));
+    else if (tab === 'logs') content = h('div', null, h('p', { class: 'muted small' }, 'console.log output from the pre-request [pre] and post-request [post] scripts. pw.test results are under Tests.'),
+      logs.length ? h('pre', { class: 'script-logs mono' }, logs.map(String).join('\n')) : h('p', { class: 'muted' }, 'The scripts logged nothing.'));
     else if (tab === 'headers') {
       content = h('table', { class: 'grid' }, h('tbody', null, r.headers.map(([k, v]) => h('tr', null, h('td', { class: 'hk mono' }, k), h('td', { class: 'mono' }, v)))));
     } else content = responseBody(r);

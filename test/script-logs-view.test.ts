@@ -40,4 +40,20 @@ describe('script logs are shown', () => {
     expect(pre?.querySelector('i')).toBeNull();
     await h.close();
   });
+  it('a request with scripts shows a labelled Script logs tab even when nothing was logged', async () => {
+    const h = await loadWebview();
+    await h.post({ type: 'load', request: httpRequest({ scripts: { post: 'pw.test("a", () => {})' } }), file: 'a.json' });
+    const response = { ok: true, status: 200, statusText: 'OK', timeMs: 1, sizeBytes: 2, headers: [], contentType: 'application/json', body: '{}', binary: false, truncated: false };
+    const tests = { passed: true, statusPassed: true, expectedStatus: '2xx', checks: [{ label: 'post-request test: a', passed: true, expected: 'pass', received: 'pass' }] };
+    await h.post({ type: 'response', entry: { at: 'now', method: 'GET', url: 'u', env: null, tests, response, scriptsRan: true }, history: [], missing: [] });
+    const btn = (t: string) => [...h.document.querySelectorAll('#resp .subtabs .st')].find((b) => b.getAttribute('data-tab') === t) as unknown as { click(): void; textContent: string };
+    expect(btn('logs').textContent).toContain('Script logs');
+    btn('logs').click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.text()).toContain('The scripts logged nothing.');
+    btn('tests').click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.text()).toContain('post-request test: a');
+    await h.close();
+  });
 });
