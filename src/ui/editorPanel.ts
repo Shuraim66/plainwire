@@ -60,6 +60,7 @@ interface HistoryEntry {
 /** Sidebar Activity log (set by activate); every send from an editor is recorded there. */
 let activityLog: ActivityLog | undefined;
 export function setActivityLog(log: ActivityLog | undefined): void { activityLog = log; }
+export function getActivityLog(): ActivityLog | undefined { return activityLog; }
 
 export class RequestPanel {
   private static panels = new Map<string, RequestPanel>();
@@ -417,11 +418,27 @@ export class RequestPanel {
     if (!prep.ok) { this.pushEvent({ at: Date.now(), kind: 'error', text: sessionRedactor.redact(prep.error) }); this.postStreamState(); return; }
     this.streamInfo = { kind: 'graphql-ws', tlsOff: !prep.value.verifyTls };
     this.gqlWs?.dispose();
+    const logGql = this.streamActivity(saved, 'GQL-SUB', prep.value.url);
     this.gqlWs = new GqlWsSession(sessionRedactor, {
       onEvent: (e) => this.pushEvent(e),
-      onState: (st, info) => { this.streamState = st; if (info?.protocol) this.streamInfo.protocol = info.protocol; this.postStreamState(); },
+      onState: (st, info) => { logGql(st); this.streamState = st; if (info?.protocol) this.streamInfo.protocol = info.protocol; this.postStreamState(); },
     });
     this.gqlWs.start(prep.value, { query: q.text, ...(variables ? { variables } : {}) });
+  }
+
+  /** Activity entry for a stream: once when it opens, or once when it closes without opening (error). */
+  private streamActivity(req: ApiRequest, method: string, url: string): (st: StreamState) => void {
+    const started = Date.now();
+    let logged = false;
+    let opened = false;
+    const env = this.env.active ?? null;
+    return (st) => {
+      if (logged) return;
+      if (st === 'open') opened = true;
+      if (st !== 'open' && !(st === 'closed' && !opened)) return;
+      logged = true;
+      void activityLog?.add({ at: new Date(started).toISOString(), file: this.file, name: req.name, method, url: sessionRedactor.redact(url), status: opened ? (method === 'SSE' || method === 'GRPC' ? 200 : 101) : 0, timeMs: Date.now() - started, error: !opened, env, source: 'stream' });
+    };
   }
 
   private async connect(req: ApiRequest): Promise<void> {
@@ -465,10 +482,12 @@ export class RequestPanel {
     if (req.protocol === 'grpc') return this.grpcInvoke(req, p, maps);
     const kind = req.protocol as 'websocket' | 'sse' | 'socketio';
     this.streamInfo = { kind, tlsOff: !p.verifyTls };
+    const logOpen = this.streamActivity(req, kind === 'websocket' ? 'WS' : kind === 'sse' ? 'SSE' : 'SIO', p.url);
     if (!p.verifyTls) this.pushEvent({ at: Date.now(), kind: 'error', text: `\u26a0 ${TLS_OFF_WARNING}` });
     const handlers = {
       onEvent: (e: TimelineEvent) => this.pushEvent(e),
       onState: (st: StreamState, info?: { protocol?: string; status?: number }) => {
+        logOpen(st);
         this.streamState = st;
         if (info?.protocol) this.streamInfo.protocol = info.protocol;
         this.postStreamState();
@@ -555,9 +574,11 @@ export class RequestPanel {
     this.sse?.dispose();
     this.sio?.dispose();
     this.grpc?.dispose();
+    const logOpen = this.streamActivity(req, 'GRPC', p.url);
     this.grpc = new Session(sessionRedactor, {
       onEvent: (e) => this.pushEvent(e),
       onState: (st, info) => {
+        logOpen(st);
         this.streamState = st;
         if (info?.protocol) this.streamInfo.protocol = info.protocol;
         this.postStreamState();

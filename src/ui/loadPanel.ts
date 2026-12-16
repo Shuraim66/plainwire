@@ -5,6 +5,7 @@
 import * as vscode from 'vscode';
 import { LOAD_CAPS } from '../load/caps';
 import { highLoadWarning, LoadProfile, PROFILE_KINDS, ProfileKind, schedule, validateProfile } from '../load/profile';
+import { getActivityLog } from './editorPanel';
 import { LoadReport, needsConfirmation, runLoad, targetOrigins } from '../load/engine';
 import { RunItem } from '../runner/runner';
 import { sendRequest } from '../http/send';
@@ -97,6 +98,9 @@ export class LoadPanel {
       return fail(sessionRedactor.redact((e as Error).message));
     }
     this.running = false;
+    // One Activity entry per load run (not per request: a run can send up to 1,000,000).
+    const first = this.items.find((i) => i.request && !isStreaming(i.request));
+    if (first) void getActivityLog()?.add({ at: new Date().toISOString(), file: first.file, name: `Load: ${this.title} (${report.requests} requests, ${report.vus} VUs)`, method: 'LOAD', url: '', status: report.errors ? 0 : 200, timeMs: report.latencyMs.mean, error: report.errors > 0, env: this.env.active ?? null, source: 'load' });
     this.post({ type: 'report', report: { ...report, topErrors: report.topErrors.map((x) => ({ ...x, reason: sessionRedactor.redact(x.reason) })) } });
   }
 

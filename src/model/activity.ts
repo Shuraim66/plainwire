@@ -18,6 +18,8 @@ export interface ActivityEntry {
   timeMs: number;
   error: boolean;
   env: string | null;
+  /** Where the send came from; omitted = the request editor. */
+  source?: 'runner' | 'load' | 'stream';
 }
 
 export const ACTIVITY_MAX = 200;
@@ -44,6 +46,7 @@ export function filterActivity(list: ActivityEntry[], query: string): ActivityEn
       return /^[1-5]xx$/.test(v) ? s.length === 3 && s[0] === v[0] : s === v;
     }
     if (k === 'method') return e.method.toLowerCase() === v;
+    if (k === 'source') return (e.source ?? 'editor') === v;
     if (k === 'env') return (e.env ?? '').toLowerCase().includes(v);
     if (!k && t === 'error') return e.error || e.status >= 400 || e.status === 0;
     return [e.name, e.url, e.file, e.method].some((x) => x.toLowerCase().includes(t));
@@ -55,7 +58,7 @@ export function describeActivity(e: ActivityEntry, now = new Date()): string {
   const d = new Date(e.at);
   const sameDay = d.toDateString() === now.toDateString();
   const when = sameDay ? d.toLocaleTimeString() : d.toLocaleString();
-  return `${e.status || 'ERR'} · ${Math.round(e.timeMs)} ms · ${when}`;
+  return `${e.source ? `[${e.source}] ` : ''}${e.status || 'ERR'} · ${Math.round(e.timeMs)} ms · ${when}`;
 }
 
 /** Validate entries read back from storage (untrusted shape). */
@@ -65,5 +68,6 @@ export function sanitizeActivity(raw: unknown): ActivityEntry[] {
   return raw.filter((x) => x && typeof x === 'object' && typeof x.id === 'number' && typeof x.file === 'string').slice(0, ACTIVITY_MAX).map((x) => ({
     id: x.id, at: str(x.at), file: x.file, name: str(x.name), method: str(x.method), url: str(x.url),
     status: typeof x.status === 'number' ? x.status : 0, timeMs: typeof x.timeMs === 'number' ? x.timeMs : 0, error: x.error === true, env: typeof x.env === 'string' ? x.env : null,
+    ...(x.source === 'runner' || x.source === 'load' || x.source === 'stream' ? { source: x.source } : {}),
   }));
 }

@@ -31,7 +31,7 @@ import { authCodeOptions, refreshTokenStore } from './ui/authCodeHost';
 import { BUILTIN_TRUSTED_HOSTNAMES, collectUntrusted } from './security/hostTrust';
 import { EnvManager } from './ui/env';
 import { isVariableSource } from './model/environments';
-import { RequestPanel, setActivityLog } from './ui/editorPanel';
+import { RequestPanel, setActivityLog, getActivityLog } from './ui/editorPanel';
 import { assertSafeTarget, isInside } from './model/safefs';
 import { CurlParseError, parseCurl, scrubCurlSecrets } from './curl';
 import { parseDotenv, VarMap } from './model/variables';
@@ -983,7 +983,10 @@ export function activate(ctx: vscode.ExtensionContext): void {
       cookieJar: cj?.jar,
       onCookiesChanged: cj?.changed,
       isCancelled: () => cancelled,
-      onResult: (r) => panel.add(iterations > 1 ? { ...r, label: `#${r.iteration} ${r.label}` } : r),
+      onResult: (r) => {
+        panel.add(iterations > 1 ? { ...r, label: `#${r.iteration} ${r.label}` } : r);
+        if (!r.skipped) void getActivityLog()?.add({ at: new Date().toISOString(), file: r.file, name: r.label, method: r.method, url: r.url, status: r.status, timeMs: r.timeMs, error: !r.passed, env: env.active ?? null, source: 'runner' });
+      },
       tokenCache: sessionTokenCache,
       redactor: sessionRedactor,
       readFile,

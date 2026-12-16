@@ -89,3 +89,20 @@ describe('activity view', () => {
     expect(title).toEqual(['plainwire.activity.filter', 'plainwire.activity.clearFilter', 'plainwire.activity.clear']);
   });
 });
+
+describe('activity sources (runner, load, stream)', () => {
+  it('source is kept by sanitize, filterable with source:, and shown in the description', async () => {
+    const A = await import('../src/model/activity');
+    let list: any[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const base = { at: new Date().toISOString(), file: 'a.json', name: 'a', method: 'GET', url: 'http://x', status: 200, timeMs: 3, error: false, env: null };
+    list = A.addActivity(list, base);
+    list = A.addActivity(list, { ...base, method: 'WS', status: 101, source: 'stream' });
+    list = A.addActivity(list, { ...base, source: 'runner' });
+    list = A.addActivity(list, { ...base, method: 'LOAD', source: 'load' });
+    const clean = A.sanitizeActivity(JSON.parse(JSON.stringify([...list, { ...list[0], id: 99, source: 'evil' }])));
+    expect(clean.map((e) => e.source)).toEqual(['load', 'runner', 'stream', undefined, undefined]);
+    expect(A.filterActivity(clean, 'source:stream').map((e) => e.method)).toEqual(['WS']);
+    expect(A.filterActivity(clean, 'source:editor')).toHaveLength(2);
+    expect(A.describeActivity(clean[2])).toMatch(/^\[stream\] 101/);
+  });
+});
