@@ -74,6 +74,13 @@ function convertAuth(a: Any, warn: (m: string) => void, name: string): RequestAu
     return { type: 'none', ...{ __apikey: authParams(a, 'apikey') } } as Any;
   }
   if (type === 'oauth2') return convertOAuth2(a, warn, name);
+  if (type === 'ntlm') {
+    const p = authParams(a, 'ntlm');
+    const out: RequestAuth = { type: 'ntlm', username: p.username ?? '', password: p.password ?? '' };
+    if (p.domain) out.domain = p.domain;
+    if (p.workstation) out.workstation = p.workstation;
+    return out;
+  }
   warn(`"${name}": auth type "${type}" is not supported yet; imported with no auth.`);
   return { type: 'none' };
 }

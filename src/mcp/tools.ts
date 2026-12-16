@@ -22,7 +22,7 @@ import { DYNAMIC_VARS, parseDotenv, looksSecret, substitute, VarMap } from '../m
 import { isInside } from '../model/safefs';
 import { Redactor, REDACTED } from '../security/redact';
 import { extractOrigin, isBuiltinTrusted } from '../security/hostTrust';
-import { sendRequest, redirectHop, Sender, ResponseData } from '../http/send';
+import { sendRequest, redirectHop, Sender, ResponseData, singleConnectionDispatcher } from '../http/send';
 import { executeRequest, errorResponse } from '../auth/execute';
 import { TokenCache } from '../auth/oauth2';
 import { CookieJar } from '../http/cookies';
@@ -196,7 +196,7 @@ export class PlainwireTools {
     if (proto && proto !== 'http') throw new ToolError(`${proto} requests are not supported over MCP yet (HTTP and GraphQL only).`);
     const maps = this.maps(typeof args.environment === 'string' ? args.environment : undefined);
     this.registerAuth(req, maps);
-    const x = await executeRequest(req, maps, this.gatedSender(), { timeoutMs: this.cfg.timeoutMs ?? 30000, cache: this.tokenCache, redactor: this.redactor, cookieJar: this.cookieJar, onCookiesChanged: () => this.registerCookies(), preRun: { load: this.preRunLoad(maps), state: new Map() } });
+    const x = await executeRequest(req, maps, this.gatedSender(), { timeoutMs: this.cfg.timeoutMs ?? 30000, cache: this.tokenCache, redactor: this.redactor, cookieJar: this.cookieJar, onCookiesChanged: () => this.registerCookies(), preRun: { load: this.preRunLoad(maps), state: new Map() }, ntlmDispatcher: singleConnectionDispatcher });
     if (x.missingVars.length) return { sent: false, error: 'Unresolved variables: ' + x.missingVars.join(', ') + '. Nothing was sent.' };
     return { sent: !x.notSent, method: x.method, url: x.url, response: this.shapeResponse(x.response), expect: x.expect, warning: x.tlsWarning, scriptLogs: x.scriptLogs, preRun: x.preRun };
   }

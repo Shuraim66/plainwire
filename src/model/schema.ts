@@ -57,6 +57,8 @@ export type RequestAuth =
   | { type: 'bearer'; token: string; prefix?: string }
   | AwsV4Auth
   | { type: 'digest'; username: string; password: string }
+  /** NTLMv2 (Windows / IIS). username may be DOMAIN\\user when domain is empty. */
+  | { type: 'ntlm'; username: string; password: string; domain?: string; workstation?: string }
   | OAuth2Auth
   /** Use the nearest folder's auth (_folder.json, src/model/folderSettings.ts). Resolved before sending. */
   | { type: 'inherit' };
@@ -636,6 +638,12 @@ export function parseAuth(v: unknown): RequestAuth {
     }
     case 'digest':
       return { type: 'digest', username: str(o.username), password: str(o.password) };
+    case 'ntlm': {
+      const a: RequestAuth = { type: 'ntlm', username: str(o.username), password: str(o.password) };
+      if (o.domain) a.domain = str(o.domain);
+      if (o.workstation) a.workstation = str(o.workstation);
+      return a;
+    }
     case 'oauth2': {
       const grant = str(o.grant, 'client_credentials');
       if (grant !== 'client_credentials' && grant !== 'authorization_code') throw new FormatError(`unsupported oauth2 grant "${grant}"`);
@@ -872,6 +880,11 @@ export function serializeRequest(req: ApiRequest): string {
       break;
     case 'inherit':
       auth = { type: 'inherit' };
+      break;
+    case 'ntlm':
+      auth = { type: 'ntlm', username: req.auth.username, password: req.auth.password };
+      if (req.auth.domain) auth.domain = req.auth.domain;
+      if (req.auth.workstation) auth.workstation = req.auth.workstation;
       break;
     default:
       auth = { type: 'none' };

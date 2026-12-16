@@ -195,6 +195,10 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 	b := build.BuildWithFiles(it.Request, o.Maps, o.ReadFile)
 	r.Method, r.URL = b.Method, b.URL
 	_, r.Expected = CheckStatus(it.Request, 0, true)
+	if it.Request.Auth.Type == "ntlm" {
+		r.Reason = "NTLM auth is not supported by the CLI yet; nothing was sent (send it from VS Code)"
+		return r
+	}
 
 	var checkHost func(*url.URL) error
 	if o.Hosts != nil {

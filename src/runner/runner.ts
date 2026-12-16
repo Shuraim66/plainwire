@@ -7,6 +7,7 @@
  */
 import { ApiRequest, isStreaming } from '../model/schema';
 import type { PreRunState } from '../prerun/prerun';
+import { singleConnectionDispatcher } from '../http/send';
 import type { PreRunReport } from '../auth/execute';
 import { VarMap } from '../model/variables';
 import { ResponseData, Sender } from '../http/send';
@@ -136,7 +137,7 @@ export async function runCollection(
     } else if ((blocked = await gate(it.request)) !== undefined) {
       r = { label: it.label, file: it.file, method: it.request.method, url: redactor.redact(it.request.url), status: 0, expected: '-', passed: false, timeMs: 0, message: redactor.redact(blocked) };
     } else {
-      const x = await executeRequest(it.request, maps, send, { timeoutMs: opts.timeoutMs, cache: tokenCache, redactor, cookieJar: opts.cookieJar, onCookiesChanged: opts.onCookiesChanged, readFile: opts.readFile, captured, authCode: opts.authCode, preRun });
+      const x = await executeRequest(it.request, maps, send, { timeoutMs: opts.timeoutMs, cache: tokenCache, redactor, cookieJar: opts.cookieJar, onCookiesChanged: opts.onCookiesChanged, readFile: opts.readFile, captured, authCode: opts.authCode, preRun, ntlmDispatcher: singleConnectionDispatcher });
       const res = x.response;
       const check = checkStatus(it.request, res);
       const msgs: string[] = [];

@@ -21,6 +21,7 @@ import { runScript, ScriptResult } from '../script/sandbox';
 import { looksSecret } from '../model/variables';
 import type { AssertionCheck } from '../assert/evaluate';
 import { shouldRun, PreRunState } from '../prerun/prerun';
+import { authenticateMessage, negotiateMessage, parseChallenge } from './ntlm';
 import { digestAuthorization, digestUri, pickDigestChallenge, signAwsV4 } from './sign';
 
 export interface ExecuteOptions {
@@ -51,6 +52,8 @@ export interface ExecuteOptions {
    * last-run times for "once" / "everyMins" (memory only).
    */
   preRun?: { load: (rel: string) => ApiRequest; state: PreRunState; now?: () => number };
+  /** NTLM: creates a one-connection keep-alive dispatcher (send.ts singleConnectionDispatcher). Without it NTLM requests are not sent. */
+  ntlmDispatcher?: (verifyTls: boolean, tls?: SendOptions['tls']) => Promise<{ close?: () => Promise<void> }>;
   authCode?: {
     openBrowser: (url: string) => Promise<boolean>;
     refreshTokens?: RefreshTokenStore;
@@ -231,11 +234,12 @@ async function executeOne(req: ApiRequest, maps: VarMap[], send: Sender, opts: E
     ? { accessKeyId: sub(a.accessKeyId).trim(), secretAccessKey: sub(a.secretAccessKey), sessionToken: sub(a.sessionToken) || undefined, region: sub(a.region).trim(), service: sub(a.service).trim() }
     : undefined;
   const digest = a.type === 'digest' ? { username: sub(a.username), password: sub(a.password) } : undefined;
+  const ntlm = a.type === 'ntlm' ? { username: sub(a.username), password: sub(a.password), domain: sub(a.domain), workstation: sub(a.workstation) } : undefined;
   const cc = st.clientCert;
   const ccPaths = cc ? { cert: sub(cc.cert).trim(), key: sub(cc.key).trim(), pfx: sub(cc.pfx).trim(), ca: sub(cc.ca).trim() } : undefined;
   const passphrase = cc?.passphrase ? sub(cc.passphrase) : undefined;
   // Register secrets before anything can echo them.
-  for (const v of [aws?.secretAccessKey, aws?.sessionToken, digest?.password, passphrase]) if (v) redactor.add(v);
+  for (const v of [aws?.secretAccessKey, aws?.sessionToken, digest?.password, ntlm?.password, passphrase]) if (v) redactor.add(v);
   const finish = (raw: ResponseData, notSent: boolean): ExecuteResult => {
     // Evaluate on the raw response, then redact the outputs (contract section 2).
     const ar = { status: raw.status, headers: raw.headers, bodyText: raw.body, timeMs: raw.timeMs, error: raw.error };
@@ -292,6 +296,25 @@ async function executeOne(req: ApiRequest, maps: VarMap[], send: Sender, opts: E
       return finish(errorResponse(`AWS Signature v4 signing failed: ${(e as Error).message} Nothing was sent.`), true);
     }
     return finish(await send(built, sendOpts), false);
+  }
+  if (ntlm) {
+    if (built.headers.some(([k]) => k.toLowerCase() === 'authorization')) return finish(errorResponse('NTLM auth: remove the Authorization header (NTLM sets it). Nothing was sent.'), true);
+    if (!opts.ntlmDispatcher) return finish(errorResponse('NTLM auth needs a dedicated connection and is not available here (VS Code editor and runner only). Nothing was sent.'), true);
+    let d: { close?: () => Promise<void> };
+    try { d = await opts.ntlmDispatcher(sendOpts.verifyTls !== false, sendOpts.tls); } catch (e) { return finish(errorResponse(`NTLM: ${(e as Error).message} Nothing was sent.`), true); }
+    try {
+      // Same connection for all legs; redirects are not followed between legs.
+      const leg = { ...sendOpts, tls: undefined, dispatcher: d, followRedirects: false };
+      const first = await send({ ...built, headers: [...built.headers, ['Authorization', `NTLM ${negotiateMessage()}`]] }, leg);
+      if (first.error || first.status !== 401) return finish(first, false);
+      const ch = parseChallenge(first.headers.filter(([k]) => k.toLowerCase() === 'www-authenticate').map(([, v]) => v));
+      if ('error' in ch) return finish({ ...first, error: `NTLM: ${ch.error}.` }, false);
+      const t3 = authenticateMessage(ch, ntlm.username, ntlm.password, ntlm.domain, ntlm.workstation);
+      const second = await send({ ...built, headers: [...built.headers, ['Authorization', `NTLM ${t3}`]] }, { ...leg, followRedirects: sendOpts.followRedirects });
+      return finish({ ...second, timeMs: second.timeMs + first.timeMs }, false);
+    } finally {
+      void d.close?.().catch(() => undefined);
+    }
   }
   if (digest) {
     const userAuth = built.headers.some(([k]) => k.toLowerCase() === 'authorization');

@@ -66,6 +66,7 @@ function pmAuth(r: ApiRequest, warn: (m: string) => void): Record<string, unknow
       return { type: 'bearer', bearer: kv({ token: a.token }) };
     case 'awsv4': return { type: 'awsv4', awsv4: kv({ accessKey: a.accessKeyId, secretKey: a.secretAccessKey, region: a.region, service: a.service, sessionToken: a.sessionToken }) };
     case 'inherit': return undefined;
+    case 'ntlm': return { type: 'ntlm', ntlm: kv({ username: a.username, password: a.password, domain: a.domain, workstation: a.workstation }) };
     case 'oauth2': return { type: 'oauth2', oauth2: kv({ grant_type: a.grant === 'client_credentials' ? 'client_credentials' : 'authorization_code', accessTokenUrl: a.tokenUrl, authUrl: a.authUrl, clientId: a.clientId, clientSecret: a.clientSecret, scope: a.scope, client_authentication: a.clientAuth === 'body' ? 'body' : 'header' }) };
   }
 }
@@ -197,7 +198,7 @@ export function exportOpenApi(root: ExportFolder, vars: Record<string, string> =
       const name = `oauth2_${a.grant}`;
       schemes[name] = { type: 'oauth2', flows: a.grant === 'client_credentials' ? { clientCredentials: { tokenUrl: a.tokenUrl, scopes: {} } } : { authorizationCode: { authorizationUrl: a.authUrl ?? '', tokenUrl: a.tokenUrl, scopes: {} } } };
       op.security = [{ [name]: (a.scope ?? '').split(/\s+/).filter(Boolean) }];
-    } else if (a.type === 'awsv4') warn(`"${r.name}": AWS SigV4 auth has no OpenAPI security scheme; not exported.`);
+    } else if (a.type === 'awsv4' || a.type === 'ntlm') warn(`"${r.name}": ${a.type === 'ntlm' ? 'NTLM' : 'AWS SigV4'} auth has no OpenAPI security scheme; not exported.`);
     lossNotes(r, 'OpenAPI', warn, { scripts: false, status: true });
     paths[oaPath][method] = op;
   });

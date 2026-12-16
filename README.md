@@ -17,7 +17,7 @@ No account. No sign-in. No telemetry. Works fully offline. Free core, forever - 
 
 - **Files, not a database.** One readable JSON file per request under `plainwire/` (configurable); folders are collections. Diff them, review them in pull requests, commit them next to the code they test.
 - **Full request editor**: params, headers, body (JSON, text, XML, form, multipart with files, binary file, GraphQL), and a pretty-printed, highlighted response view.
-- **Auth**: basic, bearer (API keys go in a header), OAuth2 (client credentials, authorization code + PKCE with a loopback redirect), AWS SigV4, Digest, and client certificates (mTLS).
+- **Auth**: basic, bearer (API keys go in a header), OAuth2 (client credentials, authorization code + PKCE with a loopback redirect), AWS SigV4, Digest, NTLM (NTLMv2), inherited folder auth, and client certificates (mTLS, also for gRPC).
 - **Environments** with `{{variables}}`; secrets live in `.env` files that stay out of git.
 - **Protocols**: HTTP, GraphQL (schema explorer and autocomplete), WebSocket, Server-Sent Events, Socket.IO, gRPC (unary and server streaming, proto files or reflection).
 - **Tests and chaining**: status, header and JSONPath assertions; capture values from one response into the next request.
@@ -194,6 +194,7 @@ clear error instead of sending them unauthenticated. Full contract: [docs/SCHEMA
 
 - **SigV4** signs the final method, URL, headers and body bytes on send (optional `sessionToken`). Plainwire never reads `~/.aws` or any credential chain.
 - **Digest** answers one 401 Digest challenge (SHA-256 or MD5, `qop=auth`) and retries once. The password is never sent.
+- **NTLM** (NTLMv2 only) runs the negotiate and authenticate handshake on one dedicated connection. Username can be `DOMAIN\\user`, or fill in Domain. The password should be a `{{VAR}}` from `.env`. The Go CLI does not support NTLM yet: it reports the request and sends nothing.
 - **Client certificates** (mutual TLS): PEM `cert` + `key` or a `pfx`, an optional `passphrase` (use a `{{var}}`) and an optional extra `ca` added to the system roots, so verification stays on. Paths work like file uploads (inside the workspace, or confirmed).
 - All three work in the editor, Run Collection and the CLI. Streaming requests refuse them with a clear message. Details: [docs/AUTH_SIGV4_DIGEST_MTLS.md](docs/AUTH_SIGV4_DIGEST_MTLS.md).
 

@@ -416,6 +416,9 @@ func parseAuth(v any) (Auth, error) {
 	case "inherit":
 		// Resolved from _folder.json before sending (discover.ApplyFolderSettings).
 		return Auth{Type: "inherit"}, nil
+	case "ntlm":
+		// Parsed so the file loads; the CLI does not implement NTLM yet (runner reports it, nothing is sent).
+		return Auth{Type: "ntlm", Username: jsString(o["username"], ""), Password: jsString(o["password"], "")}, nil
 	case "basic":
 		return Auth{Type: "basic", Username: jsString(o["username"], ""), Password: jsString(o["password"], "")}, nil
 	case "digest":

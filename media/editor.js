@@ -8,7 +8,7 @@
     ['none', 'None'], ['json', 'JSON'], ['text', 'Text'], ['xml', 'XML'],
     ['form-urlencoded', 'Form'], ['form-data', 'Multipart'], ['graphql', 'GraphQL'], ['binary', 'File'],
   ];
-  const AUTH_TYPES = [['none', 'None'], ['inherit', 'Inherit'], ['basic', 'Basic'], ['bearer', 'Bearer'], ['digest', 'Digest'], ['awsv4', 'AWS SigV4'], ['oauth2', 'OAuth2']];
+  const AUTH_TYPES = [['none', 'None'], ['inherit', 'Inherit'], ['basic', 'Basic'], ['bearer', 'Bearer'], ['digest', 'Digest'], ['ntlm', 'NTLM'], ['awsv4', 'AWS SigV4'], ['oauth2', 'OAuth2']];
   const CERT_KEYS = ['cert', 'key', 'pfx', 'ca'];
   // Mirrors of src/model/schema.ts (ASSERTION_OPS, JSON_TYPES, PATH_RE); keep in sync.
   const ASSERT_OPS = {
@@ -858,13 +858,14 @@
       else if (t === 'awsv4') req.auth = { type: 'awsv4', accessKeyId: '', secretAccessKey: '', region: '', service: '' };
       else if (t === 'oauth2') req.auth = { type: 'oauth2', grant: 'client_credentials', tokenUrl: '', clientId: '', clientSecret: '', clientAuth: 'basic' };
       else if (t === 'inherit') req.auth = { type: 'inherit' };
+      else if (t === 'ntlm') req.auth = { type: 'ntlm', username: '', password: '' };
       else req.auth = { type: 'none' };
       scheduleSave(); renderRequest();
     }, 'Auth type'));
     const field = (label, key, type) => h('label', { class: 'row' }, h('span', { class: 'w' }, label),
       h('input', { type: type || 'text', class: 't grow mono', spellcheck: 'false', 'aria-label': label, value: a[key] || '', placeholder: key === 'token' || key === 'password' || key === 'clientSecret' || key === 'secretAccessKey' || key === 'sessionToken' ? 'use {{VAR}} from .env for secrets' : key === 'region' ? 'e.g. us-east-1' : key === 'service' ? 'e.g. execute-api, s3, lambda' : '', oninput: (e) => {
         const v = e.target.value;
-        if (!v && (key === 'scope' || key === 'audience' || key === 'redirectUri' || key === 'sessionToken')) delete a[key]; else a[key] = v;
+        if (!v && (key === 'scope' || key === 'audience' || key === 'redirectUri' || key === 'sessionToken' || key === 'domain' || key === 'workstation')) delete a[key]; else a[key] = v;
         scheduleSave();
       } }));
     if (a.type === 'inherit') {
@@ -873,6 +874,10 @@
         : ia ? `Uses ${ia.type} auth from ${ia.from === '/' ? 'the requests folder' : ia.from}/_folder.json.` : 'No folder above this request has auth in _folder.json: no auth is sent. Right-click a folder > Edit Folder Settings.'));
     }
     if (a.type === 'basic') out.append(field('Username', 'username'), field('Password', 'password', 'password'));
+    if (a.type === 'ntlm') {
+      out.append(field('Username', 'username'), field('Password', 'password', 'password'), field('Domain', 'domain'), field('Workstation', 'workstation'),
+        h('p', { class: 'muted' }, 'NTLMv2 only (no LM / NTLMv1). Username may be DOMAIN\\user when Domain is empty. The handshake uses one dedicated connection. Not supported by the Go CLI yet.'));
+    }
     if (a.type === 'bearer') {
       out.append(field('Token', 'token', 'password'));
       out.append(h('label', { class: 'row' }, h('span', { class: 'w' }, 'Prefix'),

@@ -54,7 +54,7 @@ func TestParseRequestRefused(t *testing.T) {
 		"newer":     `{"kind":"request","version":2}`,
 		"method":    `{"kind":"request","method":"TRACE"}`,
 		"body":      `{"kind":"request","body":{"type":"multipart-mixed"}}`,
-		"auth":      `{"kind":"request","auth":{"type":"ntlm"}}`,
+		"auth":      `{"kind":"request","auth":{"type":"kerberos"}}`,
 		"notreq":    `{"kind":"other"}`,
 		"badjson":   `{"kind":`,
 		"params":    `{"kind":"request","params":{}}`,

@@ -133,7 +133,7 @@ describe('malformed request files', () => {
     ['truncated.json', '{"kind":"request","name":"x"'],
     ['badmethod.json', '{"kind":"request","method":"FETCH"}'],
     ['badbody.json', '{"kind":"request","body":{"type":"multipart-mixed"}}'],
-    ['badauth.json', '{"kind":"request","auth":{"type":"ntlm"}}'],
+    ['badauth.json', '{"kind":"request","auth":{"type":"kerberos"}}'],
     ['badheaders.json', '{"kind":"request","headers":"nope"}'],
     ['future.json', '{"kind":"request","version":99}'],
     ['bom.json', '﻿{"kind":"request","name":"bom"}'],

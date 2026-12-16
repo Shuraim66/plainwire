@@ -364,3 +364,17 @@ func TestRequestSettings(t *testing.T) {
 		t.Fatalf("timeout: %+v", res)
 	}
 }
+
+func TestNTLMRefusedByCLI(t *testing.T) {
+	hit := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hit = true }))
+	defer srv.Close()
+	req, err := model.ParseRequest([]byte(`{"kind":"request","name":"n","method":"GET","url":"` + srv.URL + `","auth":{"type":"ntlm","username":"u","password":"p"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := Run(context.Background(), []discover.Item{{Label: "n", Name: "n", Request: req}}, Options{})
+	if hit || s.Failed != 1 || !strings.Contains(s.Results[0].Reason, "NTLM auth is not supported by the CLI") {
+		t.Fatalf("hit=%v %+v", hit, s.Results[0])
+	}
+}

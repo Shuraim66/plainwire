@@ -40,6 +40,8 @@ export interface SendOptions {
   verifyTls?: boolean;
   /** Client certificate (mTLS) and extra CA for this send. Contents never logged. */
   tls?: TlsMaterial;
+  /** A caller-owned undici dispatcher (NTLM: one keep-alive connection for the whole handshake). Not closed here. */
+  dispatcher?: unknown;
 }
 
 /** File contents read by the caller (settings.clientCert). */
@@ -155,6 +157,25 @@ export async function clientCertDispatcher(m: TlsMaterial, verifyTls: boolean): 
   return new Agent({ connect });
 }
 
+/**
+ * A one-connection keep-alive undici Agent (NTLM authenticates the TCP
+ * connection, so negotiate and authenticate must share it). TLS options as
+ * for a normal send. The caller closes it.
+ */
+export async function singleConnectionDispatcher(verifyTls: boolean, m?: TlsMaterial): Promise<{ close?: () => Promise<void> }> {
+  const Agent = await agentClass();
+  const connect: Record<string, unknown> = { rejectUnauthorized: verifyTls };
+  if (m) {
+    const tls = await import('node:tls');
+    if (m.pfx) connect.pfx = Buffer.from(m.pfx);
+    if (m.cert) connect.cert = Buffer.from(m.cert);
+    if (m.key) connect.key = Buffer.from(m.key);
+    if (m.passphrase) connect.passphrase = m.passphrase;
+    if (m.ca) connect.ca = [...tls.rootCertificates, Buffer.from(m.ca).toString('utf8')];
+  }
+  return new Agent({ connections: 1, pipelining: 1, keepAliveTimeout: 30_000, connect });
+}
+
 export const sendRequest: Sender = async (req, opts = {}) => {
   const started = performance.now();
   const ctrl = new AbortController();
@@ -172,7 +193,8 @@ export const sendRequest: Sender = async (req, opts = {}) => {
     let res: Response;
     const maxRedirects = opts.maxRedirects ?? MAX_REDIRECTS;
     const extra: Record<string, unknown> = {};
-    if (opts.tls) {
+    if (opts.dispatcher) extra.dispatcher = opts.dispatcher;
+    else if (opts.tls) {
       try {
         oneOff = await clientCertDispatcher(opts.tls, opts.verifyTls !== false);
       } catch (e) {

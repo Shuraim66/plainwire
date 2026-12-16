@@ -45,7 +45,7 @@ describe('request file format', () => {
     ['future version', '{"kind":"request","version":99}', /newer/],
     ['bad method', '{"kind":"request","method":"TRACE"}', /unsupported method/],
     ['bad body', '{"kind":"request","body":{"type":"multipart-mixed"}}', /unknown body type/],
-    ['bad auth', '{"kind":"request","auth":{"type":"ntlm"}}', /unknown auth type/],
+    ['bad auth', '{"kind":"request","auth":{"type":"kerberos"}}', /unknown auth type/],
     ['bad headers', '{"kind":"request","headers":{}}', /must be an array/],
   ])('rejects %s', (_n, text, re) => {
     expect(() => parseRequest(text)).toThrow(FormatError);

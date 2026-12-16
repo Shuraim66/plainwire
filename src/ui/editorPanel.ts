@@ -6,7 +6,7 @@ import { ApiRequest, normalizeRequest, serializeRequest } from '../model/schema'
 import { readRequest, writeRequest, scanFolder, flattenRequests } from '../model/store';
 import { buildRequest } from '../http/build';
 import { autoHeaders } from '../http/autoHeaders';
-import { ResponseData, sendRequest } from '../http/send';
+import { ResponseData, sendRequest, singleConnectionDispatcher } from '../http/send';
 import { storablePath, FileReader, makeFileReader } from '../http/files';
 import { uploadReader } from './uploads';
 import { introspectionRequest, parseIntrospectionResponse, SchemaCache } from '../graphql/introspect';
@@ -377,7 +377,7 @@ export class RequestPanel {
     const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
     // OAuth2 token (if any) comes from the in-memory session cache; everything returned is redacted.
     const cj = await jarFor(this.env.active);
-    const x = await executeRequest(req, maps, sendRequest, { timeoutMs, signal: ctrl.signal, cache: sessionTokenCache, redactor: sessionRedactor, allowUnresolved, cookieJar: cj?.jar, onCookiesChanged: cj?.changed, readFile, captured: maps[0], authCode: authCodeOptions(this.ctx), preRun: preLoad ? { load: preLoad, state: preRunState } : undefined });
+    const x = await executeRequest(req, maps, sendRequest, { timeoutMs, signal: ctrl.signal, cache: sessionTokenCache, redactor: sessionRedactor, allowUnresolved, cookieJar: cj?.jar, onCookiesChanged: cj?.changed, readFile, captured: maps[0], authCode: authCodeOptions(this.ctx), preRun: preLoad ? { load: preLoad, state: preRunState } : undefined, ntlmDispatcher: singleConnectionDispatcher });
     if (x.captured?.length || x.preRun?.ran.length) this.env.notifyChanged();
     if (this.inflight !== ctrl) return; // superseded
     this.inflight = undefined;
