@@ -118,3 +118,20 @@ describe('HTML report', () => {
     expect(html).toMatch(/<b>40 ms<\/b>p95/);
   });
 });
+
+describe('{{$iteration}} in data runs', () => {
+  it('is the data-row number (1-based) with rows, the iteration number without; a column named $iteration wins', async () => {
+    const { DYNAMIC_VARS } = await import('../src/model/variables');
+    const urls: string[] = [];
+    const send: Sender = async (b) => { urls.push(new URL(b.url).pathname); return resp(200); };
+    const item: RunItem = { file: 'a.json', label: 'a', request: { ...newRequest('a'), url: 'http://127.0.0.1/{{user}}/{{$iteration}}' } };
+    await runIterations([item], [DYNAMIC_VARS], send, { rows: [{ user: 'a' }, { user: 'b' }], iterations: 3 });
+    expect(urls).toEqual(['/a/1', '/b/2', '/a/1']);
+    urls.length = 0;
+    await runIterations([{ ...item, request: { ...item.request!, url: 'http://127.0.0.1/x/{{$iteration}}' } }], [DYNAMIC_VARS], send, { iterations: 2 });
+    expect(urls).toEqual(['/x/1', '/x/2']);
+    urls.length = 0;
+    await runIterations([item], [DYNAMIC_VARS], send, { rows: [{ user: 'a', $iteration: 'own' }] });
+    expect(urls).toEqual(['/a/own']);
+  });
+});

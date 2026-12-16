@@ -87,6 +87,9 @@ export async function runIterations(items: RunItem[], baseMaps: VarMap[], send: 
       const row = opts.rows ? opts.rows[i % opts.rows.length] : undefined;
       const maps = baseMaps.slice();
       if (row) maps.splice(Math.min(opts.dataIndex ?? 0, maps.length), 0, row);
+      // {{$iteration}}: the data-row number (1-based) with a data file, else the iteration number.
+      // Lowest precedence: a variable or data column named $iteration wins.
+      maps.push({ $iteration: String(opts.rows?.length ? (i % opts.rows.length) + 1 : i + 1) });
       const captured: VarMap = iterations === 1 && opts.sharedCaptured ? opts.sharedCaptured : {};
       const s = await runCollection(items, [captured, ...maps], send, {
         ...opts,

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http/cookiejar"
+	"strconv"
 	"sync"
 	"time"
 
@@ -126,6 +127,13 @@ func RunIterations(ctx context.Context, items []discover.Item, o Options, io Ite
 					}
 					maps = append(maps[:at], append([]model.VarMap{row}, maps[at:]...)...)
 				}
+				// {{$iteration}}: the data-row number (1-based) with a data file, else the iteration number.
+				// Lowest precedence: a variable or data column named $iteration wins.
+				iterNo := i + 1
+				if len(io.Rows) > 0 {
+					iterNo = i%len(io.Rows) + 1
+				}
+				maps = append(maps, model.VarMap{"$iteration": strconv.Itoa(iterNo)})
 				io2.Maps = maps
 				s := Run(ctx, items, io2)
 				if n > 1 {

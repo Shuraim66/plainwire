@@ -116,3 +116,25 @@ func TestRunIterationsRepeatAndPlan(t *testing.T) {
 		}
 	}
 }
+
+func TestIterationVarIsDataRowNumber(t *testing.T) {
+	var urls []string
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		urls = append(urls, r.URL.Path)
+		mu.Unlock()
+	}))
+	defer srv.Close()
+	r := req("GET", srv.URL+"/{{user}}/{{$iteration}}")
+	_, err := RunIterations(context.Background(), []discover.Item{item("p", r)}, Options{Timeout: 5 * time.Second, Maps: []model.VarMap{model.DynamicVars}},
+		IterOptions{Rows: []model.VarMap{{"user": "a"}, {"user": "b"}}, Count: 3})
+	if err != nil || strings.Join(urls, ",") != "/a/1,/b/2,/a/1" {
+		t.Fatalf("%v %v", err, urls)
+	}
+	urls = nil
+	_, _ = RunIterations(context.Background(), []discover.Item{item("p", req("GET", srv.URL+"/x/{{$iteration}}"))}, Options{Timeout: 5 * time.Second, Maps: []model.VarMap{model.DynamicVars}}, IterOptions{Count: 2})
+	if strings.Join(urls, ",") != "/x/1,/x/2" {
+		t.Fatalf("%v", urls)
+	}
+}
