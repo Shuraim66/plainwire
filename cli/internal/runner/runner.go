@@ -105,6 +105,9 @@ type Options struct {
 var ErrStopped = errors.New("load test ended before this request was sent")
 
 // TLSOffWarning is attached to every result sent with TLS verification off.
+// ScriptsSkippedWarning is attached when a request has pre/post scripts (the CLI cannot run them).
+const ScriptsSkippedWarning = "pre/post-request scripts were NOT run (the CLI has no script engine; run them from VS Code)"
+
 const TLSOffWarning = "TLS certificate verification was OFF for this request (settings.verifySsl = false)"
 
 // CheckStatus: expect.status if set, else any 2xx. Errors always fail.
@@ -276,9 +279,16 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 		if st.TimeoutMs > 0 {
 			ho.Timeout = time.Duration(st.TimeoutMs) * time.Millisecond
 		}
+		if it.Request.HasScripts {
+			r.Warning = ScriptsSkippedWarning
+		}
 		if st.SkipTLSVerify && !o.StrictTLS {
 			ho.InsecureSkipVerify = true
-			r.Warning = TLSOffWarning
+			if r.Warning != "" {
+				r.Warning = TLSOffWarning + "; " + r.Warning
+			} else {
+				r.Warning = TLSOffWarning
+			}
 		}
 		return httpx.Send(ctx, b, ho)
 	}

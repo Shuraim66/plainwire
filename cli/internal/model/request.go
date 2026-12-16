@@ -129,7 +129,10 @@ type Request struct {
 	SocketIOPath, SocketIOEvent string
 	// Captures come from the additive "capture" array (nil when absent).
 	Captures []Capture
-	Settings Settings
+	// HasScripts is true when the file has non-empty "scripts" (pre/post JS).
+	// The Go CLI has no JS engine: scripts are NOT run and the runner warns.
+	HasScripts bool
+	Settings   Settings
 }
 
 // Settings mirrors the optional per-request "settings" object (src/model/schema.ts
@@ -518,6 +521,13 @@ func NormalizeRequest(raw any) (*Request, error) {
 		return nil, err
 	}
 	r.applyExpect(e)
+	if sc, ok := o["scripts"].(map[string]any); ok {
+		for _, k := range []string{"pre", "post"} {
+			if v, ok := sc[k].(string); ok && v != "" {
+				r.HasScripts = true
+			}
+		}
+	}
 	if r.Captures, err = ParseCaptures(o["capture"]); err != nil {
 		return nil, err
 	}

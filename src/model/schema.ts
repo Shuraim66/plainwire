@@ -248,6 +248,29 @@ export const MAX_CAPTURES = 50;
 export const CAPTURE_VAR_RE = /^[A-Za-z_][A-Za-z0-9_.-]{0,99}$/;
 const UNSAFE_VAR_NAMES = new Set(['__proto__', 'constructor', 'prototype']);
 
+export interface RequestScripts {
+  /** Runs before the request is built; may set variables. An error stops the send. */
+  pre?: string;
+  /** Runs after the response; pw.test results become checks. An error is a failed check. */
+  post?: string;
+}
+
+/** Parse "scripts". Throws FormatError. Undefined when absent or both empty. */
+export function parseScripts(v: unknown): RequestScripts | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'object' || Array.isArray(v)) throw new FormatError('"scripts" must be an object with "pre" and/or "post"');
+  const o = v as Record<string, unknown>;
+  const out: RequestScripts = {};
+  for (const k of ['pre', 'post'] as const) {
+    const x = o[k];
+    if (x === undefined || x === null || x === '') continue;
+    if (typeof x !== 'string') throw new FormatError(`"scripts.${k}" must be a string`);
+    if (x.length > 100_000) throw new FormatError(`"scripts.${k}" is longer than 100000 characters`);
+    out[k] = x;
+  }
+  return out.pre || out.post ? out : undefined;
+}
+
 /** Parse "capture". Throws FormatError. Undefined when absent or empty. */
 export function parseCaptures(v: unknown): Capture[] | undefined {
   if (v === undefined || v === null) return undefined;
@@ -502,6 +525,8 @@ export interface ApiRequest {
   auth: RequestAuth;
   expect?: RequestExpect;
   capture?: Capture[];
+  /** Pre/post-request JavaScript (docs/SCRIPTING.md). Run in a vm sandbox; trusted collections only. */
+  scripts?: RequestScripts;
   settings?: RequestSettings;
   /** Response served by the mock server for this request (docs/MOCK.md). */
   mock?: MockResponse;
@@ -683,6 +708,8 @@ export function normalizeRequest(raw: unknown): ApiRequest {
   if (expect) req.expect = expect;
   const capture = parseCaptures(o.capture);
   if (capture) req.capture = capture;
+  const scripts = parseScripts(o.scripts);
+  if (scripts) req.scripts = scripts;
   const settings = parseSettings(o.settings);
   if (settings) req.settings = settings;
   const mock = parseMock(o.mock);
@@ -862,6 +889,12 @@ export function serializeRequest(req: ApiRequest): string {
   if (expect) out.expect = expect;
   const capture = serializeCaptures(req.capture);
   if (capture) out.capture = capture;
+  if (req.scripts && (req.scripts.pre || req.scripts.post)) {
+    const sc: Record<string, string> = {};
+    if (req.scripts.pre) sc.pre = req.scripts.pre;
+    if (req.scripts.post) sc.post = req.scripts.post;
+    out.scripts = sc;
+  }
   const settings = serializeSettings(req.settings);
   if (settings) out.settings = settings;
   if (req.mock) {

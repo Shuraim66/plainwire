@@ -17,6 +17,9 @@ import { authorizeWithBrowser } from './authcode';
 import { Redactor } from '../security/redact';
 import { evaluateExpect, ExpectResult } from '../assert/evaluate';
 import { evaluateCaptures } from '../assert/capture';
+import { runScript, ScriptResult } from '../script/sandbox';
+import { looksSecret } from '../model/variables';
+import type { AssertionCheck } from '../assert/evaluate';
 import { digestAuthorization, digestUri, pickDigestChallenge, signAwsV4 } from './sign';
 
 export interface ExecuteOptions {
@@ -71,6 +74,8 @@ export interface ExecuteResult {
   tlsWarning?: string;
   /** Names of variables captured from this response (values never returned). */
   captured?: string[];
+  /** console output of pre/post scripts, redacted, prefixed "[pre]"/"[post]". */
+  scriptLogs?: string[];
 }
 
 export const TLS_OFF_WARNING = 'TLS certificate verification is OFF for this request (settings.verifySsl = false). Anyone on the network path could read or change this traffic.';
@@ -96,8 +101,51 @@ function redactResponse(r: ResponseData, redact: (s: string) => string): Respons
   };
 }
 
+function mergedVars(maps: VarMap[]): Record<string, string> {
+  const o: Record<string, string> = {};
+  for (let i = maps.length - 1; i >= 0; i--) Object.assign(o, maps[i]);
+  return o;
+}
+
+/** Apply script variable changes to the session store and the overlay map; register secret-looking values. */
+function applyScriptVars(r: ScriptResult, overlay: VarMap, opts: ExecuteOptions): void {
+  for (const [k, v] of Object.entries(r.set)) {
+    overlay[k] = v;
+    if (opts.captured) opts.captured[k] = v;
+    if (looksSecret(k)) opts.redactor.add(v);
+  }
+  for (const k of r.unset) {
+    delete overlay[k];
+    if (opts.captured) delete opts.captured[k];
+  }
+}
+
+function scriptChecks(phase: 'pre' | 'post', r: ScriptResult, redact: (s: string) => string): AssertionCheck[] {
+  const out: AssertionCheck[] = r.tests.map((t) => ({ label: redact(`${phase === 'pre' ? 'pre-request' : 'post-request'} test: ${t.name}`), passed: t.passed, expected: 'pass', received: t.passed ? 'pass' : redact(t.error ?? 'failed') }));
+  if (r.error !== undefined) out.push({ label: `${phase === 'pre' ? 'pre-request' : 'post-request'} script`, passed: false, expected: 'no error', received: redact(r.error) });
+  return out;
+}
+
 export async function executeRequest(req: ApiRequest, maps: VarMap[], send: Sender, opts: ExecuteOptions): Promise<ExecuteResult> {
   const { redactor, cache } = opts;
+  // Pre-request script: runs first; variables it sets win for this send and persist in the session store.
+  const scriptLogs: string[] = [];
+  let preChecks: AssertionCheck[] = [];
+  let preError: string | undefined;
+  if (req.scripts?.pre || req.scripts?.post) {
+    for (const [k, v] of Object.entries(mergedVars(maps))) if (looksSecret(k) && v) redactor.add(v);
+  }
+  if (req.scripts?.pre) {
+    const pv = buildRequest(req, maps, opts.readFile);
+    const r = runScript(req.scripts.pre, { phase: 'pre', vars: mergedVars(maps), request: { method: pv.method, url: pv.url, headers: pv.headers, body: typeof pv.body === 'string' ? pv.body : '' } });
+    const overlay: VarMap = {};
+    applyScriptVars(r, overlay, opts);
+    if (Object.keys(r.unset).length) maps = maps.map((m) => { const c = { ...m }; for (const k of r.unset) delete c[k]; return c; });
+    maps = [overlay, ...maps];
+    scriptLogs.push(...r.logs.map((l) => `[pre] ${redactor.redact(l)}`));
+    preChecks = scriptChecks('pre', r, redactor.redact);
+    if (r.error !== undefined) preError = redactor.redact(r.error);
+  }
   const st = req.settings ?? {};
   const sendOpts: SendOptions = {
     timeoutMs: st.timeoutMs ?? opts.timeoutMs,
@@ -133,6 +181,18 @@ export async function executeRequest(req: ApiRequest, maps: VarMap[], send: Send
     const cap = req.capture?.length ? evaluateCaptures(req.capture, notSent ? { ...ar, error: ar.error ?? 'not sent' } : ar) : undefined;
     if (cap) for (const v of cap.secrets) redactor.add(v);
     const expect = evaluateExpect(req.expect, ar, maps, redactor.redact);
+    if (preChecks.length) {
+      expect.checks.unshift(...preChecks);
+      expect.passed = expect.passed && preChecks.every((c) => c.passed);
+    }
+    if (req.scripts?.post && !notSent) {
+      const r = runScript(req.scripts.post, { phase: 'post', vars: mergedVars(maps), request: { method: built.method, url: built.url, headers: built.headers, body: typeof built.body === 'string' ? built.body : '' }, response: { status: raw.status, statusText: raw.statusText, timeMs: raw.timeMs, headers: raw.headers, body: raw.body } });
+      applyScriptVars(r, {}, opts);
+      scriptLogs.push(...r.logs.map((l) => `[post] ${redactor.redact(l)}`));
+      const pc = scriptChecks('post', r, redactor.redact);
+      expect.checks.push(...pc);
+      expect.passed = expect.passed && pc.every((c) => c.passed);
+    }
     if (cap) {
       expect.checks.push(...cap.checks.map((c) => ({ ...c, received: redactor.redact(c.received) })));
       expect.passed = expect.passed && cap.passed;
@@ -141,9 +201,12 @@ export async function executeRequest(req: ApiRequest, maps: VarMap[], send: Send
     const r: ExecuteResult = { method: built.method, url: redactor.redact(built.url), missingVars: missing, response: redactResponse(raw, redactor.redact), expect, notSent };
     if (cap && Object.keys(cap.vars).length) r.captured = Object.keys(cap.vars);
     if (st.verifySsl === false) r.tlsWarning = TLS_OFF_WARNING;
+    if (scriptLogs.length) r.scriptLogs = scriptLogs;
     return r;
   };
 
+  // Decision (docs/SCRIPTING.md): a pre-request script error stops the send, like an unresolved variable.
+  if (preError !== undefined) return finish(errorResponse(`Pre-request script failed: ${preError}. Nothing was sent.`), true);
   if (missing.length && !opts.allowUnresolved) return finish(errorResponse(unresolvedMessage(missing, ...maps)), true);
   if (built.fileError) return finish(errorResponse(`${built.fileError} Nothing was sent.`), true);
   if (ccPaths && cc) {
