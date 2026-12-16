@@ -7,6 +7,7 @@ service Greeter {
   rpc SayHello (HelloRequest) returns (HelloReply);
   rpc Count (CountRequest) returns (stream CountReply);
   rpc Collect (stream CountRequest) returns (HelloReply);
+  rpc Chat (stream CountRequest) returns (stream CountReply);
 }
 enum Mood { MOOD_UNSPECIFIED = 0; HAPPY = 1; }
 message HelloRequest {

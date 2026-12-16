@@ -37,7 +37,15 @@ function impl() {
       for (let i = 1; i <= call.request.to; i++) call.write({ n: i });
       call.end();
     },
-    Collect: (_call: unknown, cb: grpc.sendUnaryData<unknown>) => cb(null, { message: 'x' }),
+    Collect: (call: grpc.ServerReadableStream<{ to: number }, unknown>, cb: grpc.sendUnaryData<unknown>) => {
+      let sum = 0;
+      call.on('data', (m: { to?: number }) => { sum += m.to ?? 0; });
+      call.on('end', () => cb(null, { message: `sum ${sum}` }));
+    },
+    Chat: (call: grpc.ServerDuplexStream<{ to: number }, unknown>) => {
+      call.on('data', (m: { to: number }) => call.write({ n: m.to * 10 }));
+      call.on('end', () => call.end());
+    },
   };
 }
 
@@ -111,6 +119,7 @@ describe('gRPC schema loading', () => {
       { service: 'demo.Greeter', method: 'SayHello', kind: 'unary' },
       { service: 'demo.Greeter', method: 'Count', kind: 'server streaming' },
       { service: 'demo.Greeter', method: 'Collect', kind: 'client streaming' },
+      { service: 'demo.Greeter', method: 'Chat', kind: 'bidi streaming' },
     ]);
     expect(loadProtoFiles(WS, { ...PROTO, protoFiles: ['protos/missing.proto'] })).toEqual({ ok: false, error: 'proto file "protos/missing.proto" not found inside the workspace' });
     expect(loadProtoFiles(path.join(WS, 'protos', 'common'), PROTO).ok).toBe(false);
@@ -134,7 +143,7 @@ describe('gRPC schema loading', () => {
     expect(validateMessage(m.value.requestType, { person: { firstName: 'a', first_name: 'b' }, mood: 'HAPPY' })).toEqual([]);
     expect(validateMessage(m.value.requestType, { persn: {}, person: { nick: 'x' } })).toEqual(['persn: no such field in HelloRequest (ignored)', 'person.nick: no such field in Person (ignored)']);
     expect(validateMessage(m.value.requestType, { mood: 'SAD' })).toEqual(['mood: "SAD" is not a Mood value (MOOD_UNSPECIFIED, HAPPY)']);
-    expect(findMethod(r.root, 'demo.Greeter', 'Nope')).toEqual({ ok: false, error: 'method "Nope" not found in demo.Greeter (has: SayHello, Count, Collect)' });
+    expect(findMethod(r.root, 'demo.Greeter', 'Nope')).toEqual({ ok: false, error: 'method "Nope" not found in demo.Greeter (has: SayHello, Count, Collect, Chat)' });
     expect(findMethod(r.root, 'demo.Nope', 'X')).toEqual({ ok: false, error: 'service "demo.Nope" not found' });
   });
 
@@ -197,15 +206,44 @@ describe('gRPC calls (local server)', () => {
     expect(ev.at(-1)!.text).toBe('status OK (0), 3 message(s)');
   });
 
-  it('client streaming refused without sending; deadline exceeded reported; unreachable host reported', async () => {
+  it('client streaming: first message on Invoke, more with write(), end() half-closes, one reply', async () => {
     const root = setup();
     const c = findMethod(root, 'demo.Greeter', 'Collect');
     if (!c.ok) throw new Error();
     const t = { address: `127.0.0.1:${port}`, tls: false };
-    const evs: TimelineEvent[] = [];
-    new GrpcSession(new Redactor(), { onEvent: (e) => evs.push(e), onState: () => undefined }).start(t, credentialsFor(t, true), c.value, {}, new grpc.Metadata(), 1000);
-    expect(evs).toHaveLength(1);
-    expect(evs[0].text).toMatch(/client streaming; only unary and server-streaming.*Nothing was sent/);
+    let s!: GrpcSession;
+    const ev = await run((h) => (s = new GrpcSession(new Redactor(), h)), (x) => {
+      x.start(t, credentialsFor(t, true), c.value, { to: 1 }, new grpc.Metadata(), 3000);
+      expect(x.canWrite).toBe(true);
+      expect(x.write({ to: 2 })).toBeUndefined();
+      expect(x.write({ to: 'nope' as unknown as number })).toBeUndefined(); // protobufjs coerces leniently (same as unary)
+      expect(x.write({ to: 39 })).toBeUndefined();
+      expect(x.end()).toBeUndefined();
+      expect(x.write({ to: 1 })).toMatch(/No open client stream/);
+    });
+    expect(ev[0].text).toMatch(/^client-streaming call \/demo.Greeter\/Collect/);
+    expect(ev.filter((e) => e.kind === 'sent')).toHaveLength(4); // the first message (on start) plus three writes; the coerced one encodes as 0
+    expect(JSON.parse(ev.find((e) => e.kind === 'received')!.text).message).toBe('sum 42');
+    expect(ev.at(-1)!.text).toMatch(/status OK \(0\), 4 sent/);
+    expect(s.canWrite).toBe(false);
+  });
+
+  it('bidi streaming: every message gets an answer while the stream is open', async () => {
+    const root = setup();
+    const c = findMethod(root, 'demo.Greeter', 'Chat');
+    if (!c.ok) throw new Error();
+    const t = { address: `127.0.0.1:${port}`, tls: false };
+    const ev = await run((h) => new GrpcSession(new Redactor(), h), (x) => {
+      x.start(t, credentialsFor(t, true), c.value, { to: 1 }, new grpc.Metadata(), 3000);
+      x.write({ to: 2 });
+      setTimeout(() => { x.write({ to: 3 }); x.end(); }, 50);
+    });
+    expect(ev.filter((e) => e.kind === 'received').map((e) => JSON.parse(e.text).n)).toEqual([10, 20, 30]);
+    expect(ev.at(-1)!.text).toBe('status OK (0), 3 sent, 3 message(s)');
+  });
+
+  it('deadline exceeded reported; unreachable host reported', async () => {
+    const root = setup();
 
     const m = findMethod(root, 'demo.Greeter', 'SayHello');
     if (!m.ok) throw new Error();

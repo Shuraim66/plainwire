@@ -142,3 +142,20 @@ describe('gRPC auto-load after switching protocol', () => {
     await h.close();
   });
 });
+
+describe('gRPC client / bidi streaming controls', () => {
+  it('open client stream: Send posts grpcWrite with the Message, End stream posts grpcEnd; unary call shows only Cancel', async () => {
+    const h = await open({ grpc: { service: 'helloworld.Greeter', method: 'Chat' }, body: { type: 'json', content: '{"to":5}' } });
+    await h.post({ type: 'streamState', state: 'open', connecting: false, info: { kind: 'grpc', clientStreaming: true } });
+    const btn = (sel: string) => h.document.querySelector(sel) as any;
+    expect(btn('[data-grpc="write"]')).toBeTruthy();
+    btn('[data-grpc="write"]').click();
+    btn('[data-grpc="end"]').click();
+    expect(h.posted.filter((m: any) => m.type === 'grpcWrite')).toEqual([{ type: 'grpcWrite', text: '{"to":5}' }]);
+    expect(h.posted.some((m: any) => m.type === 'grpcEnd')).toBe(true);
+    await h.post({ type: 'streamState', state: 'open', connecting: false, info: { kind: 'grpc' } });
+    expect(btn('[data-grpc="write"]')).toBeNull();
+    expect(h.text()).toContain('Cancel');
+    await h.close();
+  });
+});

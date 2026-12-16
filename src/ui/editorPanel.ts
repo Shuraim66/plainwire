@@ -88,7 +88,9 @@ export class RequestPanel {
   private grpc: GrpcSession | undefined;
   private sio: import('../stream/socketio').SioSession | undefined;
   private streamState: StreamState = 'closed';
-  private streamInfo: { protocol?: string; kind?: 'websocket' | 'sse' | 'grpc' | 'socketio' | 'graphql-ws'; tlsOff?: boolean } = {};
+  private streamInfo: { protocol?: string; kind?: 'websocket' | 'sse' | 'grpc' | 'socketio' | 'graphql-ws'; tlsOff?: boolean; clientStreaming?: boolean } = {};
+  /** The substituted variables used for the current gRPC call (new stream messages resolve {{vars}} with them). */
+  private grpcMaps: VarMap[] = [];
   private timeline: TimelineEvent[] = [];
   private connecting = false;
 
@@ -609,7 +611,8 @@ export class RequestPanel {
     const m = findMethod(s.root, g.service, g.method);
     if (!m.ok) return err(m.error);
     for (const w of validateMessage(m.value.requestType, message)) warn(w);
-    this.streamInfo = { kind: 'grpc', tlsOff: !p.verifyTls };
+    this.streamInfo = { kind: 'grpc', tlsOff: !p.verifyTls, clientStreaming: m.value.clientStreaming };
+    this.grpcMaps = maps;
     if (!p.verifyTls) this.pushEvent({ at: Date.now(), kind: 'error', text: `\u26a0 ${TLS_OFF_WARNING}` });
     this.ws?.dispose();
     this.sse?.dispose();
@@ -743,6 +746,20 @@ export class RequestPanel {
       case 'grpcDescribe':
         await this.grpcDescribe(m.request, m.seq, m.auto === true);
         break;
+      case 'grpcWrite':
+      case 'grpcEnd': {
+        const fail = (message: string) => void this.panel.webview.postMessage({ type: 'error', message });
+        if (!this.grpc) { fail('No open client stream.'); break; }
+        if (m.type === 'grpcEnd') { const e = this.grpc.end(); if (e) fail(e); break; }
+        const sub = substitute(typeof m.text === 'string' && m.text.trim() ? m.text : '{}', ...this.grpcMaps);
+        if (sub.missing.length) { fail(`Not sent: unresolved ${sub.missing.map((v) => `{{${v}}}`).join(', ')} in the message.`); break; }
+        let msg: unknown;
+        try { msg = JSON.parse(sub.text); } catch (e) { fail(`Not sent: the message is not valid JSON (${(e as Error).message}).`); break; }
+        if (!msg || typeof msg !== 'object' || Array.isArray(msg)) { fail('Not sent: the message must be a JSON object.'); break; }
+        const e = this.grpc.write(msg as Record<string, unknown>);
+        if (e) fail(e);
+        break;
+      }
       case 'wsSend':
         if (typeof m.text === 'string') this.wsSend(m.text);
         break;

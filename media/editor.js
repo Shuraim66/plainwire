@@ -150,6 +150,7 @@
     clearTimeout(saveTimer);
     if (isStream()) {
       if (isDuplex() && streamState === 'open') { sendMessage(); return; }
+      if (isGrpc() && streamState === 'open' && streamInfo.clientStreaming) { vscode.postMessage({ type: 'grpcWrite', text: (req.body && req.body.content) || '{}' }); return; }
       if (streamState === 'closed' && !streamConnecting) vscode.postMessage({ type: 'connect', request: req });
       return;
     }
@@ -1208,6 +1209,10 @@
   // ---------- WebSocket / SSE: request side ----------
   function topButton() {
     const live = streamConnecting || streamState === 'connecting' || streamState === 'open' || streamState === 'closing';
+    if (isGrpc() && streamState === 'open' && streamInfo.clientStreaming) return h('span', { class: 'grpc-stream-btns' },
+      h('button', { class: 'btn', 'data-grpc': 'write', title: 'Send the Message tab content as the next stream message (Ctrl+Enter)', onclick: send }, 'Send'),
+      h('button', { class: 'btn secondary', 'data-grpc': 'end', title: 'End the request stream (half-close); the server then answers', onclick: () => vscode.postMessage({ type: 'grpcEnd' }) }, 'End stream'),
+      h('button', { class: 'btn secondary', title: 'Cancel the call', onclick: () => vscode.postMessage({ type: 'disconnect' }) }, 'Cancel'));
     if (isGrpc()) return live
       ? h('button', { class: 'btn', title: 'Cancel the call', onclick: () => vscode.postMessage({ type: 'disconnect' }) }, 'Cancel')
       : h('button', { class: 'btn', title: 'Invoke (Ctrl+Enter). New hosts are confirmed first.', onclick: send }, 'Invoke');

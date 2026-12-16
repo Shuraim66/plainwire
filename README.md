@@ -227,7 +227,7 @@ password, api key, cookie, authorization, session) are shown as `<masked>`. Edit
 
 Pick **gRPC** in the method picker and use `grpc://host:port` (plaintext) or `grpcs://host:port` (TLS). In the **gRPC** tab, set the service and method, or press **Load methods** to list them from your `.proto` files or from the server (reflection). Write the request message as JSON in the **Message** tab and press **Invoke**.
 
-- **Unary and server-streaming calls.** Responses, response metadata, the final status (code, details) and trailers appear in the live timeline. Client-streaming and bidirectional calls are not supported yet.
+- **Unary, server-streaming, client-streaming and bidirectional calls.** Responses, response metadata, the final status (code, details) and trailers appear in the live timeline. For client and bidi streaming, Invoke sends the first message. **Send** sends more messages and **End stream** half-closes the request stream.
 - **Schema:** workspace `.proto` files (with imports and well-known types) or server reflection (v1, falling back to v1alpha).
 - **Headers are metadata.** Auth (basic, bearer, OAuth2 client credentials) is sent as `authorization` metadata. The Settings timeout is the deadline, and Verify TLS can be turned off (loudly warned).
 - **Validation:** fields that the message type does not have, and invalid enum names, are shown as warnings before the call.

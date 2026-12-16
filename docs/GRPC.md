@@ -35,7 +35,7 @@
 ## Behaviour (extension)
 
 - **Invoke** goes through the same host gate as HTTP. `grpc://h` and `grpcs://h` are their own origins, separate from `https://h`. Unresolved variables are checked, and secrets are registered with the redactor before anything is shown.
-- **Calls:** unary and server streaming. Client-streaming and bidirectional methods are refused before anything is sent.
+- **Calls:** unary, server streaming, client streaming and bidirectional streaming. For client and bidi streaming, Invoke opens the call and sends the Message tab content as the first message. While the call is open, **Send** (or Ctrl+Enter) sends the current Message content as the next message, and **End stream** half-closes the request stream so the server can finish. Cancel aborts the call.
 - **Timeline:**
   - the request message;
   - response headers (metadata; sensitive names masked);

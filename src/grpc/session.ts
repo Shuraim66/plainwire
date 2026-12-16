@@ -240,7 +240,9 @@ function mdText(md: grpc.Metadata, red: Redactor): string {
 
 /** One call at a time; mirrors WsSession's state model for the shared timeline UI. */
 export class GrpcSession {
-  private call?: grpc.ClientUnaryCall | grpc.ClientReadableStream<unknown>;
+  private call?: grpc.ClientUnaryCall | grpc.ClientReadableStream<unknown> | grpc.ClientWritableStream<unknown> | grpc.ClientDuplexStream<unknown, unknown>;
+  /** Client / bidi streaming: the open request stream and its encoder. */
+  private writer?: { stream: grpc.ClientWritableStream<unknown>; method: MethodInfo; ended: boolean; sent: number };
   private client?: grpc.Client;
   private state: StreamState = 'closed';
 
@@ -257,10 +259,6 @@ export class GrpcSession {
 
   /** Start a call. `message` is the parsed JSON request. */
   start(t: GrpcTarget, creds: grpc.ChannelCredentials, m: MethodInfo, message: Record<string, unknown>, md: grpc.Metadata, deadlineMs: number): void {
-    if (m.clientStreaming) {
-      this.ev({ kind: 'error', text: `${m.path} is ${m.serverStreaming ? 'bidirectional' : 'client'} streaming; only unary and server-streaming calls are supported in this version. Nothing was sent.` });
-      return;
-    }
     const serialize = (o: Record<string, unknown>) => Buffer.from(m.requestType.encode(m.requestType.fromObject(o)).finish());
     const deserialize = (b: Buffer) => m.responseType.toObject(m.responseType.decode(b), { longs: String, enums: String, bytes: String, defaults: true, json: true });
     let size: number;
@@ -274,14 +272,16 @@ export class GrpcSession {
     this.client = new grpc.Client(t.address, creds, CHANNEL_OPTIONS);
     const body = JSON.stringify(message, null, 2);
     this.set('connecting');
-    this.ev({ kind: 'open', text: `${m.serverStreaming ? 'server-streaming' : 'unary'} call ${m.path} on ${t.tls ? 'grpcs' : 'grpc'}://${t.address}` });
+    const kind = m.clientStreaming ? (m.serverStreaming ? 'bidi-streaming' : 'client-streaming') : m.serverStreaming ? 'server-streaming' : 'unary';
+    this.ev({ kind: 'open', text: `${kind} call ${m.path} on ${t.tls ? 'grpcs' : 'grpc'}://${t.address}${m.clientStreaming ? ' (the first message is sent now; send more with Send, then End stream)' : ''}` });
     this.ev({ kind: 'sent', dir: 'out', size, ...show(body, this.red) });
     const deadline = Date.now() + deadlineMs;
     let received = 0;
     const onStatus = (st: grpc.StatusObject) => {
       const name = STATUS_NAMES[st.code] ?? String(st.code);
       const trailers = mdText(st.metadata, this.red);
-      this.ev({ kind: st.code === grpc.status.OK ? 'close' : 'error', code: st.code, text: `status ${name} (${st.code})${st.details && st.code !== grpc.status.OK ? `: ${this.red.redact(st.details)}` : ''}${m.serverStreaming ? `, ${received} message(s)` : ''}` });
+      this.ev({ kind: st.code === grpc.status.OK ? 'close' : 'error', code: st.code, text: `status ${name} (${st.code})${st.details && st.code !== grpc.status.OK ? `: ${this.red.redact(st.details)}` : ''}${m.clientStreaming ? `, ${this.writer?.sent ?? 0} sent` : ''}${m.serverStreaming ? `, ${received} message(s)` : ''}` });
+      this.writer = undefined;
       if (trailers) this.ev({ kind: 'info', text: `trailers\n${trailers}` });
       this.set('closed');
       this.client?.close();
@@ -297,7 +297,21 @@ export class GrpcSession {
       const t2 = mdText(h, this.red);
       if (t2) this.ev({ kind: 'info', text: `response headers\n${t2}` });
     };
-    if (m.serverStreaming) {
+    if (m.clientStreaming) {
+      const call = m.serverStreaming
+        ? this.client.makeBidiStreamRequest(m.path, serialize, deserialize, md, { deadline })
+        : this.client.makeClientStreamRequest(m.path, serialize, deserialize, md, { deadline }, (err, res) => { if (!err && res !== undefined) onData(res); });
+      call.on('metadata', onMeta);
+      if (m.serverStreaming) call.on('data', onData);
+      call.on('status', onStatus);
+      call.on('error', () => undefined);
+      this.call = call;
+      this.writer = { stream: call as grpc.ClientWritableStream<unknown>, method: m, ended: false, sent: 0 };
+      // Client streams have no response headers until the server answers: open now so Send / End stream work.
+      this.set('open');
+      this.writer.stream.write(message);
+      this.writer.sent++;
+    } else if (m.serverStreaming) {
       const call = this.client.makeServerStreamRequest(m.path, serialize, deserialize, message, md, { deadline });
       call.on('metadata', onMeta);
       call.on('data', onData);
@@ -312,6 +326,33 @@ export class GrpcSession {
       call.on('status', onStatus);
       this.call = call;
     }
+  }
+
+  /** Client / bidi streaming: is a request stream open for more messages? */
+  get canWrite(): boolean {
+    return !!this.writer && !this.writer.ended && this.state === 'open';
+  }
+
+  /** Send one more message on an open client / bidi stream. Returns an error text or undefined. */
+  write(message: Record<string, unknown>): string | undefined {
+    const w = this.writer;
+    if (!w || w.ended || this.state !== 'open') return 'No open client stream. Invoke a client- or bidi-streaming method first.';
+    let size: number;
+    try { size = w.method.requestType.encode(w.method.requestType.fromObject(message)).finish().length; } catch (e) { return this.red.redact(`message does not fit ${w.method.requestType.name}: ${(e as Error).message}. Not sent.`); }
+    w.stream.write(message);
+    w.sent++;
+    this.ev({ kind: 'sent', dir: 'out', size, ...show(JSON.stringify(message, null, 2), this.red) });
+    return undefined;
+  }
+
+  /** Half-close the request stream (the server then answers / finishes). */
+  end(): string | undefined {
+    const w = this.writer;
+    if (!w || w.ended) return 'No open client stream.';
+    w.ended = true;
+    w.stream.end();
+    this.ev({ kind: 'info', text: `request stream ended after ${w.sent} message(s); waiting for the server` });
+    return undefined;
   }
 
   cancel(): void {
