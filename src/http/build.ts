@@ -57,7 +57,12 @@ export function buildRequest(req: ApiRequest, maps: VarMap[], readFile?: FileRea
     url = base + (base.includes('?') ? (base.endsWith('?') || base.endsWith('&') ? '' : '&') : '?') + qs + hash;
   }
 
-  const headers: [string, string][] = req.headers.filter(enabled).map((h) => [sub(h.name), sub(h.value)]);
+  // Names and values are trimmed (pasted " Authorization " or "token\n" would otherwise fail or be sent wrong).
+  const headers: [string, string][] = req.headers.filter(enabled).map((h) => {
+    const name = sub(h.name).trim();
+    const value = sub(h.value).trim();
+    return [name, name.toLowerCase() === 'authorization' ? normalizeAuthorizationValue(value) : value];
+  });
   const hasHeader = (n: string) => headers.some(([k]) => k.toLowerCase() === n.toLowerCase());
 
   switch (req.auth.type) {
@@ -138,6 +143,40 @@ export function buildRequest(req: ApiRequest, maps: VarMap[], readFile?: FileRea
   const out: BuiltRequest = { method: req.method, url, headers, body, missingVars: [...missing] };
   if (fileError && !noBody) out.fileError = fileError;
   return out;
+}
+
+/**
+ * A raw Authorization header holding a bare token (no scheme, no whitespace)
+ * gets "Bearer " in front. Values with a scheme ("Basic x", "bearer x",
+ * "AWS4-HMAC-SHA256 ...") and empty values are unchanged, so nothing is
+ * double-prefixed. Mirrors NormalizeAuthorizationValue in the Go CLI.
+ */
+export function normalizeAuthorizationValue(value: string): string {
+  const v = value.trim();
+  if (!v || /\s/.test(v) || /^bearer$/i.test(v)) return v;
+  return `Bearer ${v}`;
+}
+
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const HINT = 'To send a token, use the Auth tab > Bearer, or a header named Authorization with the value "Bearer <token>".';
+
+/**
+ * Friendly message for the first header fetch() would reject (instead of the
+ * raw "Headers.append: ... is an invalid header name"). Undefined when all are valid.
+ * Mirrors HeaderProblem in the Go CLI.
+ */
+export function headerProblem(headers: [string, string][]): string | undefined {
+  for (const [name, value] of headers) {
+    if (!HEADER_NAME.test(name)) {
+      const why = /:/.test(name) ? 'it contains ":" (put only the name here and the value in the Value column)' : /\s/.test(name) ? 'it contains a space' : 'it contains a character not allowed in header names';
+      return `Header name "${name}" is not valid: ${why}. ${HINT} Nothing was sent.`;
+    }
+    // eslint-disable-next-line no-control-regex
+    if (/[\r\n\0]/.test(value) || /[^\x00-\xff]/.test(value)) {
+      return `Header "${name}" has a value that cannot be sent (line breaks or characters outside Latin-1). ${HINT} Nothing was sent.`;
+    }
+  }
+  return undefined;
 }
 
 /**

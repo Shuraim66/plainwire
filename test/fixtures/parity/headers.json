@@ -1,0 +1,20 @@
+{
+  "authorization": [
+    { "value": "abc123", "want": "Bearer abc123" },
+    { "value": "  abc123 \n", "want": "Bearer abc123" },
+    { "value": "Bearer abc123", "want": "Bearer abc123" },
+    { "value": "bearer abc123", "want": "bearer abc123" },
+    { "value": "BEARER   abc", "want": "BEARER   abc" },
+    { "value": "Basic dXNlcjpwdw==", "want": "Basic dXNlcjpwdw==" },
+    { "value": "Bearer", "want": "Bearer" },
+    { "value": "", "want": "" }
+  ],
+  "problems": [
+    { "name": "X-Ok", "value": "fine", "want": "" },
+    { "name": "Authorization: Bearer x", "value": "", "want": "Header name \"Authorization: Bearer x\" is not valid: it contains \":\" (put only the name here and the value in the Value column). To send a token, use the Auth tab > Bearer, or a header named Authorization with the value \"Bearer <token>\". Nothing was sent." },
+    { "name": "My Header", "value": "x", "want": "Header name \"My Header\" is not valid: it contains a space. To send a token, use the Auth tab > Bearer, or a header named Authorization with the value \"Bearer <token>\". Nothing was sent." },
+    { "name": "X-A", "value": "a\nb", "want": "Header \"X-A\" has a value that cannot be sent (line breaks or characters outside Latin-1). To send a token, use the Auth tab > Bearer, or a header named Authorization with the value \"Bearer <token>\". Nothing was sent." },
+    { "name": "X-A", "value": "café", "want": "" },
+    { "name": "X-A", "value": "✓", "want": "Header \"X-A\" has a value that cannot be sent (line breaks or characters outside Latin-1). To send a token, use the Auth tab > Bearer, or a header named Authorization with the value \"Bearer <token>\". Nothing was sent." }
+  ]
+}

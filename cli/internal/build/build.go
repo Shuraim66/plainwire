@@ -110,7 +110,11 @@ func BuildWithFiles(req *model.Request, maps []model.VarMap, readFile FileReader
 	var headers []Header
 	for _, h := range req.Headers {
 		if enabled(h) {
-			headers = append(headers, Header{sub(h.Name), sub(h.Value)})
+			name, value := strings.TrimSpace(sub(h.Name)), strings.TrimSpace(sub(h.Value))
+			if strings.EqualFold(name, "authorization") {
+				value = NormalizeAuthorizationValue(value)
+			}
+			headers = append(headers, Header{name, value})
 		}
 	}
 	hasHeader := func(n string) bool {
@@ -298,6 +302,48 @@ func percentEncode(s, safe string, spacePlus bool) string {
 // escapeQuotes matches mime/multipart's escaping of Content-Disposition values.
 func escapeQuotes(s string) string {
 	return strings.NewReplacer("\\", "\\\\", `"`, "\\\"").Replace(s)
+}
+
+// NormalizeAuthorizationValue gives a raw Authorization header holding a bare
+// token (no scheme, no whitespace) a "Bearer " prefix. Values with a scheme and
+// empty values are unchanged, so nothing is double-prefixed. Mirrors
+// normalizeAuthorizationValue in src/http/build.ts.
+func NormalizeAuthorizationValue(value string) string {
+	v := strings.TrimSpace(value)
+	if v == "" || strings.ContainsAny(v, " \t\r\n\v\f") || strings.EqualFold(v, "bearer") {
+		return v
+	}
+	return "Bearer " + v
+}
+
+const headerHint = `To send a token, use the Auth tab > Bearer, or a header named Authorization with the value "Bearer <token>".`
+
+var headerNameRE = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
+
+// HeaderProblem returns a friendly message for the first header that cannot be
+// sent, or "". Mirrors headerProblem in src/http/build.ts.
+func HeaderProblem(headers []Header) string {
+	for _, h := range headers {
+		if !headerNameRE.MatchString(h.Name) {
+			why := "it contains a character not allowed in header names"
+			if strings.Contains(h.Name, ":") {
+				why = `it contains ":" (put only the name here and the value in the Value column)`
+			} else if strings.ContainsAny(h.Name, " \t\r\n\v\f") {
+				why = "it contains a space"
+			}
+			return fmt.Sprintf("Header name %q is not valid: %s. %s Nothing was sent.", h.Name, why, headerHint)
+		}
+		bad := strings.ContainsAny(h.Value, "\r\n\x00")
+		for _, r := range h.Value {
+			if r > 0xff {
+				bad = true
+			}
+		}
+		if bad {
+			return fmt.Sprintf("Header %q has a value that cannot be sent (line breaks or characters outside Latin-1). %s Nothing was sent.", h.Name, headerHint)
+		}
+	}
+	return ""
 }
 
 // BearerHeaderValue is the Authorization value for Bearer auth. A token that

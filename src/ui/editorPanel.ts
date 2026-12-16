@@ -233,6 +233,8 @@ export class RequestPanel {
   private save(raw: unknown): ApiRequest | undefined {
     try {
       const req = normalizeRequest(raw);
+      // Header names and values are stored trimmed (the same trim happens on send).
+      req.headers = req.headers.map((h) => ({ ...h, name: h.name.trim(), value: h.value.trim() }));
       const text = serializeRequest(req);
       if (text !== this.lastWritten) {
         writeRequest(this.file, req);

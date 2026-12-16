@@ -153,6 +153,9 @@ func RedirectHop(from *url.URL, location string, status int, method string, head
 // Send executes b. Network errors and timeouts are returned as errors with a
 // short reason; the caller turns them into a failed result.
 func Send(ctx context.Context, b *build.Built, opts Options) (*Response, error) {
+	if msg := build.HeaderProblem(b.Headers); msg != "" {
+		return nil, errors.New(msg)
+	}
 	if opts.Timeout <= 0 {
 		opts.Timeout = 30 * time.Second
 	}

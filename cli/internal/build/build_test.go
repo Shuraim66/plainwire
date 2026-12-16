@@ -278,3 +278,36 @@ func TestBearerHeaderValueParity(t *testing.T) {
 		}
 	}
 }
+
+func TestHeaderNormalizationParity(t *testing.T) {
+	// Same golden cases as test/bearer.test.ts.
+	data, err := os.ReadFile("../../../test/fixtures/parity/headers.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var g struct {
+		Authorization []struct{ Value, Want string } `json:"authorization"`
+		Problems      []struct{ Name, Value, Want string } `json:"problems"`
+	}
+	if err := json.Unmarshal(data, &g); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Authorization) == 0 || len(g.Problems) == 0 {
+		t.Fatal("no cases")
+	}
+	for _, c := range g.Authorization {
+		if got := NormalizeAuthorizationValue(c.Value); got != c.Want {
+			t.Errorf("NormalizeAuthorizationValue(%q) = %q, want %q", c.Value, got, c.Want)
+		}
+		r := &model.Request{Method: "GET", URL: "http://x/", Headers: []model.KeyValue{{Name: " authorization ", Value: c.Value, Enabled: true}}}
+		b := Build(r, nil)
+		if len(b.Headers) != 1 || b.Headers[0].Name != "authorization" || b.Headers[0].Value != c.Want {
+			t.Errorf("Build Authorization %q: %+v", c.Value, b.Headers)
+		}
+	}
+	for _, c := range g.Problems {
+		if got := HeaderProblem([]Header{{c.Name, c.Value}}); got != c.Want {
+			t.Errorf("HeaderProblem(%q, %q) = %q, want %q", c.Name, c.Value, got, c.Want)
+		}
+	}
+}
