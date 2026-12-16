@@ -301,8 +301,27 @@
       ['body', 'Body', b.type === 'none' ? '' : formN || (BODY_TYPES.find((x) => x[0] === b.type) || [, ''])[1]],
       ['auth', 'Auth', req.auth.type === 'none' ? '' : req.auth.type],
       ['tests', 'Tests', ((drafts ? drafts.length : ((req.expect && req.expect.assertions) || []).length) + (capDrafts ? capDrafts.length : (req.capture || []).length)) || ''],
+      ['scripts', 'Scripts', ((req.scripts && req.scripts.pre ? 1 : 0) + (req.scripts && req.scripts.post ? 1 : 0)) || ''],
       ['settings', 'Settings', ''],
     ];
+  }
+  // Pre/post-request JavaScript (docs/SCRIPTING.md). Plain textareas; empty removes the script.
+  function scriptsEditor() {
+    const area = (key, label, ph) => {
+      const ta = h('textarea', { class: 'script-area', 'data-script': key, rows: '10', spellcheck: 'false', placeholder: ph, 'aria-label': label });
+      ta.value = (req.scripts && req.scripts[key]) || '';
+      ta.addEventListener('input', () => {
+        const sc = Object.assign({}, req.scripts || {});
+        if (ta.value) sc[key] = ta.value; else delete sc[key];
+        if (sc.pre || sc.post) req.scripts = sc; else delete req.scripts;
+        changed();
+      });
+      return h('div', { class: 'script-block' }, h('div', { class: 'hint' }, label), ta);
+    };
+    return h('div', { class: 'scripts' },
+      h('div', { class: 'hint' }, 'JavaScript with pw.variables, pw.request, pw.response, pw.test and pw.expect. Runs in a sandbox with no file, network or process access, 1 s limit. A pre-request error stops the send. Not run by the CLI.'),
+      area('pre', 'Pre-request script', "pw.variables.set('ts', String(Date.now()));"),
+      area('post', 'Post-request script', "pw.test('ok', () => pw.response.to.have.status(200));"));
   }
   function refreshCounts() {
     for (const [id, , n] of reqTabs()) {
@@ -1584,6 +1603,7 @@
     else if (ui.activeTab === 'body') pane = bodyEditor();
     else if (ui.activeTab === 'auth') pane = authEditor();
     else if (ui.activeTab === 'tests') pane = testsEditor();
+    else if (ui.activeTab === 'scripts') pane = scriptsEditor();
     else pane = isStream() ? streamSettingsEditor() : settingsEditor();
 
     sec.replaceChildren(top, bar2, sub,

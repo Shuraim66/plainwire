@@ -456,6 +456,19 @@ Run **Plainwire: Import OpenAPI (3.0 / 3.1)** and pick a JSON or YAML file. Runn
 
 The importers are tested against 33 public sources (11 Thunder Client export files, 7 Thunder data folders, 15 Postman collections) from permissively licensed GitHub repositories (MIT, MIT-0, Apache-2.0, Unlicense), sanitized of secrets. Source URLs, commits, licenses and sanitization notes are in [`test/fixtures/real/README.md`](test/fixtures/real/README.md). For each file the tests check request counts match the source, every lossy feature is reported, and the written files are schema-valid with no literal secrets.
 
+## Scripts (pre/post-request)
+
+The Scripts tab holds JavaScript that runs before and after a send. It uses `pw.variables`, `pw.request`, `pw.response`, `pw.test` and `pw.expect`, a subset of Postman's `pm.*`. The file field is `"scripts": {"pre": "...", "post": "..."}`.
+
+- Scripts run in a `vm` sandbox with a 1 s limit and no file, network or process access.
+- A pre-request error stops the send.
+- Post-request tests appear as checks.
+- Secrets are masked in script logs.
+- `vm` is not a hard security boundary, so only run collections you trust.
+- The CLI does not run scripts and warns when a request has them.
+
+Details are in [docs/SCRIPTING.md](docs/SCRIPTING.md).
+
 ## Collection runner
 
 Click the run icon on a folder (or **Plainwire: Run Collection**). Requests run one after another in tree order using the active environment. A request passes when the status equals its expected status (set in the editor's **Settings** tab), or is any 2xx when none is set. Results appear in a panel. Close the panel to stop the run.
