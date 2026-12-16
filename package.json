@@ -83,7 +83,7 @@
     "viewsWelcome": [
       {
         "view": "plainwire.requests",
-        "contents": "No requests yet. Requests are stored as JSON files in the plainwire/ folder of your workspace (setting: plainwire.requestsFolder).\n[New Request](command:plainwire.newRequest)\n[Import from Thunder Client](command:plainwire.importThunder)\n[Import Postman Collection](command:plainwire.importPostman)\n[Import OpenAPI](command:plainwire.importOpenApi)\n[Import from cURL](command:plainwire.importCurl)"
+        "contents": "No requests yet. Requests are stored as JSON files in the plainwire/ folder of your workspace (setting: plainwire.requestsFolder).\n[New Request](command:plainwire.newRequest)\n[Import from Thunder Client](command:plainwire.importThunder)\n[Import Postman Collection](command:plainwire.importPostman)\n[Import OpenAPI](command:plainwire.importOpenApi)\n[Import from cURL](command:plainwire.importCurl)\nLet AI agents (Claude Code, Cursor, VS Code Copilot) run your requests:\n[Set up MCP](command:plainwire.setupMcp)"
       },
       {
         "view": "plainwire.environments",
@@ -266,8 +266,9 @@
       },
       {
         "command": "plainwire.setupMcp",
-        "title": "Set up MCP",
-        "category": "Plainwire"
+        "title": "Set up MCP (AI agents)",
+        "category": "Plainwire",
+        "icon": "$(plug)"
       },
       {
         "command": "plainwire.manageCookies",
@@ -380,6 +381,11 @@
           "group": "navigation@5"
         },
         {
+          "command": "plainwire.setupMcp",
+          "when": "view == plainwire.requests",
+          "group": "navigation@6"
+        },
+        {
           "command": "plainwire.runFolder",
           "when": "view == plainwire.requests",
           "group": "1_run"
@@ -438,6 +444,11 @@
           "command": "plainwire.activity.clear",
           "when": "view == plainwire.activity",
           "group": "navigation@3"
+        },
+        {
+          "command": "plainwire.setupMcp",
+          "when": "view == plainwire.requests",
+          "group": "3_tools@1"
         }
       ],
       "view/item/context": [
@@ -661,7 +672,9 @@
         },
         "plainwire.proxyBypass": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "default": [],
           "scope": "application",
           "markdownDescription": "Hosts that connect directly (NO_PROXY syntax): `example.com` (and its subdomains), `.corp`, `*.corp`, `10.0.0.5`, `host:8080`, `*`."
