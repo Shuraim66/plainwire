@@ -1,5 +1,6 @@
 **
 !dist/extension.js
+!dist/mcp.js
 !dist/bodyEditor.js
 !dist/bodyEditor.css
 !dist/editorWorker.js

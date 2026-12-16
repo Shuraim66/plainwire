@@ -15,6 +15,16 @@ const contexts = await Promise.all([
     // ws optionally requires these native add-ons inside try/catch; never bundled.
     external: ['vscode', 'bufferutil', 'utf-8-validate'],
   }),
+  // MCP stdio server (started by the shim, see src/mcp/setup.ts).
+  esbuild.context({
+    ...common,
+    entryPoints: ['src/mcp/server.ts'],
+    format: 'cjs',
+    platform: 'node',
+    target: 'node18',
+    outfile: 'dist/mcp.js',
+    external: ['vscode', 'bufferutil', 'utf-8-validate'],
+  }),
   // Webview body editor (Monaco core), fully bundled: no CDN, no network.
   // Also emits dist/bodyEditor.css (codicon font inlined as a data: URL).
   esbuild.context({

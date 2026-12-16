@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { writeShim, shimName, writeClientConfig, CLIENT_FILES, McpClient } from './mcp/setup';
 import * as vscode from 'vscode';
 import { ActivityLog } from './ui/activityView';
 import { reimportWarning } from './ui/importReportView';
@@ -191,6 +192,29 @@ export function activate(ctx: vscode.ExtensionContext): void {
   const reg = (id: string, fn: (...args: never[]) => unknown) => ctx.subscriptions.push(vscode.commands.registerCommand(id, fn));
 
   reg('plainwire.refresh', () => tree.refresh());
+
+  // MCP (free): refresh the stable shim on every activation so client configs survive updates.
+  const mcpShim = () => writeShim(path.join(ctx.globalStorageUri.fsPath, 'mcp'), process.execPath, ctx.asAbsolutePath(path.join('dist', 'mcp.js')));
+  try { if (fs.existsSync(path.join(ctx.globalStorageUri.fsPath, 'mcp', shimName()))) mcpShim(); } catch { /* refreshed on next setup */ }
+  reg('plainwire.setupMcp', async () => {
+    const p = requirePaths();
+    if (!p) return;
+    const picks = await vscode.window.showQuickPick([
+      { label: 'Claude Code', description: CLIENT_FILES['claude-code'], client: 'claude-code' as McpClient, picked: true },
+      { label: 'Cursor', description: CLIENT_FILES.cursor, client: 'cursor' as McpClient },
+      { label: 'VS Code (Copilot agent mode)', description: CLIENT_FILES.vscode, client: 'vscode' as McpClient },
+    ], { canPickMany: true, title: 'Set up the Plainwire MCP server for...' });
+    if (!picks || !picks.length) return;
+    try {
+      const shim = mcpShim();
+      const written = picks.map((x) => path.relative(p.root, writeClientConfig(x.client, p.root, shim)));
+      const allow = path.join(p.root, '.plainwire', 'mcp.json');
+      if (!fs.existsSync(allow)) { fs.mkdirSync(path.dirname(allow), { recursive: true }); fs.writeFileSync(allow, JSON.stringify({ allowedHosts: [] }, null, 2) + '\n'); written.push(path.relative(p.root, allow)); }
+      void vscode.window.showInformationMessage(`Plainwire MCP set up: ${written.join(', ')}. Agents can contact loopback hosts only, plus origins you add to .plainwire/mcp.json "allowedHosts". Secrets are masked in every tool result. Restart the client to pick it up.`);
+    } catch (e) {
+      void vscode.window.showErrorMessage('MCP setup failed: ' + (e instanceof Error ? e.message : String(e)));
+    }
+  });
 
   reg('plainwire.newRequest', async (node?: Node, presetProtocol?: unknown) => {
     if (!requirePaths()) return;

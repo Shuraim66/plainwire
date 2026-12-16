@@ -243,6 +243,11 @@
         "category": "Plainwire"
       },
       {
+        "command": "plainwire.setupMcp",
+        "title": "Set up MCP",
+        "category": "Plainwire"
+      },
+      {
         "command": "plainwire.manageCookies",
         "title": "Manage Cookies",
         "category": "Plainwire",
