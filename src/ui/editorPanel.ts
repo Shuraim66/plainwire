@@ -29,6 +29,7 @@ import { isStreaming } from '../model/schema';
 import { substitute, VarMap } from '../model/variables';
 import { prepareStream, registerStreamSecrets } from '../stream/prepare';
 import { StreamState, TimelineEvent, WsSession } from '../stream/websocket';
+import { GqlWsSession } from '../stream/graphqlWs';
 import { SseSession } from '../stream/sse';
 // gRPC libraries (~1 MB) are loaded on first use, not at activation.
 import type { GrpcSession } from '../grpc/session';
@@ -70,11 +71,12 @@ export class RequestPanel {
   private disposables: vscode.Disposable[] = [];
   private varNames: string[] = [];
   private ws: WsSession | undefined;
+  private gqlWs: GqlWsSession | undefined;
   private sse: SseSession | undefined;
   private grpc: GrpcSession | undefined;
   private sio: import('../stream/socketio').SioSession | undefined;
   private streamState: StreamState = 'closed';
-  private streamInfo: { protocol?: string; kind?: 'websocket' | 'sse' | 'grpc' | 'socketio'; tlsOff?: boolean } = {};
+  private streamInfo: { protocol?: string; kind?: 'websocket' | 'sse' | 'grpc' | 'socketio' | 'graphql-ws'; tlsOff?: boolean } = {};
   private timeline: TimelineEvent[] = [];
   private connecting = false;
 
@@ -139,6 +141,7 @@ export class RequestPanel {
   private dispose(): void {
     this.inflight?.abort();
     this.ws?.dispose();
+    this.gqlWs?.dispose();
     this.grpc?.dispose();
     this.sse?.dispose();
     this.sio?.dispose();
@@ -204,7 +207,8 @@ export class RequestPanel {
         this.lastWritten = text;
       }
       this.panel.title = req.name;
-      if (this.streamState !== 'closed' && this.streamInfo.kind !== req.protocol) this.disconnect();
+      const liveKind = req.body.type === 'graphql' && (!req.protocol || req.protocol === 'http') ? 'graphql-ws' : req.protocol;
+      if (this.streamState !== 'closed' && this.streamInfo.kind !== liveKind) this.disconnect();
       return req;
     } catch (e) {
       void this.panel.webview.postMessage({ type: 'error', message: (e as Error).message });
@@ -378,6 +382,46 @@ export class RequestPanel {
     this.sse?.close();
     this.grpc?.cancel();
     this.sio?.close();
+    this.gqlWs?.stop();
+  }
+
+  /** GraphQL subscription over WebSocket (graphql-transport-ws). Same confirmations as Connect. */
+  private async gqlSubscribe(raw: unknown): Promise<void> {
+    const fail = (message: string) => void this.panel.webview.postMessage({ type: 'error', message });
+    const saved = this.save(raw);
+    if (!saved || saved.body.type !== 'graphql') return;
+    if (this.connecting || this.streamState === 'open' || this.streamState === 'connecting') return fail('A subscription is already running. Stop it first.');
+    let variables: Record<string, unknown> | undefined;
+    const maps = this.env.varMaps();
+    const vtext = substitute(saved.body.variables || '', ...maps);
+    if (vtext.missing.length) return fail(`Not subscribed: unresolved ${vtext.missing.map((v) => `{{${v}}}`).join(', ')} in Variables.`);
+    if (vtext.text.trim()) {
+      try { variables = JSON.parse(vtext.text); } catch { return fail('Not subscribed: Variables are not valid JSON.'); }
+    }
+    const q = substitute(saved.body.content || '', ...maps);
+    if (q.missing.length) return fail(`Not subscribed: unresolved ${q.missing.map((v) => `{{${v}}}`).join(', ')} in the query.`);
+    // http(s):// endpoint -> ws(s):// (same path); ws(s):// kept.
+    const httpUrl = buildRequest({ ...saved, body: { type: 'none' } }, maps).url;
+    if (!httpUrl) return fail('URL is empty.');
+    const wsReq: ApiRequest = { ...saved, protocol: 'websocket', url: httpUrl.replace(/^http(s?):/i, 'ws$1:'), body: { type: 'none' } } as ApiRequest;
+    if (!(await confirmHosts(this.ctx, [{ name: saved.name, request: wsReq }], maps))) return fail('Not subscribed: host not confirmed.');
+    const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
+    this.connecting = true;
+    this.postStreamState();
+    let prep;
+    try {
+      prep = await prepareStream(wsReq, maps, { timeoutMs, allowUnresolved: false, redactor: sessionRedactor, cache: sessionTokenCache, send: sendRequest });
+    } finally {
+      this.connecting = false;
+    }
+    if (!prep.ok) { this.pushEvent({ at: Date.now(), kind: 'error', text: sessionRedactor.redact(prep.error) }); this.postStreamState(); return; }
+    this.streamInfo = { kind: 'graphql-ws', tlsOff: !prep.value.verifyTls };
+    this.gqlWs?.dispose();
+    this.gqlWs = new GqlWsSession(sessionRedactor, {
+      onEvent: (e) => this.pushEvent(e),
+      onState: (st, info) => { this.streamState = st; if (info?.protocol) this.streamInfo.protocol = info.protocol; this.postStreamState(); },
+    });
+    this.gqlWs.start(prep.value, { query: q.text, ...(variables ? { variables } : {}) });
   }
 
   private async connect(req: ApiRequest): Promise<void> {
@@ -630,6 +674,9 @@ export class RequestPanel {
         break;
       case 'disconnect':
         this.disconnect();
+        break;
+      case 'gqlSubscribe':
+        await this.gqlSubscribe(m.request);
         break;
       case 'grpcDescribe':
         await this.grpcDescribe(m.request, m.seq, m.auto === true);

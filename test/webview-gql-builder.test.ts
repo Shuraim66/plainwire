@@ -65,3 +65,26 @@ describe('GraphQL builder in the editor', () => {
     await h.close();
   });
 });
+
+describe('GraphQL subscription UI', () => {
+  it('Subscribe appears for a subscription query, posts gqlSubscribe, shows the timeline; Stop disconnects; Send returns to the HTTP view', async () => {
+    const { h } = await open('subscription { tick }');
+    btn(h, 'Subscribe').click();
+    expect(h.posted.some((m: any) => m.type === 'gqlSubscribe')).toBe(true);
+    await h.post({ type: 'streamState', state: 'open', connecting: false, info: { kind: 'graphql-ws', protocol: 'graphql-transport-ws' } });
+    await h.post({ type: 'stream', event: { at: Date.now(), kind: 'received', dir: 'in', text: '{"data":{"tick":1}}' } });
+    expect(h.text()).toContain('GraphQL subscription');
+    expect(h.text()).toContain('tick');
+    expect(h.text()).toContain('1 event');
+    btn(h, 'Stop subscription').click();
+    expect(h.posted.some((m: any) => m.type === 'disconnect')).toBe(true);
+    await h.post({ type: 'streamState', state: 'closed', connecting: false, info: {} });
+    expect(btn(h, 'Subscribe')).toBeTruthy();
+    await h.close();
+  });
+  it('no Subscribe button for a plain query', async () => {
+    const { h } = await open('{ user { id } }');
+    expect(btn(h, 'Subscribe')).toBeFalsy();
+    await h.close();
+  });
+});

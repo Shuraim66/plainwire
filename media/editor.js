@@ -153,7 +153,8 @@
       if (streamState === 'closed' && !streamConnecting) vscode.postMessage({ type: 'connect', request: req });
       return;
     }
-    vscode.postMessage({ type: 'send', request: req });
+    if (gql.subView) { gql.subView = false; }
+    vscode.postMessage({ type: "send", request: req });
   }
   function sendMessage() {
     const b = req.body;
@@ -479,7 +480,9 @@
 
   // ---------- GraphQL schema (introspection) ----------
   // Schema text is untrusted: rendered with text nodes only (h()).
-  const gql = { asked: false, schema: null, status: '', state: 'none', open: false, nav: null, search: '', view: null, explorer: null, mode: 'builder', expanded: new Set(), builderErr: '', syncTimer: null };
+  const gql = { asked: false, schema: null, status: '', state: 'none', open: false, nav: null, search: '', view: null, explorer: null, mode: 'builder', expanded: new Set(), builderErr: '', syncTimer: null, subView: false };
+  const gqlSubLive = () => streamState === 'open' || streamState === 'connecting' || streamConnecting;
+  const gqlHasSub = (q) => /(^|[\s}])subscription\b/.test(String(q || '').replace(/#[^\n]*/g, ''));
   function gqlSetSchema(data, meta) {
     try {
       gql.schema = CM.gqlSchema.loadSchema(data);
@@ -498,6 +501,11 @@
         gql.state = 'loading'; gql.status = 'Fetching schema...'; renderRequestKeepFocus();
         vscode.postMessage({ type: 'graphqlSchema', request: req });
       } }, gql.schema ? 'Refresh schema' : 'Fetch schema'),
+      gqlSubLive() ? h('button', { class: 'btn2', title: 'Unsubscribe (complete) and close the WebSocket', onclick: () => vscode.postMessage({ type: 'disconnect' }) }, 'Stop subscription')
+        : gqlHasSub(req.body.content) ? h('button', { class: 'btn2', title: 'Run the subscription over WebSocket (graphql-transport-ws), same URL with ws(s)://', onclick: () => {
+          gql.subView = true; renderResponse();
+          vscode.postMessage({ type: 'gqlSubscribe', request: req });
+        } }, 'Subscribe') : null,
       h('button', { class: 'btn2', disabled: gql.state === 'loading', title: 'Load the schema from a local SDL (.graphql) or introspection JSON file instead of the endpoint', onclick: () => {
         vscode.postMessage({ type: 'graphqlSchemaFile', request: req });
       } }, 'Schema file...'),
@@ -1423,12 +1431,13 @@
     return isDuplex() || isGrpc() ? `${out} sent, ${inn} received` : `${inn} events`;
   }
   function paintCounts() { const el = document.getElementById('tl-counts'); if (el) el.textContent = countsText(); }
+  function gqlSubShown() { return !!(req && req.body && req.body.type === 'graphql' && !isStream() && gql.subView); }
   function renderTimeline() {
     const sec = document.getElementById('resp');
     const [label, cls] = stateLabel();
     const bar = h('div', { class: 'statusbar' },
       h('span', { class: 'status st-' + cls }, label),
-      h('span', { class: 'muted' }, isWs() ? 'WebSocket' : isSio() ? 'Socket.IO' : isGrpc() ? 'gRPC' + (req.grpc && req.grpc.method ? ' ' + req.grpc.service + '/' + req.grpc.method : '') : 'SSE'),
+      h('span', { class: 'muted' }, gqlSubShown() ? 'GraphQL subscription' : isWs() ? 'WebSocket' : isSio() ? 'Socket.IO' : isGrpc() ? 'gRPC' + (req.grpc && req.grpc.method ? ' ' + req.grpc.service + '/' + req.grpc.method : '') : 'SSE'),
       streamInfo.protocol ? h('span', { class: 'muted' }, 'subprotocol ', h('code', null, streamInfo.protocol)) : null,
       h('span', { id: 'tl-counts', class: 'muted' }, countsText()),
       h('span', { class: 'muted' }, 'env ', envName || 'none'),
@@ -1464,7 +1473,7 @@
     timeline.push(e);
     if (timeline.length > MAX_TL) timeline.splice(0, timeline.length - MAX_TL);
     const list = document.getElementById('tl');
-    if (!list || !isStream()) return;
+    if (!list || !(isStream() || gqlSubShown())) return;
     if (!tlMatches(e)) return;
     const sc = document.getElementById('resp');
     const atBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
@@ -1632,7 +1641,7 @@
 
   function renderResponse() {
     const sec = document.getElementById('resp');
-    if (isStream()) { renderTimeline(); return; }
+    if (isStream() || gqlSubShown()) { renderTimeline(); return; }
     if (sending) { sec.replaceChildren(h('p', { class: 'muted pad' }, 'Sending...')); return; }
     if (!lastEntry) {
       sec.replaceChildren(h('p', { class: 'muted pad' }, 'Send the request to see the response. Shortcut: Ctrl+Enter (or Ctrl+Alt+Enter).'));
@@ -1782,7 +1791,7 @@
       case 'stream':
         if (m.event && typeof m.event === 'object') {
           appendTimeline(m.event);
-          if (isStream()) paintCounts();
+          if (isStream() || gqlSubShown()) paintCounts();
         }
         break;
       case 'timeline':
@@ -1794,6 +1803,7 @@
         // A "Not connected" error from an earlier send/ping is stale once the connection is open.
         if (streamState === 'open') { const eb = document.getElementById('err'); if (eb && /^Not connected/.test(eb.textContent || '')) showError(''); }
         if (isStream()) { renderRequestKeepFocus(); renderTimeline(); }
+        else if (gqlSubShown()) { renderRequestKeepFocus(); renderTimeline(); }
         break;
       case 'graphqlSchema': {
         if (m.ok) gqlSetSchema(m.data, { fetchedAt: m.fetchedAt });
