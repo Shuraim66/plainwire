@@ -70,11 +70,13 @@
         },
         {
           "id": "plainwire.environments",
-          "name": "Environments"
+          "name": "Environments",
+          "visibility": "collapsed"
         },
         {
           "id": "plainwire.activity",
-          "name": "Activity"
+          "name": "Activity",
+          "visibility": "collapsed"
         }
       ]
     },
