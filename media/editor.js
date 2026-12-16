@@ -286,13 +286,13 @@
     if (isGrpc()) {
       const g = req.grpc || {};
       return [['message', 'Message', 'JSON'], ['grpc', 'gRPC', g.method || ''], ['headers', 'Metadata', countEnabled(req.headers) || ''],
-        ['auth', 'Auth', req.auth.type === 'none' ? '' : req.auth.type], ['settings', 'Settings', '']];
+        ['auth', 'Auth', req.auth.type === 'none' ? '' : req.auth.type], ['docs', 'Docs', req.docs ? '\u25cf' : ''], ['settings', 'Settings', '']];
     }
     if (isStream()) {
       const t = [];
       if (isDuplex()) t.push(['message', isSio() ? 'Emit' : 'Message', b.type === 'none' ? '' : b.type === 'json' ? 'JSON' : 'Text']);
       t.push(['params', 'Params', countEnabled(req.params) || ''], ['headers', 'Headers', countEnabled(req.headers) || ''],
-        ['auth', 'Auth', req.auth.type === 'none' ? '' : req.auth.type], ['settings', 'Settings', '']);
+        ['auth', 'Auth', req.auth.type === 'none' ? '' : req.auth.type], ['docs', 'Docs', req.docs ? '\u25cf' : ''], ['settings', 'Settings', '']);
       return t;
     }
     const formN = (b.type === 'form-urlencoded' || b.type === 'form-data') ? countEnabled(b.form) : 0;
@@ -304,6 +304,7 @@
       ['tests', 'Tests', ((drafts ? drafts.length : ((req.expect && req.expect.assertions) || []).length) + (capDrafts ? capDrafts.length : (req.capture || []).length)) || ''],
       ['scripts', 'Scripts', ((req.scripts && req.scripts.pre ? 1 : 0) + (req.scripts && req.scripts.post ? 1 : 0)) || ''],
       ['prerun', 'Pre-run', ((req.preRun && req.preRun.steps ? req.preRun.steps.length : 0) + (req.preRun && req.preRun.clearCookies ? 1 : 0)) || ''],
+      ['docs', 'Docs', req.docs ? '\u25cf' : ''],
       ['settings', 'Settings', ''],
     ];
   }
@@ -944,8 +945,123 @@
         } }), h('span', { class: 'muted' }, 'checked on send and by the collection runner')),
       networkSettings(),
       mockSettings(),
-      h('div', { class: 'label' }, 'Notes'),
-      h('textarea', { class: 't notes', value: req.docs || '', oninput: (e) => { if (e.target.value) req.docs = e.target.value; else delete req.docs; scheduleSave(); } }));
+      docsMovedHint());
+  }
+
+  // ---------- Docs tab ----------
+  // Request docs (schema field `docs`, Markdown). Saved in the request file, so they
+  // travel with the collection in git and through import/export. The preview is
+  // built from DOM nodes (never innerHTML): raw HTML in the text shows as text.
+  function docsMovedHint() {
+    return h('p', { class: 'muted' }, 'Notes for this request are on the ',
+      h('a', { href: '#', class: 'docs-link', onclick: (e) => { e.preventDefault(); ui.activeTab = 'docs'; persist(); renderRequest(); } }, 'Docs tab'), '.');
+  }
+  function mdInline(text) {
+    const out = [];
+    const re = /`([^`]+)`|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\s][^*]*)\*|\[([^\]]+)\]\(([^)\s]+)\)/g;
+    let last = 0;
+    for (const m of String(text).matchAll(re)) {
+      const i = m.index || 0;
+      if (i > last) out.push(text.slice(last, i));
+      if (m[1] !== undefined) out.push(h('code', null, m[1]));
+      else if (m[2] !== undefined || m[3] !== undefined) out.push(h('strong', null, m[2] !== undefined ? m[2] : m[3]));
+      else if (m[4] !== undefined) out.push(h('em', null, m[4]));
+      else {
+        const url = m[6];
+        out.push(/^https?:\/\//i.test(url)
+          ? h('a', { href: '#', class: 'md-link', title: url, onclick: (e) => { e.preventDefault(); vscode.postMessage({ type: 'openLink', url }); } }, m[5])
+          : h('span', { class: 'md-link-text', title: url }, m[5]));
+      }
+      last = i + m[0].length;
+    }
+    if (last < text.length) out.push(text.slice(last));
+    return out;
+  }
+  function renderMarkdown(src) {
+    const root = h('div', { class: 'md' });
+    const lines = String(src).replace(/\r\n?/g, '\n').split('\n');
+    let para = [];
+    let list = null;
+    const flushPara = () => { if (para.length) root.append(h('p', null, mdInline(para.join(' ')))); para = []; };
+    const flushList = () => { if (list) root.append(list); list = null; };
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const fence = line.match(/^\s*```\s*([\w+-]*)\s*$/);
+      if (fence) {
+        flushPara(); flushList();
+        const body = [];
+        i++;
+        while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) body.push(lines[i++]);
+        root.append(h('pre', { class: 'code-view md-code', 'data-lang': fence[1] || null }, body.join('\n')));
+        continue;
+      }
+      const hd = line.match(/^(#{1,4})\s+(.*)$/);
+      if (hd) { flushPara(); flushList(); root.append(h('h' + (hd[1].length + 1), null, mdInline(hd[2]))); continue; }
+      const li = line.match(/^\s*([-*+]|\d+[.)])\s+(.*)$/);
+      if (li) {
+        flushPara();
+        const tag = /\d/.test(li[1]) ? 'ol' : 'ul';
+        if (!list || list.tagName.toLowerCase() !== tag) { flushList(); list = h(tag); }
+        const task = li[2].match(/^\[( |x|X)\]\s+(.*)$/);
+        list.append(task ? h('li', { class: 'task' }, h('input', { type: 'checkbox', disabled: true, checked: task[1] !== ' ' }), ' ', mdInline(task[2])) : h('li', null, mdInline(li[2])));
+        continue;
+      }
+      if (/^\s*>\s?/.test(line)) { flushPara(); flushList(); root.append(h('blockquote', null, mdInline(line.replace(/^\s*>\s?/, '')))); continue; }
+      if (/^\s*(---+|\*\*\*+)\s*$/.test(line)) { flushPara(); flushList(); root.append(h('hr')); continue; }
+      if (!line.trim()) { flushPara(); flushList(); continue; }
+      flushList();
+      para.push(line.trim());
+    }
+    flushPara(); flushList();
+    return root;
+  }
+  // A starting point built from what the request already has (names only, never values).
+  function docsTemplate() {
+    const lines = [`# ${req.name || 'Request'}`, '', 'What this request does and when to use it.', ''];
+    const target = isGrpc() ? ((req.grpc && req.grpc.method) || req.url) : `${req.method || 'GET'} ${req.url || ''}`;
+    lines.push('```', target, '```', '');
+    const named = (list) => (list || []).filter((x) => x.enabled !== false && x.name).map((x) => x.name);
+    const pv = pathVarNames(req.url || '');
+    const params = named(req.params);
+    if (pv.length || params.length) {
+      lines.push('## Parameters', '');
+      for (const n of pv) lines.push(`- \`${n}\` (path): `);
+      for (const n of params) lines.push(`- \`${n}\` (query): `);
+      lines.push('');
+    }
+    const hd = named(req.headers);
+    if (hd.length) { lines.push('## Headers', ''); for (const n of hd) lines.push(`- \`${n}\`: `); lines.push(''); }
+    if (req.auth && req.auth.type !== 'none') lines.push('## Auth', '', `Uses ${req.auth.type}. Secrets come from .env, never from this file.`, '');
+    lines.push('## Responses', '', '- `200`: ', '');
+    return lines.join('\n');
+  }
+  function docsEditor() {
+    const has = !!(req.docs && req.docs.trim());
+    if (!ui.docsMode) ui.docsMode = has ? 'preview' : 'edit';
+    const mode = has ? ui.docsMode : 'edit';
+    const pick = (m) => { ui.docsMode = m; persist(); renderRequest(); };
+    const tools = h('div', { class: 'docs-tools' },
+      seg([['edit', 'Edit'], ['preview', 'Preview']], mode, pick, 'Docs view'),
+      !has ? h('button', { class: 'btn2 docs-template', title: 'Start from the request\'s parameters, headers and auth (names only)', onclick: () => { req.docs = docsTemplate(); ui.docsMode = 'edit'; scheduleSave(); renderRequest(); } }, 'Insert template') : null,
+      h('span', { class: 'muted docs-note', title: 'Markdown, saved in the request file and exported with the collection.' }, 'Markdown, saved in the request file and exported with the collection.'));
+    if (mode === 'preview') {
+      const md = renderMarkdown(req.docs);
+      md.addEventListener('dblclick', () => pick('edit'));
+      md.setAttribute('title', 'Double-click to edit');
+      return h('div', { class: 'pane-body docs' }, tools, md);
+    }
+    const ta = h('textarea', { class: 't docs-area', rows: '14', spellcheck: 'true', 'aria-label': 'Request docs (Markdown)',
+      placeholder: 'Describe this request: what it is for, required parameters, example responses, gotchas.\n\nMarkdown: # heading, **bold**, `code`, - list, ``` code block ```, [link](https://...)' });
+    ta.value = req.docs || '';
+    ta.addEventListener('input', () => { if (ta.value) req.docs = ta.value; else delete req.docs; scheduleSave(); paintDocsBadge(); });
+    return h('div', { class: 'pane-body docs' }, tools, ta);
+  }
+  function paintDocsBadge() {
+    const btn = document.querySelector('.req .subtabs .st[data-tab="docs"]');
+    if (!btn) return;
+    let n = btn.querySelector('.n');
+    if (req.docs && !n) btn.append(h('span', { class: 'n' }, '●'));
+    else if (!req.docs && n) n.remove();
   }
 
   // Per-request network settings (schema: settings.verifySsl / followRedirects / maxRedirects / timeoutMs).
@@ -1490,8 +1606,7 @@
         ? 'WebSocket redirects are never followed (credentials must not travel to another host). The CLI and the collection runner skip WebSocket requests for now.'
         : 'No automatic reconnect: the server\'s retry hint is shown, press Connect to reconnect (new hosts are confirmed again). The CLI and the collection runner skip SSE requests for now.'),
       isGrpc() ? clientCertSettings() : '',
-      h('div', { class: 'label' }, 'Notes'),
-      h('textarea', { class: 't notes', value: req.docs || '', oninput: (e) => { if (e.target.value) req.docs = e.target.value; else delete req.docs; scheduleSave(); } }));
+      docsMovedHint());
     return out;
   }
 
@@ -1713,6 +1828,7 @@
     else if (ui.activeTab === 'tests') pane = testsEditor();
     else if (ui.activeTab === 'scripts') pane = scriptsEditor();
     else if (ui.activeTab === 'prerun') pane = preRunEditor();
+    else if (ui.activeTab === 'docs') pane = docsEditor();
     else pane = isStream() ? streamSettingsEditor() : settingsEditor();
 
     sec.replaceChildren(top, bar2, sub,

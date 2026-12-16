@@ -765,7 +765,7 @@ export class RequestPanel {
 
   private async onMessage(raw: unknown): Promise<void> {
     if (typeof raw !== 'object' || raw === null) return;
-    const m = raw as { type?: unknown; name?: unknown; request?: unknown; index?: unknown; text?: unknown; names?: unknown; target?: unknown; event?: unknown; json?: unknown; id?: unknown; seq?: unknown; auto?: unknown };
+    const m = raw as { type?: unknown; name?: unknown; request?: unknown; index?: unknown; text?: unknown; names?: unknown; target?: unknown; event?: unknown; json?: unknown; id?: unknown; seq?: unknown; auto?: unknown; url?: unknown };
     switch (m.type) {
       case 'ready': {
         const r = this.load();
@@ -872,6 +872,12 @@ export class RequestPanel {
       case 'switchEnv':
         await vscode.commands.executeCommand('plainwire.switchEnvironment');
         break;
+      case 'openLink': {
+        // Links from the Docs preview: http(s) only; VS Code asks before opening an external site.
+        const url = typeof m.url === 'string' ? m.url : '';
+        if (/^https?:\/\/[^\s]+$/i.test(url)) await vscode.env.openExternal(vscode.Uri.parse(url, true));
+        break;
+      }
       case 'openFile':
         await vscode.window.showTextDocument(vscode.Uri.file(this.file), { viewColumn: vscode.ViewColumn.Beside });
         break;

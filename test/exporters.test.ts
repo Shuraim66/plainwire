@@ -75,7 +75,7 @@ describe('.http export', () => {
     const r = exportHttpFile(tree);
     const t = r.text;
     expect(t).toContain('### Health\nGET https://shop.test/health');
-    expect(t).toContain('### Users / Get user\nGET {{baseUrl}}/users/42?expand=org\nX-Trace: t\nAuthorization: Bearer {{token}}');
+    expect(t).toContain('### Users / Get user\n# Gets a user.\nGET {{baseUrl}}/users/42?expand=org\nX-Trace: t\nAuthorization: Bearer {{token}}');
     expect(t).toContain('POST {{baseUrl}}/users\nAuthorization: Basic {{u}} {{p}}\nContent-Type: application/json\n\n{"name":"a"}');
     expect(t).toContain('Content-Disposition: form-data; name="f"; filename="a.png"\n\n< a.png');
     expect(t).toContain('X-REQUEST-TYPE: GraphQL\n\n{ me { id } }\n\n{"a":1}');

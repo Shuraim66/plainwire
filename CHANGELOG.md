@@ -1,6 +1,10 @@
 # Changelog
 
 
+## Window 4 (unreleased)
+- Editor: request docs moved from a Notes box under Settings to their own Docs tab (HTTP, WebSocket/SSE/Socket.IO, gRPC). Markdown preview (headings, lists, task lists, code, quotes, links), Edit/Preview toggle, a dot on the tab when docs exist, and Insert template (built from parameter, header and auth names only, never values). Raw HTML shows as text; only http(s) links open, through VS Code. The request tab row no longer wraps; it scrolls.
+- .http export: request docs are written as `#` comment lines under the `###` title.
+
 ## Window 3 (unreleased)
 - Pre/post-request scripts (`pw.*`, a subset of Postman's `pm.*`) are now available in a sandbox with a 1 s timeout and no file, network or process access. A pre-request error stops the send. Post-script tests become checks. Script logs are redacted. See docs/SCRIPTING.md. The Go CLI does not run scripts and warns when a request has them.
 - Postman import: pre-request and test scripts are converted from `pm.*` to `pw.*`. Unsupported APIs are reported for each request, and no code is dropped.

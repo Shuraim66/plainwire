@@ -63,6 +63,21 @@ input.t.num { width: 100px; }
 .label { color: var(--muted); font-size: 11px; margin: 4px 0 2px; }
 textarea.t.code { width: 100%; min-height: 160px; resize: vertical; font-family: var(--mono); font-size: var(--mfs); tab-size: 2; }
 textarea.t.notes { width: 100%; min-height: 70px; resize: vertical; }
+/* Docs tab */
+.docs-tools { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; margin-bottom: 8px; }
+.docs-tools .seg, .docs-tools .btn2 { flex: none; }
+.docs-tools .docs-note { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+textarea.t.docs-area { width: 100%; min-height: 220px; resize: vertical; font-family: var(--vscode-editor-font-family, monospace); line-height: 1.45; }
+.md { line-height: 1.5; overflow-wrap: anywhere; }
+.md h2, .md h3, .md h4, .md h5 { margin: 12px 0 6px; font-weight: 600; }
+.md h2 { font-size: 15px; } .md h3 { font-size: 13.5px; } .md h4, .md h5 { font-size: 12.5px; }
+.md p { margin: 6px 0; }
+.md ul, .md ol { margin: 6px 0; padding-left: 20px; }
+.md li.task { list-style: none; margin-left: -18px; }
+.md code { font-family: var(--vscode-editor-font-family, monospace); background: var(--vscode-textCodeBlock-background, rgba(127,127,127,.15)); padding: 0 3px; border-radius: 3px; }
+.md pre.md-code { white-space: pre; overflow-x: auto; padding: 6px 8px; }
+.md blockquote { margin: 6px 0; padding-left: 10px; border-left: 2px solid var(--border); color: var(--muted); }
+.md .md-link-text { text-decoration: underline dotted; }
 .gql { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
 table.kv th.cb, table.kv td.cb { width: 28px; text-align: center; }
 table.kv th.del, table.kv td.del { width: 26px; text-align: center; }

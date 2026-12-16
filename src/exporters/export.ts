@@ -225,6 +225,8 @@ export function exportHttpFile(root: ExportFolder): ExportResult {
     if (isStreaming(r)) { warn(`"${r.name}": ${r.protocol} request not exported (.http files hold HTTP requests).`); return; }
     count++;
     const lines: string[] = [`### ${title}`];
+    // Request docs as comment lines, so they survive in the .http file.
+    if (r.docs) for (const d of r.docs.replace(/\r\n?/g, '\n').split('\n')) lines.push(d.trim() ? `# ${d}` : '#');
     const pp = new Map((r.pathParams ?? []).filter(on).map((p) => [p.name, p.value]));
     // Path params: substituted when they have a literal value; otherwise left as {{name}} (a .http variable).
     let url = r.url.replace(/\{\{\s*([^}\s]+)\s*\}\}/g, (all, n: string) => (pp.get(n) ? pp.get(n)! : all));

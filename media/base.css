@@ -64,8 +64,8 @@ a { color: var(--vscode-textLink-foreground, var(--teal)); }
 input.t, select.t, textarea.t { background: var(--input); color: var(--input-fg); border: 1px solid var(--input-border); border-radius: 2px; padding: 3px 6px; outline: none; }
 input.t:focus, select.t:focus, textarea.t:focus { border-color: var(--focus); }
 /* sub-tabs with counts */
-.subtabs { display: flex; border-bottom: 1px solid var(--border); padding: 0 8px; }
-.subtabs .st { background: none; border: none; border-bottom: 1px solid transparent; margin-bottom: -1px; padding: 6px 10px; font-size: 12px; color: var(--muted); cursor: pointer; border-radius: 0; }
+.subtabs { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; border-bottom: 1px solid var(--border); padding: 0 8px; }
+.subtabs .st { flex: none; white-space: nowrap; background: none; border: none; border-bottom: 1px solid transparent; margin-bottom: -1px; padding: 6px 10px; font-size: 12px; color: var(--muted); cursor: pointer; border-radius: 0; }
 .subtabs .st.on { color: var(--fg); border-bottom-color: var(--teal); }
 .subtabs .st .n { font-size: 10.5px; color: var(--teal); margin-left: 3px; }
 /* KV table */
