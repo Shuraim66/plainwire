@@ -889,8 +889,9 @@ export function activate(ctx: vscode.ExtensionContext): void {
         return { file: n.file, label, loadError: (e as Error).message };
       }
     });
-    const { LoadPanel } = await import('./ui/loadPanel');
-    new LoadPanel(ctx, env, target.name, items);
+    const { LoadPanel, loadTitle } = await import('./ui/loadPanel');
+    // Nodes posted from the request editor carry only { type, file }: fall back to the request's name.
+    new LoadPanel(ctx, env, loadTitle((target as { name?: unknown }).name, items, target.type === 'folder' ? target.dir : target.file), items);
   });
 
   reg('plainwire.runFolder', (node?: Node) => runFolder(node, false));

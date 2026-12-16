@@ -117,6 +117,16 @@ export class LoadPanel {
   }
 }
 
+/** Panel title for a load run: the node name, else the request's own name, else the file name. Never "undefined". */
+export function loadTitle(nodeName: unknown, items: { file: string; request?: { name?: unknown } }[], file?: string): string {
+  if (typeof nodeName === 'string' && nodeName.trim()) return nodeName.trim();
+  const own = items.length === 1 ? items[0].request?.name : undefined;
+  if (typeof own === 'string' && own.trim()) return own.trim();
+  const f = file ?? items[0]?.file ?? '';
+  const base = f.split(/[\\/]/).pop()?.replace(/\.json$/, '') ?? '';
+  return base || 'request';
+}
+
 /** Coerce the webview's profile object (untrusted) into a LoadProfile, or undefined. */
 export function toProfile(raw: unknown): LoadProfile | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;

@@ -69,7 +69,8 @@
   function selectField(label, value, options, onPick, id) {
     return h('label', { class: 'field' }, h('span', null, label),
       h('select', { id, 'aria-label': label, disabled: running, onchange: (e) => onPick(e.target.value) },
-        options.map(([v, l]) => { const o = h('option', { value: v }, l); if (v === value) o.selected = true; return o; })));
+        options.map(([v, l]) => { const o = h('option', { value: v }, l); if (v === value) o.selected = true; return o; })),
+      h('small', { class: 'muted' }, ''));
   }
   function paintValidation() {
     const el = document.getElementById('val');
@@ -215,16 +216,18 @@
     const head = h('div', { class: 'head' },
       h('h2', null, 'Load test: ', info.title),
       h('div', { class: 'muted' }, `${info.requests} HTTP request${info.requests === 1 ? '' : 's'}${info.skipped ? `, ${info.skipped} skipped (streaming or unreadable)` : ''} | env ${info.env || 'none'}`));
-    const controls = h('div', { class: 'controls' }, profileFields(),
+    const controls = h('div', { class: 'controls' }, profileFields());
+    const actions = h('div', { class: 'actions' },
       running
         ? h('button', { class: 'btn stop', id: 'stop', onclick: () => vscode.postMessage({ type: 'stop' }) }, 'Stop')
-        : h('button', { class: 'btn', id: 'start', disabled: true, onclick: start }, samples.length ? 'Run again' : 'Start'));
+        : h('button', { class: 'btn', id: 'start', disabled: true, onclick: start }, samples.length ? 'Run again' : 'Start'),
+      h('span', { id: 'total', class: 'muted small' }));
     const note = h('p', { class: 'muted small' },
       `Each VU runs the requests in order, in a loop; the profile sets how many VUs run over time. Live numbers update every second. Loopback hosts run directly; any other host asks for confirmation that you own it or may load-test it, and more than ${caps.warnVus} VUs always asks. Same caps as the CLI (plainwire load): ${caps.maxVus} VUs, 10 minutes, ${caps.maxRps} req/s, 1,000,000 requests. The run is pinned to the confirmed hosts and redirects are not followed.`);
     const parts = [head, controls,
       h('div', { id: 'val', class: 'err', hidden: true }),
       h('div', { id: 'warn', class: 'warnbox', role: 'alert', hidden: true }),
-      h('p', { id: 'total', class: 'muted small' }),
+      actions,
       note,
       error ? h('div', { class: 'error-box' }, error) : null,
       running ? h('p', { class: 'muted' }, `Running against ${origins.join(', ')}...`) : null,

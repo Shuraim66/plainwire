@@ -23,6 +23,10 @@ describe('load test panel webview', () => {
     expect(lastCheck(h).profile).toEqual({ kind: 'fixed', vus: 5, durationSeconds: 10, rps: 0 });
     await h.post({ type: 'checked', seq: lastCheck(h).seq, error: '', warning: '', totalSeconds: 10 });
     expect(h.document.getElementById('total')!.textContent).toBe('Runs for 10 s in total.');
+    // Start sits in its own action row under the aligned field grid, not inside it.
+    expect(h.document.querySelector('.controls #start')).toBeNull();
+    expect(h.document.querySelector('.actions #start')).not.toBeNull();
+    expect(h.document.querySelectorAll('.controls .field small').length).toBe(h.document.querySelectorAll('.controls .field').length);
     (h.document.getElementById('start') as unknown as Inp).click();
     expect(h.posted).toContainEqual({ type: 'start', profile: { kind: 'fixed', vus: 5, durationSeconds: 10, rps: 0 } });
     await h.close();
