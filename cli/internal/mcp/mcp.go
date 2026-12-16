@@ -426,7 +426,7 @@ func (t *Tools) runRequest(ctx context.Context, args map[string]any) (any, error
 		return nil, toolErr("Not a Plainwire request: %s", it.LoadError)
 	}
 	if p := it.Request.Protocol; p != "" && p != "http" && p != "graphql" {
-		return nil, toolErr("%s requests are not supported over MCP yet (HTTP and GraphQL only).", p)
+		return nil, toolErr("%s requests are not supported by the CLI MCP server (HTTP and GraphQL only). The VS Code extension's MCP server (Set up MCP) has open_stream / stream_send / stream_read / stream_close for WebSocket, SSE, Socket.IO and gRPC.", p)
 	}
 	maps, err := t.Maps(strArg(args, "environment"))
 	if err != nil {

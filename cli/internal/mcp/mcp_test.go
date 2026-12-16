@@ -191,3 +191,17 @@ func TestFolderSettingsInherited(t *testing.T) {
 		t.Fatalf("_folder.json listed: %s", lst)
 	}
 }
+
+// Streaming requests are not connected by the CLI MCP server; the error points
+// agents at the extension's stream tools and never connects.
+func TestStreamingRequestsPointToExtension(t *testing.T) {
+	tl, root, _ := setup(t, echo)
+	write(t, filepath.Join(root, "plainwire", "ws.json"), `{"kind":"request","name":"ws","method":"GET","protocol":"websocket","url":"ws://127.0.0.1:1/?t={{TOKEN}}"}`)
+	out, isErr := call(t, tl, "run_request", map[string]any{"path": "ws.json"})
+	if !isErr || !strings.Contains(out, "open_stream") || !strings.Contains(out, "websocket requests are not supported by the CLI MCP server") {
+		t.Fatalf("want a pointer to the extension's stream tools, got %v %s", isErr, out)
+	}
+	if strings.Contains(out, secret) {
+		t.Fatalf("secret leaked: %s", out)
+	}
+}
