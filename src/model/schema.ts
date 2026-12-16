@@ -45,6 +45,8 @@ export interface RequestBody {
   content?: string;
   /** GraphQL variables as a JSON string. */
   variables?: string;
+  /** graphql: schema file (SDL or introspection JSON) chosen with "Schema file...", workspace-relative; reloaded when the request opens. */
+  schemaFile?: string;
   /** Fields for form-urlencoded / form-data (file fields only in form-data). */
   form?: FormField[];
   /** binary: path of the file sent as the whole body (same resolution as file fields). */
@@ -609,6 +611,7 @@ function parseBody(v: unknown): RequestBody {
   const body: RequestBody = { type };
   if (o.content !== undefined) body.content = str(o.content);
   if (o.variables !== undefined) body.variables = str(o.variables);
+  if (o.schemaFile !== undefined && type === 'graphql') body.schemaFile = str(o.schemaFile);
   if (o.form !== undefined) body.form = formList(o.form, type === 'form-data');
   if (o.file !== undefined) body.file = str(o.file);
   return body;
@@ -852,6 +855,7 @@ export function serializeRequest(req: ApiRequest): string {
   const body: RequestBody = { type: req.body.type };
   if (req.body.content !== undefined && req.body.type !== 'none') body.content = req.body.content;
   if (req.body.variables !== undefined && req.body.type === 'graphql') body.variables = req.body.variables;
+  if (req.body.schemaFile && req.body.type === 'graphql') body.schemaFile = req.body.schemaFile;
   if (req.body.form !== undefined && (req.body.type === 'form-urlencoded' || req.body.type === 'form-data')) {
     body.form = kvOut(req.body.type === 'form-data' ? req.body.form : req.body.form.map((f) => ({ name: f.name, value: f.value, enabled: f.enabled })));
   }

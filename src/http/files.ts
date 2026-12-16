@@ -51,7 +51,7 @@ export function clientCertPaths(req: ApiRequest, maps: VarMap[]): string[] {
   return (['cert', 'key', 'pfx', 'ca'] as const).filter((k) => cc[k]?.trim()).map((k) => substitute(cc[k] as string, ...maps).text.trim());
 }
 
-function isInside(root: string, p: string): boolean {
+export function isInside(root: string, p: string): boolean {
   const rel = path.relative(root, p);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }

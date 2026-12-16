@@ -674,7 +674,20 @@
     if (!r.ok) { gql.builderErr = r.error; renderGqlExplorer(); return; }
     gql.builderErr = '';
     CM.setText(gql.view, r.text);
+    if (r.declared) gqlAddVariableKey(r.declared);
     renderGqlExplorer();
+  }
+  // A variable the builder just declared gets a key in Variables (JSON), value null, when that JSON is an object.
+  function gqlAddVariableKey(name) {
+    const b = req.body;
+    let obj;
+    try { obj = b.variables && b.variables.trim() ? JSON.parse(b.variables) : {}; } catch (e) { obj = undefined; }
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) { gql.builderErr = `Declared $${name}; add "${name}" to Variables (JSON) yourself (it is not a JSON object right now).`; return; }
+    if (Object.prototype.hasOwnProperty.call(obj, name)) return;
+    obj[name] = null;
+    b.variables = JSON.stringify(obj, null, 2);
+    if (gql.varsView) CM.setText(gql.varsView, b.variables);
+    scheduleSave();
   }
   function scheduleGqlSync() {
     if (!gql.open || gql.mode !== 'builder') return;
@@ -690,19 +703,23 @@
     const node = (kind, path, f, depth) => {
       const k = kind + ':' + path.join('.');
       const checked = sel.checked.has(k);
+      const via = sel.via ? sel.via.get(k) : undefined;
+      const aliases = sel.aliases ? sel.aliases.get(k) : undefined;
       const kids = B.hasChildren(gql.schema, f.typeName);
       const open = gql.expanded.has(k);
       const li = h('li', { class: 'gql-bnode' },
         kids ? h('button', { class: 'linkish', 'aria-expanded': open ? 'true' : 'false', 'aria-label': (open ? 'Collapse ' : 'Expand ') + f.name, onclick: () => { if (open) gql.expanded.delete(k); else gql.expanded.add(k); renderGqlExplorer(); } }, open ? '\u25BE' : '\u25B8') : h('span', { class: 'gql-bpad' }, ' '),
-        h('label', null, h('input', { type: 'checkbox', checked: checked ? true : null, disabled: sel.ok ? null : true, 'aria-label': 'Select ' + path.join('.'), onchange: (e) => {
+        h('label', { title: via ? `Selected through fragment ${via}; edit the fragment in the query` : null }, h('input', { type: 'checkbox', checked: checked ? true : null, disabled: sel.ok && !via ? null : true, 'aria-label': 'Select ' + path.join('.'), onchange: (e) => {
           if (e.target.checked && kids) gql.expanded.add(k);
           gqlApply(B.toggleField(CM.getText(gql.view), kind, path, e.target.checked));
         } }), h('span', { class: 'mono strong' }, ' ' + f.name)),
-        h('span', { class: 'muted mono' }, ': ' + f.type));
-      if (checked && f.args.length) {
+        h('span', { class: 'muted mono' }, ': ' + f.type),
+        aliases ? h('span', { class: 'muted gql-alias' }, ' as ' + aliases.join(', ')) : null,
+        via ? h('span', { class: 'muted gql-via' }, ' via ' + via) : null);
+      if (checked && !via && f.args.length) {
         const cur = sel.args.get(k) || {};
         li.append(h('div', { class: 'gql-args' }, f.args.map((a) => h('label', { class: 'row' }, h('span', { class: 'mono' }, a.name + ': '),
-          h('input', { class: 't mono', placeholder: a.type, 'aria-label': `Argument ${a.name} of ${path.join('.')}`, value: cur[a.name] || '', onchange: (e) => gqlApply(B.setArg(CM.getText(gql.view), kind, path, a.name, e.target.value)) })))));
+          h('input', { class: 't mono', placeholder: a.type, 'aria-label': `Argument ${a.name} of ${path.join('.')}`, value: cur[a.name] || '', onchange: (e) => gqlApply(B.setArg(CM.getText(gql.view), kind, path, a.name, e.target.value, a.type)) })))));
       }
       if (kids && open && depth < 12) li.append(h('ul', { class: 'gql-list' }, B.childFields(gql.schema, f.typeName).map((c) => node(kind, [...path, c.name], c, depth + 1))));
       return li;
@@ -711,7 +728,7 @@
       box.append(h('div', { class: 'label' }, `${r.kind[0].toUpperCase()}${r.kind.slice(1)} (${r.typeName})`),
         h('ul', { class: 'gql-list gql-tree' }, r.fields.map((f) => node(r.kind, [f.name], f, 0))));
     }
-    box.append(h('p', { class: 'muted' }, 'Tick fields to build the query; edits in the query update the ticks. Argument values are GraphQL literals ("text", 1, $var). Rebuilding reformats the query and drops comments; fields inside fragments are not shown as ticked.'));
+    box.append(h('p', { class: 'muted' }, 'Tick fields to build the query; edits in the query update the ticks. Argument values are GraphQL literals ("text", 1, $var); a $var is declared on the operation with the argument type and added to Variables. Your comments and formatting are kept. Fields selected through a fragment are ticked but read-only (edit the fragment in the query); aliases are shown after the field name.'));
   }
   function explicitContentType() {
     const hdr = enabled(req.headers).find((kv) => (kv.name || '').trim().toLowerCase() === 'content-type');
@@ -795,6 +812,7 @@
           h('div', null, h('div', { class: 'label' }, 'Query'), queryHost),
           gql.open && gql.schema ? gqlExplorerHost() : null,
           h('div', null, h('div', { class: 'label' }, 'Variables (JSON)'), codeEditor(b.variables, 'json', 'GraphQL variables', (v) => { b.variables = v; st.paint(); }), st.el)));
+      gql.varsView = liveViews[liveViews.length - 1] || null;
     } else {
       out.append(h('p', { class: 'muted' }, 'This request has no body.'));
     }
@@ -2076,6 +2094,7 @@
         break;
       case 'graphqlSchema': {
         if (m.ok) gqlSetSchema(m.data, { fetchedAt: m.fetchedAt });
+        if (m.ok && typeof m.schemaFile === 'string' && req && req.body.type === 'graphql' && req.body.schemaFile !== m.schemaFile) { req.body.schemaFile = m.schemaFile; scheduleSave(); }
         else if (m.error) { gql.state = 'error'; gql.status = m.error; }
         else { gql.state = gql.schema ? 'ok' : 'none'; }
         if (req && req.body.type === 'graphql') renderRequestKeepFocus();

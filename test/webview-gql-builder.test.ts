@@ -88,3 +88,45 @@ describe('GraphQL subscription UI', () => {
     await h.close();
   });
 });
+
+describe('GraphQL builder: variables, fragments, aliases, comments (webview)', () => {
+  async function withSchema(content: string) {
+    const o = await open(content);
+    await o.h.post({ type: 'graphqlSchema', ok: true, data: { sdl: SDL }, fetchedAt: 'from s.graphql' });
+    btn(o.h, 'Explorer').click();
+    return o;
+  }
+  it('a $var argument is declared with the schema type and added to Variables (JSON)', async () => {
+    const { h, q, views } = await withSchema('# keep me\n{ user { id } }');
+    const arg = h.document.querySelector('input[aria-label="Argument id of user"]') as any;
+    arg.value = '$uid'; arg.dispatchEvent(new h.window.Event('change'));
+    expect(q().text).toBe('# keep me\nquery($uid: ID!) { user(id: $uid) { id } }');
+    const vars = views.filter((v) => v.mode === 'json').pop();
+    expect(JSON.parse(vars.text)).toEqual({ uid: null });
+    await h.close();
+  });
+  it('fields from a fragment are ticked, read-only and labelled; aliases are shown', async () => {
+    const { h } = await withSchema('{ me: user(id: 1) { ...F } } fragment F on User { name }');
+    const user = box(h, 'user');
+    expect(user.checked).toBe(true);
+    expect(h.text()).toContain('as me');
+    const ex = Array.from(h.document.querySelectorAll('button[aria-label="Expand user"]') as ArrayLike<any>)[0];
+    ex.click();
+    const name = box(h, 'user.name');
+    expect(name.checked).toBe(true);
+    expect(name.disabled).toBe(true);
+    expect(h.text()).toContain('via F');
+    await h.close();
+  });
+});
+
+describe('GraphQL schema file path (webview)', () => {
+  it('a schema loaded from a file stores its path on the request and saves it', async () => {
+    const { h } = await open('{ user { id } }');
+    await h.post({ type: 'graphqlSchema', ok: true, data: { sdl: SDL }, fetchedAt: 'from s.graphql', schemaFile: 'schemas/s.graphql' });
+    await sleep(700);
+    const saves = h.posted.filter((m: any) => m.request && m.request.body && m.request.body.schemaFile === 'schemas/s.graphql');
+    expect(saves.length).toBeGreaterThan(0);
+    await h.close();
+  });
+});

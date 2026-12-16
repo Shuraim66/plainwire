@@ -7,7 +7,7 @@ import { readRequest, writeRequest, scanFolder, flattenRequests } from '../model
 import { buildRequest } from '../http/build';
 import { autoHeaders } from '../http/autoHeaders';
 import { ResponseData, sendRequest, singleConnectionDispatcher } from '../http/send';
-import { storablePath, FileReader, makeFileReader } from '../http/files';
+import { storablePath, FileReader, makeFileReader, isInside } from '../http/files';
 import { uploadReader } from './uploads';
 import { introspectionRequest, parseIntrospectionResponse, SchemaCache } from '../graphql/introspect';
 
@@ -270,7 +270,33 @@ export class RequestPanel {
     const req = this.save(raw);
     if (!req || req.body.type !== 'graphql') return;
     const hit = graphqlSchemaCache.get(this.schemaKey(req));
+    if (!hit && req.body.schemaFile) { void this.readSchemaFile(req, req.body.schemaFile); return; }
     void this.panel.webview.postMessage(hit ? { type: 'graphqlSchema', ok: true, data: hit.data, fetchedAt: hit.fetchedAt } : { type: 'graphqlSchema', ok: false });
+  }
+
+  /** Saved schema path: read only inside the workspace folder (a shared request must not read files from elsewhere). */
+  private async readSchemaFile(req: ApiRequest, rel: string): Promise<void> {
+    const root = this.env.root;
+    const abs = root ? path.resolve(root, rel) : '';
+    if (!root || !isInside(root, abs)) {
+      void this.panel.webview.postMessage({ type: 'graphqlSchema', ok: false, error: `Saved schema file ${rel} is outside the workspace folder; not read. Use Schema file... to load it.` });
+      return;
+    }
+    await this.loadSchemaUri(req, vscode.Uri.file(abs));
+  }
+
+  private async loadSchemaUri(req: ApiRequest, uri: vscode.Uri, schemaFile?: string): Promise<void> {
+    try {
+      const st = await vscode.workspace.fs.stat(uri);
+      if (st.size > 5 * 1024 * 1024) throw new Error('the file is larger than 5 MB');
+      const text = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');
+      const fetchedAt = 'from ' + path.basename(uri.fsPath);
+      const data = { sdl: text };
+      graphqlSchemaCache.set(this.schemaKey(req), data, fetchedAt);
+      void this.panel.webview.postMessage({ type: 'graphqlSchema', ok: true, data, fetchedAt, schemaFile });
+    } catch (e) {
+      void this.panel.webview.postMessage({ type: 'graphqlSchema', ok: false, error: 'Schema file could not be read: ' + (e instanceof Error ? e.message : String(e)) });
+    }
   }
 
   /** Load a schema from a local SDL / introspection JSON file (parsed in the webview). */
@@ -279,17 +305,7 @@ export class RequestPanel {
     if (!req || req.body.type !== 'graphql') return;
     const pick = await vscode.window.showOpenDialog({ canSelectMany: false, openLabel: 'Load schema', defaultUri: this.env.root ? vscode.Uri.file(this.env.root) : undefined, filters: { 'GraphQL schema': ['graphql', 'graphqls', 'gql', 'json'], 'All files': ['*'] } });
     if (!pick || !pick[0]) return;
-    try {
-      const st = await vscode.workspace.fs.stat(pick[0]);
-      if (st.size > 5 * 1024 * 1024) throw new Error('the file is larger than 5 MB');
-      const text = Buffer.from(await vscode.workspace.fs.readFile(pick[0])).toString('utf8');
-      const fetchedAt = 'from ' + path.basename(pick[0].fsPath);
-      const data = { sdl: text };
-      graphqlSchemaCache.set(this.schemaKey(req), data, fetchedAt);
-      void this.panel.webview.postMessage({ type: 'graphqlSchema', ok: true, data, fetchedAt });
-    } catch (e) {
-      void this.panel.webview.postMessage({ type: 'graphqlSchema', ok: false, error: 'Schema file could not be read: ' + (e instanceof Error ? e.message : String(e)) });
-    }
+    await this.loadSchemaUri(req, pick[0], storablePath(this.env.root, pick[0].fsPath));
   }
 
   /** Introspection with the same confirmations as Send (unresolved vars, host, files). */

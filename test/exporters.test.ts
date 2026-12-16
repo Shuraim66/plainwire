@@ -47,6 +47,7 @@ describe('Postman export', () => {
 describe('OpenAPI export', () => {
   it('builds servers, paths with path params, parameters, bodies, security; imports back', async () => {
     const r = exportOpenApi(tree, { baseUrl: 'https://api.shop.test/v1' });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const d = r.doc as Record<string, any>;
     expect(d.openapi).toBe('3.0.3');
     expect(d.servers).toEqual([{ url: 'https://shop.test' }, { url: 'https://api.shop.test/v1' }]);
@@ -54,6 +55,7 @@ describe('OpenAPI export', () => {
     expect(op.operationId).toBe('getUser');
     expect(op.tags).toEqual(['Users']);
     expect(op.parameters).toContainEqual({ name: 'id', in: 'path', required: true, schema: { type: 'string' }, example: '42' });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect(op.parameters.find((p: any) => p.name === 'X-Trace').in).toBe('header');
     expect(op.security).toEqual([{ bearerAuth: [] }]);
     expect(d.paths['/users'].post.requestBody.content['application/json'].example).toEqual({ name: 'a' });
