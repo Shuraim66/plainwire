@@ -1,6 +1,16 @@
 # Changelog
 
 
+## GUI pass 4 fixes (unreleased)
+- Load test panel: fields in an aligned grid (label, control, help), Start in its own row with the run length; the tab title shows the request name instead of "Load: undefined" when opened from the editor.
+- Load chart: VUs on their own axis, req/s on its own scale, hover tooltip with each second's values. Finished runs are saved (workspace storage, newest 50) and can be compared side by side.
+- WebSocket: the "Not connected." banner no longer sticks while connected.
+- Headers: names and values are trimmed on send and save. Invalid headers give a clear message with a hint (Auth tab > Bearer) instead of a raw Headers.append error, and nothing is sent. A raw `Authorization` header holding a bare token gets `Bearer ` in front (no double prefix). Same in the Go CLI.
+- GraphQL: the schema is fetched automatically when a URL is pasted or left, if the host is already trusted (otherwise the toolbar says to press Fetch schema). The explorer is open by default; GraphQL mode shows only the GraphQL body.
+- Scripts tab: full-width code editors with JavaScript highlighting. Script-only requests now get the Tests tab, and a labelled Script logs tab.
+- Visible entry points: Set up MCP button on the Requests view toolbar; a Proxy box in each request's Settings tab (plus Plainwire: Proxy Settings...); the Requests view ... menu now lists load test, mock server, export, run report, captured variables, cookies, OAuth2 tokens, trusted hosts, proxy and license status.
+- README and Marketplace description list every feature area.
+
 ## Window 4 (unreleased)
 - Editor: request docs moved from a Notes box under Settings to their own Docs tab (HTTP, WebSocket/SSE/Socket.IO, gRPC). Markdown preview (headings, lists, task lists, code, quotes, links), Edit/Preview toggle, a dot on the tab when docs exist, and Insert template (built from parameter, header and auth names only, never values). Raw HTML shows as text; only http(s) links open, through VS Code. The request tab row no longer wraps; it scrolls.
 - Proxy support (docs/PROXY.md): HTTP, HTTPS and SOCKS5/SOCKS5h proxies from `plainwire.proxy` (user settings), VS Code's `http.proxy`, or `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` / `NO_PROXY`. Bypass list, loopback always direct, credentials in SecretStorage (Plainwire: Set Proxy Credentials) and masked everywhere. Works for editor sends, SSE, NTLM, the runner and the MCP server (`--proxy`, `--proxy-bypass`, `--no-proxy-env`). A bad proxy fails closed. No new dependency. Not yet for WebSocket, Socket.IO or gRPC.

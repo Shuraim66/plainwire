@@ -763,7 +763,10 @@ export function activate(ctx: vscode.ExtensionContext): void {
     void vscode.window.showInformationMessage('Plainwire: license key removed. Free plan.');
   });
   reg('plainwire.licenseStatus', async () => {
-    void vscode.window.showInformationMessage(`Plainwire: ${describeLicense(await loadLicense())}`);
+    // Enter / Remove are offered here so they are reachable from the Requests view ... menu, not only the palette.
+    const pick = await vscode.window.showInformationMessage(`Plainwire: ${describeLicense(await loadLicense())}`, 'Enter License Key...', 'Remove License Key');
+    if (pick === 'Enter License Key...') await vscode.commands.executeCommand('plainwire.enterLicense');
+    else if (pick === 'Remove License Key') await vscode.commands.executeCommand('plainwire.removeLicense');
   });
 
   // ---------- Mock server ----------

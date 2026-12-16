@@ -19,12 +19,19 @@ No account. No sign-in. No telemetry. Works fully offline. Free core, forever - 
 - **Full request editor**: params, headers, body (JSON, text, XML, form, multipart with files, binary file, GraphQL), and a pretty-printed, highlighted response view.
 - **Auth**: basic, bearer (API keys go in a header), OAuth2 (client credentials, authorization code + PKCE with a loopback redirect), AWS SigV4, Digest, NTLM (NTLMv2), inherited folder auth, and client certificates (mTLS, also for gRPC).
 - **Environments** with `{{variables}}`; secrets live in `.env` files that stay out of git.
-- **Protocols**: HTTP, GraphQL (schema explorer and autocomplete), WebSocket, Server-Sent Events, Socket.IO, gRPC (unary and server streaming, proto files or reflection).
-- **Tests and chaining**: status, header and JSONPath assertions; capture values from one response into the next request.
+- **Protocols**: HTTP, GraphQL (schema explorer and visual query builder, autocomplete, subscriptions; the schema is fetched automatically for trusted hosts), WebSocket, Server-Sent Events, Socket.IO, gRPC (unary, server, client and bidirectional streaming, proto files or reflection, mTLS, compression, health check, Copy as grpcurl).
+- **Tests and chaining**: status, header and JSONPath assertions; capture values from one response into the next request; pre-run requests (for example a login) with conditions.
+- **Scripts**: pre- and post-request JavaScript (`pw.*`, a subset of Postman's `pm.*`) in a sandbox; results show in the response panel under Tests and Script logs.
 - **Collection runner**: run a folder, with data files (CSV/JSON), iterations, parallel runs and a standalone HTML report.
-- **CLI for CI**: `plainwire run` (table, JSON, JUnit, HTML output) and `plainwire load` for small load tests, same files as the extension.
-- **Import** Thunder Client, Postman (collections and environments), OpenAPI 3 and Swagger 2.0 (with later re-sync), and cURL; secrets found are moved to `.env`. Copy any request as cURL, fetch, Python requests or Go.
+- **Load testing** in the editor (**Load Test** button): fixed, ramp, spike and peak profiles, live chart with VUs, req/s, latency and errors, p95 threshold, saved result history with side-by-side compare. Loopback runs directly; other hosts need confirmation.
+- **CLI for CI**: `plainwire run` (table, JSON, JUnit, HTML output), `plainwire load` for small load tests and `plainwire mcp`, same files as the extension.
+- **Import** Thunder Client, Postman (collections and environments), Insomnia (v4 JSON, v5 YAML), Bruno, HAR, OpenAPI 3 and Swagger 2.0 (with later re-sync), and cURL; secrets found are moved to `.env`.
+- **Export** a folder as Postman v2.1, OpenAPI 3.0 (JSON or YAML) or `.http`. Copy any request as cURL, fetch, Python requests or Go, and gRPC calls as grpcurl.
+- **Folder settings**: headers and auth inherited from `_folder.json`, in the extension and the CLI.
 - **Mock server** on 127.0.0.1 from your request files or an OpenAPI file.
+- **MCP server for AI agents** (Claude Code, Cursor, VS Code): the **Set up MCP** button on the Requests view toolbar writes the config. Agents can list and run requests, with a host allow-list and secret masking.
+- **Proxy**: HTTP, HTTPS and SOCKS5 proxies, VS Code `http.proxy` and `HTTPS_PROXY` / `NO_PROXY`; credentials in SecretStorage. Shown in each request's **Settings** tab.
+- **Cookies, docs and history**: per-environment cookie jar, Markdown docs per request (Docs tab), in-memory response history and an Activity view of recent sends.
 - **Safety by default**: a hostile request file in a shared repo cannot quietly send your secrets to a new host - the first send to any new host asks first.
 
 ## Install
@@ -59,10 +66,15 @@ Tip: type `POST Create user` as the request name to pre-select the method.
 | Plainwire: Import Postman Collection / Environment | - |
 | Plainwire: Edit Environments File | - |
 | Plainwire: Import from cURL | - |
+| Plainwire: Load Test... (editor **Load Test** button, request/folder context menu) | - |
+| Plainwire: Set up MCP (AI agents) (plug button on the Requests view toolbar) | - |
+| Plainwire: Start Mock Server... / Stop Mock Server | - |
+| Plainwire: Export Collection (Postman / OpenAPI / .http)... | - |
+| Plainwire: Proxy Settings... / Set Proxy Credentials (also in the request **Settings** tab) | - |
 | Copy as cURL (request context menu) | - |
 | Copy as Code Snippet: cURL, JavaScript fetch, Python requests, Go net/http (request context menu, editor **Code** button) | - |
 
-Right-click items in the tree to rename, delete, add folders, or run a folder.
+Right-click items in the tree to rename, delete, add folders, or run a folder. Everything else (load test, mock server, export, run report, captured variables, cookies, OAuth2 tokens, trusted hosts, proxy, license status) is in the **...** menu of the Requests view, so nothing needs the Command Palette.
 
 ## File format (version 1)
 
@@ -471,7 +483,8 @@ The Scripts tab holds JavaScript that runs before and after a send. It uses `pw.
 
 - Scripts run in a `vm` sandbox with a 1 s limit and no file, network or process access.
 - A pre-request error stops the send.
-- Post-request tests appear as checks.
+- Post-request tests appear as checks in the response panel's **Tests** tab; `console.log` output is in the **Script logs** tab.
+- The editors are full-width code editors with JavaScript highlighting.
 - Secrets are masked in script logs.
 - `vm` is not a hard security boundary, so only run collections you trust.
 - The CLI does not run scripts and warns when a request has them.
@@ -613,7 +626,7 @@ The **Pre-run** tab runs other saved requests before this one, for example a log
 
 ## MCP server (AI agents)
 
-Run **Plainwire: Set up MCP** and pick Claude Code, Cursor and/or VS Code. Plainwire writes the client config into the workspace (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`; other servers in those files are kept) pointing at a small launcher in the extension's storage folder. Every extension start refreshes the launcher, so the config keeps working after updates. Free, no account.
+Click the **plug** button (**Set up MCP**) on the Requests view toolbar (or its **...** menu, or the Command Palette) and pick Claude Code, Cursor and/or VS Code. Plainwire writes the client config into the workspace (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`; other servers in those files are kept) pointing at a small launcher in the extension's storage folder. Every extension start refreshes the launcher, so the config keeps working after updates. Free, no account.
 
 Tools: `list_requests`, `run_request` (HTTP and GraphQL), `run_collection`, `get_environments`, `import` (preview unless `write: true`).
 
@@ -662,7 +675,7 @@ Safety rules enforced by the server (not by the agent):
 | Secrets | `.env` files kept out of git | Vendor vault or app storage |
 | Price of file storage | Free, never paywalled | Sometimes a paid feature |
 
-Plainwire is deliberately small: no scripting and no cloud sync (see the importer notes for what is skipped). A factual, dated comparison with Thunder Client, Bruno and Postman is in [docs/COMPARISON.md](docs/COMPARISON.md); migration guides: [from Thunder Client](docs/MIGRATING_FROM_THUNDER.md), [from Postman](docs/MIGRATING_FROM_POSTMAN.md).
+Plainwire deliberately has no cloud sync and no account (see the importer notes for what is skipped). A factual, dated comparison with Thunder Client, Bruno and Postman is in [docs/COMPARISON.md](docs/COMPARISON.md); migration guides: [from Thunder Client](docs/MIGRATING_FROM_THUNDER.md), [from Postman](docs/MIGRATING_FROM_POSTMAN.md).
 
 ## Settings
 
@@ -672,6 +685,9 @@ Plainwire is deliberately small: no scripting and no cloud sync (see the importe
 | `plainwire.timeoutMs` | `30000` | Request timeout in milliseconds. |
 | `plainwire.historySize` | `20` | Responses kept in memory per editor. |
 | `plainwire.cookies.enabled` | `true` | Store cookies from responses per environment (SecretStorage) and send matching cookies. |
+| `plainwire.proxy` | (empty) | Proxy URL: `http://`, `https://`, `socks5://` or `socks5h://`. Application (user) scope. Credentials go in SecretStorage via **Set Proxy Credentials**. See [docs/PROXY.md](docs/PROXY.md). |
+| `plainwire.proxyBypass` | `[]` | Hosts that connect directly (NO_PROXY syntax): `example.com` and its subdomains, `.corp`, `*.corp`, `10.0.0.5`, `host:8080`, `*`. |
+| `plainwire.proxyFromEnvironment` | `true` | Also use VS Code `http.proxy` / `http.noProxy` and `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` / `NO_PROXY`. |
 | `plainwire.confirmNewHosts` | `true` | Ask before the first send to a host not yet trusted in this workspace. User-level only. Disabling removes the protection. |
 
 ## Development

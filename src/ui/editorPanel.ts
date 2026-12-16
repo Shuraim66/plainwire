@@ -897,7 +897,9 @@ export class RequestPanel {
         let line = 'No proxy configured: requests connect directly.';
         try {
           const r = normalizeRequest(m.request);
-          line = proxyStatusLine(buildRequest(r, this.env.varMaps()).url, getProxyConfig());
+          line = r.protocol === 'websocket' || r.protocol === 'socketio' || r.protocol === 'grpc'
+            ? 'The proxy is not used for WebSocket, Socket.IO or gRPC requests yet: they connect directly.'
+            : proxyStatusLine(buildRequest(r, this.env.varMaps()).url, getProxyConfig());
         } catch { /* keep the default line */ }
         void this.panel.webview.postMessage({ type: 'proxyInfo', line: sessionRedactor.redact(line) });
         break;

@@ -18,4 +18,17 @@ describe('discoverability', () => {
   it('setupMcp is in a menu', () => {
     expect(inMenus('plainwire.setupMcp')).toBe(true);
   });
+  it('every command is in a menu, a tree item click, or offered by a visible command (no palette-only features)', () => {
+    const viaClick = ['plainwire.openRequest', 'plainwire.activity.open'];
+    const viaLicenseStatus = ['plainwire.enterLicense', 'plainwire.removeLicense'];
+    const hidden = (pkg.contributes.commands as { command: string }[]).map((c) => c.command).filter((c) => !inMenus(c) && !viaClick.includes(c) && !viaLicenseStatus.includes(c));
+    expect(hidden).toEqual([]);
+  });
+  it('README and the listing description mention each feature area', () => {
+    const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+    for (const w of ['GraphQL', 'WebSocket', 'Server-Sent Events', 'Socket.IO', 'gRPC', 'Thunder Client', 'Postman', 'Insomnia', 'Bruno', 'HAR', 'OpenAPI', 'cURL', '.http', 'OAuth2', 'AWS SigV4', 'Digest', 'NTLM', 'Scripts', 'Collection runner', 'Load testing', 'Mock server', 'MCP', 'Proxy', 'CLI']) expect(readme, w).toContain(w);
+    for (const w of ['GraphQL', 'gRPC', 'load testing', 'mock server', 'MCP', 'proxy', 'Insomnia', 'Bruno', 'HAR', 'CLI']) expect(pkg.description, w).toContain(w);
+    expect(readme).not.toMatch(/\u2014/);
+    expect(pkg.description).not.toMatch(/\u2014/);
+  });
 });

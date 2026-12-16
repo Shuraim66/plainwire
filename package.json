@@ -1,7 +1,7 @@
 {
   "name": "plainwire",
   "displayName": "Plainwire - Git-Native API Client, No Login",
-  "description": "Git-native, offline API client with no login: REST, GraphQL, WebSocket, SSE, Socket.IO and gRPC. Requests are plain JSON files in your repo. Imports Thunder Client, Postman, OpenAPI and cURL. CLI for CI.",
+  "description": "Git-native, offline API client with no login: REST, GraphQL, WebSocket, SSE, Socket.IO and gRPC. Requests are plain JSON files in your repo. Scripts and tests, collection runner, load testing, mock server, MCP server for AI agents, proxy support. Imports Thunder Client, Postman, Insomnia, Bruno, HAR, OpenAPI and cURL; exports Postman, OpenAPI and .http. CLI for CI.",
   "version": "0.1.0",
   "publisher": "shuraim",
   "license": "MIT",
@@ -45,7 +45,12 @@
     "no login",
     "offline",
     "cli",
-    "mock server"
+    "mock server",
+    "load testing",
+    "mcp",
+    "insomnia import",
+    "bruno import",
+    "proxy"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
@@ -454,6 +459,76 @@
           "command": "plainwire.setupMcp",
           "when": "view == plainwire.requests",
           "group": "3_tools@1"
+        },
+        {
+          "command": "plainwire.loadTest",
+          "when": "view == plainwire.requests",
+          "group": "3_tools@2"
+        },
+        {
+          "command": "plainwire.startMockServer",
+          "when": "view == plainwire.requests",
+          "group": "3_tools@3"
+        },
+        {
+          "command": "plainwire.stopMockServer",
+          "when": "view == plainwire.requests",
+          "group": "3_tools@4"
+        },
+        {
+          "command": "plainwire.exportCollection",
+          "when": "view == plainwire.requests",
+          "group": "3_tools@5"
+        },
+        {
+          "command": "plainwire.exportRunReport",
+          "when": "view == plainwire.requests",
+          "group": "3_tools@6"
+        },
+        {
+          "command": "plainwire.syncOpenApi",
+          "when": "view == plainwire.requests",
+          "group": "3_tools@7"
+        },
+        {
+          "command": "plainwire.capturedVariables",
+          "when": "view == plainwire.requests",
+          "group": "3_tools@8"
+        },
+        {
+          "command": "plainwire.manageCookies",
+          "when": "view == plainwire.requests",
+          "group": "4_settings@9"
+        },
+        {
+          "command": "plainwire.clearOAuth2Tokens",
+          "when": "view == plainwire.requests",
+          "group": "4_settings@10"
+        },
+        {
+          "command": "plainwire.manageTrustedHosts",
+          "when": "view == plainwire.requests",
+          "group": "4_settings@11"
+        },
+        {
+          "command": "plainwire.openProxySettings",
+          "when": "view == plainwire.requests",
+          "group": "4_settings@12"
+        },
+        {
+          "command": "plainwire.setProxyCredentials",
+          "when": "view == plainwire.requests",
+          "group": "4_settings@13"
+        },
+        {
+          "command": "plainwire.clearProxyCredentials",
+          "when": "view == plainwire.requests",
+          "group": "4_settings@14"
+        },
+        {
+          "command": "plainwire.licenseStatus",
+          "when": "view == plainwire.requests",
+          "group": "4_settings@15"
         }
       ],
       "view/item/context": [
