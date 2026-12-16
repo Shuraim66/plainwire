@@ -7,7 +7,8 @@
  *
  * Every emitted string goes through the redactor. No vscode import.
  */
-import { checkScheme, friendlyNetworkError, getInsecureDispatcher, redirectHop } from '../http/send';
+import { checkScheme, friendlyNetworkError, getInsecureDispatcher, proxyConfigured, proxyDispatcher, redirectHop } from '../http/send';
+import { getProxyConfig, proxyFor } from '../http/proxy';
 import { Redactor } from '../security/redact';
 import { PreparedStream } from './prepare';
 import { MAX_SHOWN, StreamState, TimelineEvent } from './websocket';
@@ -127,11 +128,18 @@ export class SseSession {
     const mine = () => this.ctrl === ctrl;
     this.setState('connecting');
     const timer = setTimeout(() => ctrl.abort(new Error(`Connection timed out after ${p.timeoutMs} ms (no response headers).`)), p.timeoutMs);
+    let proxyAgent: { close?: () => Promise<void> } | undefined;
     try {
       let url = new URL(p.url);
       checkScheme(url);
       let headers = p.headers.slice();
-      const extra: Record<string, unknown> = p.verifyTls ? {} : { dispatcher: await getInsecureDispatcher() };
+      const extra: Record<string, unknown> = {};
+      const pc = getProxyConfig();
+      if (proxyConfigured(pc)) {
+        proxyFor(url, pc); // malformed proxy URL: stop, never connect directly
+        proxyAgent = await proxyDispatcher(pc!, p.verifyTls);
+        extra.dispatcher = proxyAgent;
+      } else if (!p.verifyTls) extra.dispatcher = await getInsecureDispatcher();
       let res: Response;
       for (let hop = 0; ; hop++) {
         res = await fetch(url, { method: 'GET', headers, redirect: 'manual', signal: ctrl.signal, ...extra } as RequestInit);
@@ -188,6 +196,8 @@ export class SseSession {
       else this.emit({ kind: 'error', text: redact(reason) });
       this.ctrl = undefined;
       this.setState('closed');
+    } finally {
+      void proxyAgent?.close?.().catch(() => undefined);
     }
   }
 

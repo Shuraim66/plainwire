@@ -32,6 +32,7 @@ import { writeImport, formatReport } from '../importers/writer';
 import type { ApiRequest } from '../model/schema';
 import { preRunLoader } from '../prerun/load';
 import { resolveInherited } from '../model/folderSettings';
+import { ProxyConfig, proxySecrets } from '../http/proxy';
 
 export interface McpConfig {
   root: string;
@@ -39,6 +40,8 @@ export interface McpConfig {
   env?: string;
   allowHosts?: string[];
   timeoutMs?: number;
+  /** Outbound proxy (flags and env). Credentials in it are masked in every tool result. */
+  proxy?: ProxyConfig;
   /** Test hook: the raw sender (default: real HTTP). */
   send?: Sender;
 }
@@ -57,7 +60,9 @@ export class PlainwireTools {
   private tokenCache = new TokenCache();
   /** Cookies from Set-Cookie, kept for this server process only (memory, never written). Cookie values are registered as secrets. */
   readonly cookieJar = new CookieJar();
-  constructor(private cfg: McpConfig) {}
+  constructor(private cfg: McpConfig) {
+    this.redactor.add(...proxySecrets(cfg.proxy));
+  }
 
   // ---------- configuration ----------
   allowedOrigins(): string[] {

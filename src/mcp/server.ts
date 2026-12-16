@@ -9,6 +9,7 @@ import * as fs from 'node:fs';
 import { PlainwireTools, TOOL_DEFS, McpConfig } from './tools';
 import { DEFAULT_REQUESTS_FOLDER } from '../model/folder';
 import { isInside } from '../model/safefs';
+import { setProxyConfig } from '../http/proxy';
 
 export const SERVER_INFO = { name: 'plainwire', version: '0.1.0' };
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -22,8 +23,14 @@ export function parseArgs(argv: string[], cwd = process.cwd()): McpConfig {
   let apiDir = path.resolve(root, folder);
   if (path.isAbsolute(folder) || !isInside(root, apiDir) || apiDir === root) apiDir = path.resolve(root, DEFAULT_REQUESTS_FOLDER);
   const allowHosts: string[] = [];
-  argv.forEach((a, i) => { if (a === '--allow-host' && argv[i + 1]) allowHosts.push(argv[i + 1]); });
-  return { root, apiDir, env: get('--env'), allowHosts };
+  const bypass: string[] = [];
+  argv.forEach((a, i) => {
+    if (a === '--allow-host' && argv[i + 1]) allowHosts.push(argv[i + 1]);
+    if (a === '--proxy-bypass' && argv[i + 1]) bypass.push(...argv[i + 1].split(','));
+  });
+  // Proxy: --proxy URL, else HTTPS_PROXY / HTTP_PROXY / ALL_PROXY / NO_PROXY unless --no-proxy-env.
+  const proxy = { url: get('--proxy'), bypass, useEnv: !argv.includes('--no-proxy-env') };
+  return { root, apiDir, env: get('--env'), allowHosts, proxy };
 }
 
 export class McpServer {
@@ -80,6 +87,7 @@ export class McpServer {
 
 export function main(argv = process.argv.slice(2)): void {
   const cfg = parseArgs(argv);
+  setProxyConfig(cfg.proxy);
   if (!fs.existsSync(cfg.root)) { process.stderr.write(`plainwire mcp: workspace not found: ${cfg.root}\n`); process.exit(2); }
   new McpServer(new PlainwireTools(cfg)).serve(process.stdin, process.stdout);
 }

@@ -250,6 +250,16 @@
         "category": "Plainwire"
       },
       {
+        "command": "plainwire.setProxyCredentials",
+        "title": "Set Proxy Credentials",
+        "category": "Plainwire"
+      },
+      {
+        "command": "plainwire.clearProxyCredentials",
+        "title": "Clear Proxy Credentials",
+        "category": "Plainwire"
+      },
+      {
         "command": "plainwire.clearOAuth2Tokens",
         "title": "Clear OAuth2 Tokens",
         "category": "Plainwire"
@@ -642,6 +652,25 @@
           "type": "number",
           "default": 30000,
           "description": "Request timeout in milliseconds."
+        },
+        "plainwire.proxy": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "markdownDescription": "Proxy for HTTP, GraphQL and SSE sends: `http://host:port`, `https://host:port`, `socks5://host:port` (DNS resolved here) or `socks5h://host:port` (DNS resolved by the proxy). Empty: use `#http.proxy#` or the `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` environment variables when `#plainwire.proxyFromEnvironment#` is on. Put credentials in **Plainwire: Set Proxy Credentials** (SecretStorage), not here. Loopback hosts never use the proxy. User settings only."
+        },
+        "plainwire.proxyBypass": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "application",
+          "markdownDescription": "Hosts that connect directly (NO_PROXY syntax): `example.com` (and its subdomains), `.corp`, `*.corp`, `10.0.0.5`, `host:8080`, `*`."
+        },
+        "plainwire.proxyFromEnvironment": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "markdownDescription": "When `#plainwire.proxy#` is empty, use VS Code's `#http.proxy#` / `#http.noProxy#`, then the `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY` environment variables."
         },
         "plainwire.historySize": {
           "type": "number",

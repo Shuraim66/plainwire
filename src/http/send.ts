@@ -2,6 +2,7 @@
 import { BuiltRequest } from './build';
 import { PLAINWIRE_USER_AGENT } from './autoHeaders';
 import { CookieJar, mergeCookieHeader } from './cookies';
+import { getProxyConfig, proxyConnector, ProxyConfig, proxyFor } from './proxy';
 
 export interface ResponseData {
   ok: boolean;
@@ -42,6 +43,40 @@ export interface SendOptions {
   tls?: TlsMaterial;
   /** A caller-owned undici dispatcher (NTLM: one keep-alive connection for the whole handshake). Not closed here. */
   dispatcher?: unknown;
+  /** Proxy for this send. Omitted: the process-wide setting (setProxyConfig). null: no proxy. */
+  proxy?: ProxyConfig | null;
+}
+
+/** True when the config can route some URL through a proxy (explicit URL, or env vars when allowed). */
+export function proxyConfigured(cfg: ProxyConfig | null | undefined, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (!cfg) return false;
+  if (cfg.url && cfg.url.trim()) return true;
+  if (cfg.useEnv === false) return false;
+  return ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY'].some((k) => (env[k] ?? env[k.toLowerCase()] ?? '').trim() !== '');
+}
+
+function tlsConnectOpts(verifyTls: boolean, m?: TlsMaterial, roots?: readonly string[]): Record<string, unknown> {
+  const connect: Record<string, unknown> = { rejectUnauthorized: verifyTls };
+  if (m) {
+    if (m.pfx) connect.pfx = Buffer.from(m.pfx);
+    if (m.cert) connect.cert = Buffer.from(m.cert);
+    if (m.key) connect.key = Buffer.from(m.key);
+    if (m.passphrase) connect.passphrase = m.passphrase;
+    if (m.ca && roots) connect.ca = [...roots, Buffer.from(m.ca).toString('utf8')];
+  }
+  return connect;
+}
+
+/**
+ * A one-off Agent whose connections go through the proxy (bypassed hosts connect
+ * directly). TLS to the target uses the same verifyTls / client certificate as a
+ * direct send. Closed by the caller. `single`: one keep-alive connection (NTLM).
+ */
+export async function proxyDispatcher(cfg: ProxyConfig, verifyTls: boolean, m?: TlsMaterial, single = false): Promise<{ close?: () => Promise<void> }> {
+  const Agent = await agentClass();
+  const tls = await import('node:tls');
+  const connect = proxyConnector(cfg, tlsConnectOpts(verifyTls, m, tls.rootCertificates));
+  return new Agent(single ? { connections: 1, pipelining: 1, keepAliveTimeout: 30_000, connect } : { connect });
 }
 
 /** File contents read by the caller (settings.clientCert). */
@@ -163,6 +198,8 @@ export async function clientCertDispatcher(m: TlsMaterial, verifyTls: boolean): 
  * for a normal send. The caller closes it.
  */
 export async function singleConnectionDispatcher(verifyTls: boolean, m?: TlsMaterial): Promise<{ close?: () => Promise<void> }> {
+  const cfg = getProxyConfig();
+  if (proxyConfigured(cfg)) return proxyDispatcher(cfg!, verifyTls, m, true);
   const Agent = await agentClass();
   const connect: Record<string, unknown> = { rejectUnauthorized: verifyTls };
   if (m) {
@@ -193,8 +230,17 @@ export const sendRequest: Sender = async (req, opts = {}) => {
     let res: Response;
     const maxRedirects = opts.maxRedirects ?? MAX_REDIRECTS;
     const extra: Record<string, unknown> = {};
+    const proxy = opts.proxy === undefined ? getProxyConfig() : opts.proxy;
     if (opts.dispatcher) extra.dispatcher = opts.dispatcher;
-    else if (opts.tls) {
+    else if (proxyConfigured(proxy)) {
+      try {
+        proxyFor(url, proxy!); // a malformed proxy URL stops the send (never silently direct)
+        oneOff = await proxyDispatcher(proxy!, opts.verifyTls !== false, opts.tls);
+      } catch (e) {
+        throw Object.assign(new Error(`${(e as Error).message}. Nothing was sent.`), { local: true });
+      }
+      extra.dispatcher = oneOff;
+    } else if (opts.tls) {
       try {
         oneOff = await clientCertDispatcher(opts.tls, opts.verifyTls !== false);
       } catch (e) {

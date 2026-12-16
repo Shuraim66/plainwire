@@ -3,6 +3,8 @@
 
 ## Window 4 (unreleased)
 - Editor: request docs moved from a Notes box under Settings to their own Docs tab (HTTP, WebSocket/SSE/Socket.IO, gRPC). Markdown preview (headings, lists, task lists, code, quotes, links), Edit/Preview toggle, a dot on the tab when docs exist, and Insert template (built from parameter, header and auth names only, never values). Raw HTML shows as text; only http(s) links open, through VS Code. The request tab row no longer wraps; it scrolls.
+- Proxy support (docs/PROXY.md): HTTP, HTTPS and SOCKS5/SOCKS5h proxies from `plainwire.proxy` (user settings), VS Code's `http.proxy`, or `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` / `NO_PROXY`. Bypass list, loopback always direct, credentials in SecretStorage (Plainwire: Set Proxy Credentials) and masked everywhere. Works for editor sends, SSE, NTLM, the runner and the MCP server (`--proxy`, `--proxy-bypass`, `--no-proxy-env`). A bad proxy fails closed. No new dependency. Not yet for WebSocket, Socket.IO or gRPC.
+- Go CLI: honouring `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` is now covered by a test.
 - .http export: request docs are written as `#` comment lines under the `###` title.
 
 ## Window 3 (unreleased)

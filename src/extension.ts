@@ -42,6 +42,7 @@ import { CurlParseError, parseCurl, scrubCurlSecrets } from './curl';
 import { looksSecret, parseDotenv, VarMap } from './model/variables';
 import { DEFAULT_REQUESTS_FOLDER, LEGACY_REQUESTS_FOLDER, migrateLegacyFolder, pickFolderSetting, shouldOfferMigration } from './model/folder';
 import { RunnerPanel } from './ui/runnerPanel';
+import { initProxy } from './ui/proxySettings';
 import { initCookieStore, jarFor, manageCookies } from './ui/cookieStore';
 import { Node, RequestTree } from './ui/tree';
 import { addVariable, createEnvironment, deleteEnvironment, deleteVariable, editVariable, EnvNode, EnvTree, moveVariable } from './ui/envView';
@@ -118,6 +119,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
   const tree = new RequestTree(() => paths()?.apiDir, ctx.extensionUri);
   const view = vscode.window.createTreeView('plainwire.requests', { treeDataProvider: tree, showCollapseAll: true });
   ctx.subscriptions.push(out, env, view);
+  initProxy(ctx, out);
   const cookies = initCookieStore(ctx.secrets);
   ctx.subscriptions.push({ dispose: () => void cookies.flushAll() });
   ctx.subscriptions.push(vscode.commands.registerCommand('plainwire.manageCookies', () => manageCookies(cookies, env.active)));
