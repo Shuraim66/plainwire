@@ -16,7 +16,7 @@ No account. No sign-in. No telemetry. Works fully offline. Free core, forever - 
 ## Features
 
 - **Files, not a database.** One readable JSON file per request under `plainwire/` (configurable); folders are collections. Diff them, review them in pull requests, commit them next to the code they test.
-- **Full request editor**: params, headers, body (JSON, text, XML, form, multipart with files, binary file, GraphQL), and a pretty-printed, highlighted response view.
+- **Full request editor**: params, headers, body (JSON, text, XML, form, multipart with files, binary file, GraphQL), and a response view with collapsible JSON/XML blocks (fold arrows, Fold all / Unfold all), Find, line wrap toggle, Pretty/Raw, Copy, Save to file and Copy headers.
 - **Auth**: basic, bearer (API keys go in a header), OAuth2 (client credentials, authorization code + PKCE with a loopback redirect), AWS SigV4, Digest, NTLM (NTLMv2), inherited folder auth, and client certificates (mTLS, also for gRPC).
 - **Environments** with `{{variables}}`; secrets live in `.env` files that stay out of git.
 - **Protocols**: HTTP, GraphQL (schema explorer and visual query builder, autocomplete, subscriptions; the schema is fetched automatically for trusted hosts), WebSocket, Server-Sent Events, Socket.IO, gRPC (unary, server, client and bidirectional streaming, proto files or reflection, mTLS, compression, health check, Copy as grpcurl).

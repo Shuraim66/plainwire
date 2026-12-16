@@ -1,6 +1,10 @@
 # Changelog
 
 
+## Response folding (unreleased)
+- Response Body: Pretty JSON (and XML/HTML) shows in a read-only code view with fold arrows on every block, plus Fold all, Unfold all, Find (Ctrl+F) and Wrap buttons. Folds and scroll position stay when switching Pretty/Raw or tabs for the same response; a new response starts unfolded. Bodies over 2 MB use the plain view.
+- Response: Save... writes the body to a file (save dialog, extension from the Content-Type); Copy copies the body as shown; the Headers tab has Copy headers.
+
 ## GUI pass 4 fixes (unreleased)
 - Load test panel: fields in an aligned grid (label, control, help), Start in its own row with the run length; the tab title shows the request name instead of "Load: undefined" when opened from the editor.
 - Load chart: VUs on their own axis, req/s on its own scale, hover tooltip with each second's values. Finished runs are saved (workspace storage, newest 50) and can be compared side by side.
