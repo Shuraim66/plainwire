@@ -1564,7 +1564,7 @@
     const open = streamState === 'open';
     out.append(h('div', { class: 'row' },
       h('button', { class: 'btn', disabled: !open, title: open ? (isSio() ? 'Emit this event (Ctrl+Enter)' : 'Send this message (Ctrl+Enter)') : 'Connect first', onclick: sendMessage }, isSio() ? 'Emit' : 'Send message'),
-      isSio() ? null : h('button', { class: 'btn2', disabled: !open, title: 'Send a WebSocket ping frame', onclick: () => vscode.postMessage({ type: 'wsPing' }) }, 'Ping'),
+      isSio() ? null : h('button', { class: 'btn2', disabled: !open, title: 'Send a WebSocket ping frame', onclick: () => { clearStaleNotConnected(true); vscode.postMessage({ type: 'wsPing' }); } }, 'Ping'),
       mode === 'json' && CM ? h('button', { class: 'btn2', onclick: () => {
         try { req.body.content = CM.formatJson(req.body.content || ''); scheduleSave(); renderRequest(); } catch (err) { showError('Message is not valid JSON, so it cannot be formatted.'); }
       } }, 'Format JSON') : null,
@@ -1762,6 +1762,12 @@
   }
 
   // ---------- request section ----------
+  /** Drop a "Not connected..." banner once the stream is open (or on any new user action while open). */
+  function clearStaleNotConnected(force) {
+    if (streamState !== 'open' && !force) return;
+    const eb = document.getElementById('err');
+    if (eb && /^Not connected/.test(eb.textContent || '')) showError('');
+  }
   function showError(msg) {
     const el = document.getElementById('err');
     if (el) { el.textContent = msg; el.hidden = !msg; }
@@ -2073,11 +2079,15 @@
         selectedHist = typeof m.selected === 'number' ? m.selected : 0;
         missingVars = m.missing || [];
         renderRequest(); renderResponse(); break;
-      case 'error': sending = false; renderRequest(); renderResponse(); showError(m.message); break;
+      case 'error':
+        // A late "Not connected" (sent while connecting) is wrong once the stream is open.
+        if (streamState === 'open' && /^Not connected/.test(String(m.message || ''))) break;
+        sending = false; renderRequest(); renderResponse(); showError(m.message); break;
       case 'triggerSend': send(); break;
       case 'stream':
         if (m.event && typeof m.event === 'object') {
           appendTimeline(m.event);
+          clearStaleNotConnected(false);
           if (isStream() || gqlSubShown()) paintCounts();
         }
         break;
@@ -2088,9 +2098,10 @@
       case 'streamState':
         streamState = m.state || 'closed'; streamConnecting = !!m.connecting; streamInfo = m.info || {};
         // A "Not connected" error from an earlier send/ping is stale once the connection is open.
-        if (streamState === 'open') { const eb = document.getElementById('err'); if (eb && /^Not connected/.test(eb.textContent || '')) showError(''); }
         if (isStream()) { renderRequestKeepFocus(); renderTimeline(); }
         else if (gqlSubShown()) { renderRequestKeepFocus(); renderTimeline(); }
+        // After the re-render, so a rebuilt banner is checked too.
+        clearStaleNotConnected(false);
         break;
       case 'graphqlSchema': {
         if (m.ok) gqlSetSchema(m.data, { fetchedAt: m.fetchedAt });

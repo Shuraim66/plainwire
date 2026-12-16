@@ -54,4 +54,21 @@ describe('WebSocket "Not connected" banner (stale state)', () => {
     expect((h.document.getElementById('err') as unknown as { hidden: boolean }).hidden).toBe(true);
     await h.close();
   });
+  it('a late "Not connected" arriving after open is ignored, and messages/ping clear any leftover banner', async () => {
+    const h = await loadWebview();
+    const err = () => h.document.getElementById('err') as unknown as { hidden: boolean; textContent: string };
+    await h.post({ type: 'load', request: ws(), file: 'a.json' });
+    await h.post({ type: 'streamState', state: 'open', connecting: false, info: { kind: 'websocket' } });
+    await h.post({ type: 'error', message: 'Not connected.' });
+    expect(err().hidden).toBe(true);
+    // A banner left from before (e.g. set while the state message raced) goes away on the next message.
+    (h.document.getElementById('err') as unknown as { textContent: string; hidden: boolean }).textContent = 'Not connected.';
+    err().hidden = false;
+    await h.post({ type: 'stream', event: { t: Date.now(), dir: 'in', kind: 'message', data: 'pong' } });
+    expect(err().hidden).toBe(true);
+    // Other errors still show while open.
+    await h.post({ type: 'error', message: 'Message not sent: unresolved {{x}}.' });
+    expect(err().hidden).toBe(false);
+    await h.close();
+  });
 });
