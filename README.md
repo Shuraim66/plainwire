@@ -592,6 +592,16 @@ jobs:
           path: reports/plainwire.xml
 ```
 
+## Exporting
+
+Right-click a folder and choose **Export Collection...** (or run it from the Command Palette). The formats are:
+
+- **Postman v2.1.** Scripts are written back as `pm.*`, and the expected status becomes a test.
+- **OpenAPI 3.0**, as JSON or YAML. Servers come from the request URLs. A `{{baseUrl}}` server is resolved from the active environment's non-secret value.
+- **`.http`**, for REST Client or the JetBrains HTTP Client.
+
+Values from `.env` are never written to an export. If a request file itself contains a literal secret, that value is exported as it is. Anything the target format cannot hold is listed in the Plainwire output.
+
 ## Pre-run requests
 
 The **Pre-run** tab runs other saved requests before this one, for example a login that captures `{{token}}`. Each one has a condition: Run always, Run only once, Run every X minutes, When variable is value, or When variable is empty. You can also clear cookies first. Host confirmation covers pre-run requests too. See [docs/PRERUN.md](docs/PRERUN.md).

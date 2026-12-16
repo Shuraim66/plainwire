@@ -7,6 +7,9 @@ import { ActivityLog } from './ui/activityView';
 import { reimportWarning } from './ui/importReportView';
 import { ActivityEntry } from './model/activity';
 import { preRunLoader } from './prerun/load';
+import { exportHttpFile, exportOpenApi, exportPostman } from './exporters/export';
+import { loadExportTree } from './exporters/load';
+import { dump as dumpYaml } from 'js-yaml';
 import { ApiRequest, isStreaming, newRequest, newStreamRequest, parseNewRequestName } from './model/schema';
 import { createFolder, createRequestFile, flattenRequests, FolderNode, readRequest, renameFolder, renameRequestFile, RequestNode } from './model/store';
 import { importPath, importPathAsync } from './importers';
@@ -35,7 +38,7 @@ import { isVariableSource } from './model/environments';
 import { RequestPanel, setActivityLog, getActivityLog } from './ui/editorPanel';
 import { assertSafeTarget, isInside } from './model/safefs';
 import { CurlParseError, parseCurl, scrubCurlSecrets } from './curl';
-import { parseDotenv, VarMap } from './model/variables';
+import { looksSecret, parseDotenv, VarMap } from './model/variables';
 import { DEFAULT_REQUESTS_FOLDER, LEGACY_REQUESTS_FOLDER, migrateLegacyFolder, pickFolderSetting, shouldOfferMigration } from './model/folder';
 import { RunnerPanel } from './ui/runnerPanel';
 import { initCookieStore, jarFor, manageCookies } from './ui/cookieStore';
@@ -926,23 +929,60 @@ export function activate(ctx: vscode.ExtensionContext): void {
     return { rows, dataFile, iterations, parallel };
   }
 
+  async function chooseFolder(node: Node | undefined, title: string): Promise<FolderNode | undefined> {
+    if (node?.type === 'folder') return node;
+    const root = tree.rootNode();
+    if (!root) return undefined;
+    const all: { label: string; f: FolderNode }[] = [{ label: '(all requests)', f: root }];
+    const walk = (f: FolderNode, prefix: string) => f.folders.forEach((c) => {
+      all.push({ label: prefix + c.name, f: c });
+      walk(c, prefix + c.name + '/');
+    });
+    walk(root, '');
+    const pick = await vscode.window.showQuickPick(all.map((a) => ({ label: a.label, f: a.f })), { title });
+    return pick?.f;
+  }
+
+  reg('plainwire.exportCollection', async (node?: Node) => {
+    const p = requirePaths();
+    if (!p) return;
+    const folder = await chooseFolder(node, 'Export which collection?');
+    if (!folder) return;
+    const fmt = await vscode.window.showQuickPick([
+      { label: 'Postman Collection v2.1', id: 'postman', ext: 'postman_collection.json' },
+      { label: 'OpenAPI 3.0 (JSON)', id: 'openapi', ext: 'openapi.json' },
+      { label: 'OpenAPI 3.0 (YAML)', id: 'openapi-yaml', ext: 'openapi.yaml' },
+      { label: '.http file (REST Client / JetBrains)', id: 'http', ext: 'http' },
+    ], { title: `Export ${folder.name} as...` });
+    if (!fmt) return;
+    const tree2 = loadExportTree(folder);
+    let res: { text: string; warnings: string[]; count: number };
+    if (fmt.id === 'postman') res = exportPostman(tree2.folder);
+    else if (fmt.id === 'http') res = exportHttpFile(tree2.folder);
+    else {
+      // Servers like {{baseUrl}}: use the active environment's non-secret value when there is one.
+      const vars: Record<string, string> = {};
+      const active = env.active;
+      const envs = env.readEnvFile().file.environments;
+      if (active && envs[active]) for (const [k, v] of Object.entries(envs[active])) if (!looksSecret(k)) vars[k] = v;
+      const o = exportOpenApi(tree2.folder, vars);
+      res = fmt.id === 'openapi-yaml' ? { ...o, text: dumpYaml(o.doc, { noRefs: true, lineWidth: -1 }) } : o;
+    }
+    res.warnings.unshift(...tree2.errors);
+    const target = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(path.join(p.root, `${folder.name}.${fmt.ext}`)), saveLabel: 'Export' });
+    if (!target) return;
+    await vscode.workspace.fs.writeFile(target, Buffer.from(res.text, 'utf8'));
+    out.appendLine(`Exported ${res.count} request(s) from ${folder.name} to ${target.fsPath} (${fmt.label}).`);
+    for (const w of res.warnings) out.appendLine('  - ' + w);
+    if (res.warnings.length) out.show(true);
+    void vscode.window.showInformationMessage(`Plainwire: exported ${res.count} request(s)${res.warnings.length ? `, ${res.warnings.length} note(s) in the Plainwire output` : ''}. Request files hold {{placeholders}}; .env values are never exported.`);
+  });
+
   async function runFolder(node: Node | undefined, withOptions: boolean): Promise<void> {
     const p = requirePaths();
     if (!p) return;
-    let folder: FolderNode | undefined = node?.type === 'folder' ? node : undefined;
-    if (!folder) {
-      const root = tree.rootNode();
-      if (!root) return;
-      const all: { label: string; f: FolderNode }[] = [{ label: '(all requests)', f: root }];
-      const walk = (f: FolderNode, prefix: string) => f.folders.forEach((c) => {
-        all.push({ label: prefix + c.name, f: c });
-        walk(c, prefix + c.name + '/');
-      });
-      walk(root, '');
-      const pick = await vscode.window.showQuickPick(all.map((a) => ({ label: a.label, f: a.f })), { title: 'Run which collection?' });
-      if (!pick) return;
-      folder = pick.f;
-    }
+    const folder = await chooseFolder(node, 'Run which collection?');
+    if (!folder) return;
     const nodes = flattenRequests(folder);
     if (!nodes.length) {
       void vscode.window.showInformationMessage('No requests in this folder.');

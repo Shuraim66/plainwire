@@ -198,6 +198,11 @@
         "category": "Plainwire"
       },
       {
+        "command": "plainwire.exportCollection",
+        "title": "Export Collection (Postman / OpenAPI / .http)...",
+        "category": "Plainwire"
+      },
+      {
         "command": "plainwire.startMockServer",
         "title": "Start Mock Server...",
         "category": "Plainwire"
@@ -435,6 +440,11 @@
           "command": "plainwire.runFolderWithData",
           "when": "view == plainwire.requests && viewItem == folder",
           "group": "2_run"
+        },
+        {
+          "command": "plainwire.exportCollection",
+          "when": "view == plainwire.requests && viewItem == folder",
+          "group": "4_export"
         },
         {
           "command": "plainwire.syncOpenApi",
