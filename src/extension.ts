@@ -217,7 +217,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
       const written = picks.map((x) => path.relative(p.root, writeClientConfig(x.client, p.root, shim)));
       const allow = path.join(p.root, '.plainwire', 'mcp.json');
       if (!fs.existsSync(allow)) { fs.mkdirSync(path.dirname(allow), { recursive: true }); fs.writeFileSync(allow, JSON.stringify({ allowedHosts: [] }, null, 2) + '\n'); written.push(path.relative(p.root, allow)); }
-      void vscode.window.showInformationMessage(`Plainwire MCP set up: ${written.join(', ')}. Agents can contact loopback hosts only, plus origins you add to .plainwire/mcp.json "allowedHosts". Secrets are masked in every tool result. Restart the client to pick it up.`);
+      void vscode.window.showInformationMessage(`Plainwire MCP set up: ${written.join(', ')}. Tools: list/run requests and collections, import, and WebSocket / SSE / Socket.IO / gRPC streams (open_stream, stream_send, stream_read, stream_close). Agents can contact loopback hosts only, plus origins you add to .plainwire/mcp.json "allowedHosts". Secrets are masked in every tool result. Restart the client to pick it up.`);
     } catch (e) {
       void vscode.window.showErrorMessage('MCP setup failed: ' + (e instanceof Error ? e.message : String(e)));
     }

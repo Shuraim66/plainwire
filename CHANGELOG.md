@@ -1,6 +1,12 @@
 # Changelog
 
 
+## MCP streaming (unreleased)
+- Extension MCP server: new tools `open_stream`, `stream_send`, `stream_read`, `stream_close` and `list_streams` let agents open saved WebSocket, SSE, Socket.IO and gRPC requests (unary, server-, client- and bidi-streaming), send messages, read events by cursor with an optional wait, and close. Sessions have IDs, a cap on events kept (drops are counted), per-event text cap, idle expiry (5 min), a lifetime limit (30 min) and a maximum of 8 sessions. They close when the agent disconnects.
+- Same host gate as the other tools: loopback plus `.plainwire/mcp.json` `allowedHosts`, checked on the connect URL, every SSE redirect and the OAuth2 token request. Every event, error and result is masked. Messages written by the agent cannot use secret variables.
+- Go CLI `plainwire mcp`: streaming requests answer with a pointer to the extension's stream tools (the CLI has no stream clients).
+- `run_request` on a streaming request now names `open_stream`.
+
 ## Response folding (unreleased)
 - Response Body: Pretty JSON (and XML/HTML) shows in a read-only code view with fold arrows on every block, plus Fold all, Unfold all, Find (Ctrl+F) and Wrap buttons. Folds and scroll position stay when switching Pretty/Raw or tabs for the same response; a new response starts unfolded. Bodies over 2 MB use the plain view.
 - Response: Save... writes the body to a file (save dialog, extension from the Content-Type); Copy copies the body as shown; the Headers tab has Copy headers.

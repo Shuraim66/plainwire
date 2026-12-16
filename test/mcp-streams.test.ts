@@ -179,6 +179,12 @@ describe('MCP streaming: discovery', () => {
     const c = caller(t);
     expect((await c('run_request', { path: 'rt/ws.json' })).json.error).toMatch(/open_stream/);
   });
+
+  it('README documents every MCP tool and no longer says streams are unsupported', () => {
+    const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+    for (const t of TOOL_DEFS) expect(readme).toContain('`' + t.name + '`');
+    expect(readme).not.toMatch(/Not yet over MCP: WebSocket/);
+  });
 });
 
 describe('MCP streaming: WebSocket', () => {

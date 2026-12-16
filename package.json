@@ -1,7 +1,7 @@
 {
   "name": "plainwire",
   "displayName": "Plainwire - Git-Native API Client, No Login",
-  "description": "Git-native, offline API client with no login: REST, GraphQL, WebSocket, SSE, Socket.IO and gRPC. Requests are plain JSON files in your repo. Scripts and tests, collection runner, load testing, mock server, MCP server for AI agents, proxy support. Imports Thunder Client, Postman, Insomnia, Bruno, HAR, OpenAPI and cURL; exports Postman, OpenAPI and .http. CLI for CI.",
+  "description": "Git-native, offline API client with no login: REST, GraphQL, WebSocket, SSE, Socket.IO and gRPC. Requests are plain JSON files in your repo. Scripts and tests, collection runner, load testing, mock server, MCP server for AI agents (HTTP plus WebSocket, SSE, Socket.IO and gRPC streams), proxy support. Imports Thunder Client, Postman, Insomnia, Bruno, HAR, OpenAPI and cURL; exports Postman, OpenAPI and .http. CLI for CI.",
   "version": "0.1.0",
   "publisher": "shuraim",
   "license": "MIT",
