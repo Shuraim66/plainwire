@@ -491,6 +491,8 @@ export interface GrpcOptions {
   method: string;
   protoFiles?: string[];
   importPaths?: string[];
+  /** Compress request messages (grpc-encoding). Default: none. */
+  compression?: 'gzip' | 'deflate';
 }
 const GRPC_NAME_RE = /^[A-Za-z_][A-Za-z0-9_.]*$/;
 const GRPC_PATH_RE = /^(?![\\/])(?![A-Za-z]:)(?!.*(^|[\\/])\.\.([\\/]|$))[^\0\r\n]+$/;
@@ -763,6 +765,10 @@ function parseProtocol(o: Record<string, unknown>, req: ApiRequest): void {
     const ip = paths('importPaths');
     if (pf) opts.protoFiles = pf;
     if (ip) opts.importPaths = ip;
+    if (go.compression !== undefined && go.compression !== null && go.compression !== 'none') {
+      if (go.compression !== 'gzip' && go.compression !== 'deflate') throw new FormatError('"grpc.compression" must be "gzip", "deflate" or "none"');
+      opts.compression = go.compression;
+    }
     req.grpc = opts;
     return;
   }
@@ -884,6 +890,7 @@ export function serializeRequest(req: ApiRequest): string {
     const go: Record<string, unknown> = { service: g.service, method: g.method };
     if (g.protoFiles?.length) go.protoFiles = [...g.protoFiles];
     if (g.importPaths?.length) go.importPaths = [...g.importPaths];
+    if (g.compression) go.compression = g.compression;
     out.grpc = go;
   }
   if (req.protocol === 'socketio' && (req.socketio?.path || req.socketio?.event)) {

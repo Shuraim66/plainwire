@@ -1028,7 +1028,7 @@
         h('input', { type: 'password', class: 't grow mono', 'aria-label': 'Passphrase', value: cc.passphrase || '', placeholder: 'use {{VAR}} from .env', oninput: (e) => setCert('passphrase', e.target.value) })),
       pathRow('Extra CA (optional)', 'ca', 'PEM, added to the system roots'),
       problems.length ? h('p', { class: 'note err' }, 'Not sendable: ' + problems.join('; ') + '.') : null,
-      h('p', { class: 'muted' }, 'Paths are relative to the workspace folder; files elsewhere need confirmation on send. Contents are read only when sending and never stored or shown. HTTP requests only (not WebSocket, SSE, gRPC or Socket.IO yet).'));
+      h('p', { class: 'muted' }, isGrpc() ? 'gRPC: PEM certificate + key only (the gRPC library has no PKCS#12) and a grpcs:// URL. Paths are relative to the workspace folder; files elsewhere need confirmation. Contents are never stored or shown.' : 'Paths are relative to the workspace folder; files elsewhere need confirmation on send. Contents are read only when sending and never stored or shown. HTTP and gRPC requests only (not WebSocket, SSE or Socket.IO yet).'));
   }
 
   // ---------- tests (declarative assertions) ----------
@@ -1383,8 +1383,15 @@
       listField('Proto files', 'protoFiles', 'protos/greeter.proto'), listField('Import paths', 'importPaths', 'protos'),
       h('div', { class: 'label' }, 'Manual service / method (when the list cannot be loaded)'),
       nameField('Service', 'service', 'helloworld.Greeter'), nameField('Method', 'method', 'SayHello'), note);
+    const comp = h('select', { class: 't', 'data-grpc': 'compression', 'aria-label': 'Request compression', onchange: (e) => { if (e.target.value === 'none') delete g.compression; else g.compression = e.target.value; scheduleSave(); } },
+      [['none', 'None'], ['gzip', 'gzip'], ['deflate', 'deflate']].map(([v, l]) => h('option', { value: v }, l)));
+    comp.value = g.compression || 'none';
     out.append(def,
-      h('p', { class: 'muted' }, 'URL: grpc://host:port (plaintext) or grpcs://host:port (TLS). Headers are sent as metadata. Unary and server-streaming calls are supported; client and bidirectional streaming are not yet.'));
+      h('label', { class: 'row' }, h('span', { class: 'w' }, 'Compression'), comp, h('span', { class: 'muted' }, ' request messages (grpc-encoding); responses are decompressed automatically')),
+      h('div', { class: 'row' }, h('span', { class: 'w' }, 'Health'),
+        h('button', { class: 'btn2', 'data-grpc': 'health', title: 'Call grpc.health.v1.Health/Check for the chosen service (or the whole server when none). New hosts are confirmed first.', onclick: () => vscode.postMessage({ type: 'grpcHealth', request: req }) }, 'Health check'),
+        h('span', { class: 'muted' }, ' result appears in the timeline')),
+      h('p', { class: 'muted' }, 'URL: grpc://host:port (plaintext) or grpcs://host:port (TLS). Headers are sent as metadata. Unary, server-, client- and bidi-streaming calls are supported. Client certificates (mTLS, PEM) are set in Settings.'));
     return out;
   }
 
@@ -1477,6 +1484,7 @@
         : isWs()
         ? 'WebSocket redirects are never followed (credentials must not travel to another host). The CLI and the collection runner skip WebSocket requests for now.'
         : 'No automatic reconnect: the server\'s retry hint is shown, press Connect to reconnect (new hosts are confirmed again). The CLI and the collection runner skip SSE requests for now.'),
+      isGrpc() ? clientCertSettings() : '',
       h('div', { class: 'label' }, 'Notes'),
       h('textarea', { class: 't notes', value: req.docs || '', oninput: (e) => { if (e.target.value) req.docs = e.target.value; else delete req.docs; scheduleSave(); } }));
     return out;
@@ -1628,6 +1636,7 @@
       out.push({ id: 'curl', label: 'Copy as cURL', title: 'Copy this request as a cURL command ({{VARS}} stay unresolved, so secrets never reach the clipboard)', opt: 2, run: () => vscode.postMessage({ type: 'copyCurl', request: req }) });
       out.push({ id: 'snippet', label: 'Snippets', title: 'Copy as a code snippet: cURL, JavaScript fetch, Python requests or Go net/http ({{VARS}} stay unresolved)', opt: 3, run: () => vscode.postMessage({ type: 'copySnippet', request: req }) });
     }
+    if (isGrpc()) out.push({ id: 'grpcurl', label: 'Copy as grpcurl', title: 'Copy this call as a grpcurl command ({{VARS}} stay unresolved, so secrets never reach the clipboard)', opt: 2, run: () => vscode.postMessage({ type: 'copyGrpcurl', request: req }) });
     if (!isStream() && !isGrpc()) out.push({ id: 'load', label: 'Load Test', title: 'Open the load test panel for this request', opt: 1, run: () => vscode.postMessage({ type: 'loadTest', request: req }) });
     if (!isStream()) out.push({ id: 'cookies', label: 'Cookies', title: 'View, edit or clear stored cookies for the active environment', menuOnly: true, run: () => vscode.postMessage({ type: 'cookies' }) });
     out.push({ id: 'open', label: 'Open request file', title: 'Open the request JSON file', menuOnly: true, run: () => vscode.postMessage({ type: 'openFile' }) });

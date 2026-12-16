@@ -6,7 +6,9 @@
  *
  * No vscode import: unit-testable.
  */
-import { ApiRequest } from '../model/schema';
+import { createPrivateKey } from 'node:crypto';
+import { ApiRequest, ClientCert, clientCertProblem } from '../model/schema';
+import type { FileReader } from '../http/files';
 import { listVariables, looksSecret, substitute, VarMap } from '../model/variables';
 import { PLAINWIRE_USER_AGENT } from '../http/autoHeaders';
 import { buildRequest } from '../http/build';
@@ -22,6 +24,8 @@ export interface PreparedStream {
   missingVars: string[];
   verifyTls: boolean;
   timeoutMs: number;
+  /** gRPC mTLS: PEM client certificate / key (decrypted) / extra CA. Never logged. */
+  tls?: { cert?: Buffer; key?: Buffer; ca?: Buffer };
 }
 
 export type PrepareResult = { ok: true; value: PreparedStream } | { ok: false; error: string; missingVars: string[] };
@@ -37,6 +41,8 @@ export interface PrepareOptions {
   /** HTTP sender used only for the OAuth2 token endpoint. */
   send: Sender;
   signal?: AbortSignal;
+  /** Reads client certificate files (gRPC mTLS). Without it, mTLS requests are not connected. */
+  readFile?: FileReader;
 }
 
 /** Register request-derived secrets: secret-looking variable values, auth credentials, sensitive header values. */
@@ -72,7 +78,14 @@ export async function prepareStream(req: ApiRequest, maps: VarMap[], opts: Prepa
   if (req.auth.type === 'awsv4' || req.auth.type === 'digest') {
     return { ok: false, error: `${req.auth.type === 'awsv4' ? 'AWS Signature v4' : 'Digest'} auth is not supported for ${kindLabel} requests yet; not connected.`, missingVars: missing };
   }
-  if (req.settings?.clientCert) return { ok: false, error: `Client certificates (mTLS) are not supported for ${kindLabel} requests yet; not connected.`, missingVars: missing };
+  let tls: PreparedStream['tls'];
+  const cc = req.settings?.clientCert;
+  if (cc) {
+    if (req.protocol !== 'grpc') return { ok: false, error: `Client certificates (mTLS) are not supported for ${kindLabel} requests yet; not connected.`, missingVars: missing };
+    const r = grpcClientTls(cc, maps, opts);
+    if ('error' in r) return { ok: false, error: r.error, missingVars: missing };
+    tls = r.tls;
+  }
   let url = built.url;
   if (!url) return { ok: false, error: 'URL is empty.', missingVars: missing };
   const want = req.protocol === 'websocket' ? ['ws:', 'wss:'] : req.protocol === 'grpc' ? ['grpc:', 'grpcs:'] : req.protocol === 'socketio' ? ['http:', 'https:', 'ws:', 'wss:'] : ['http:', 'https:'];
@@ -132,6 +145,35 @@ export async function prepareStream(req: ApiRequest, maps: VarMap[], opts: Prepa
       missingVars: missing,
       verifyTls: st.verifySsl !== false,
       timeoutMs: st.timeoutMs ?? opts.timeoutMs,
+      ...(tls ? { tls } : {}),
     },
   };
+}
+
+/** gRPC mTLS material from settings.clientCert: PEM only (grpc-js has no PKCS#12); an encrypted key is decrypted in memory. */
+function grpcClientTls(cc: ClientCert, maps: VarMap[], opts: PrepareOptions): { tls: NonNullable<PreparedStream['tls']> } | { error: string } {
+  const problem = clientCertProblem(cc);
+  if (problem) return { error: `Client certificate settings: ${problem}; not connected.` };
+  if (cc.pfx) return { error: 'gRPC client certificates must be PEM cert + key files (PKCS#12 / .pfx is not supported by the gRPC library); convert with: openssl pkcs12 -in cert.pfx -out cert.pem -clcerts -nokeys && openssl pkcs12 -in cert.pfx -out key.pem -nocerts -nodes. Not connected.' };
+  if (!opts.readFile) return { error: 'Client certificate files can only be read when connecting from the editor; not connected.' };
+  const sub = (v?: string) => (v ? substitute(v, ...maps) : undefined);
+  const parts = { cert: sub(cc.cert), key: sub(cc.key), ca: sub(cc.ca), pass: sub(cc.passphrase) };
+  const miss = Object.values(parts).flatMap((p) => p?.missing ?? []);
+  if (miss.length) return { error: `Client certificate settings use unresolved ${[...new Set(miss)].map((v) => `{{${v}}}`).join(', ')}; not connected.` };
+  if (parts.pass?.text) opts.redactor.add(parts.pass.text);
+  const out: NonNullable<PreparedStream['tls']> = {};
+  try {
+    if (parts.cert) out.cert = Buffer.from(opts.readFile(parts.cert.text.trim()).data);
+    if (parts.ca) out.ca = Buffer.from(opts.readFile(parts.ca.text.trim()).data);
+    if (parts.key) {
+      const raw = Buffer.from(opts.readFile(parts.key.text.trim()).data);
+      // grpc-js needs an unencrypted PEM key: decrypt (in memory) when a passphrase is set or the key is encrypted.
+      out.key = parts.pass?.text || /ENCRYPTED/.test(raw.toString('latin1'))
+        ? Buffer.from(createPrivateKey({ key: raw, passphrase: parts.pass?.text ?? '' }).export({ type: 'pkcs8', format: 'pem' }) as string)
+        : raw;
+    }
+  } catch (e) {
+    return { error: `Client certificate: ${opts.redactor.redact((e as Error).message)}; not connected.` };
+  }
+  return { tls: out };
 }

@@ -159,3 +159,22 @@ describe('gRPC client / bidi streaming controls', () => {
     await h.close();
   });
 });
+
+describe('gRPC tab extras', () => {
+  it('compression select saves grpc.compression; Health check posts grpcHealth; Copy as grpcurl is offered', async () => {
+    const h = await open({ grpc: { service: 'demo.Greeter', method: 'SayHello' } });
+    const tab = [...h.document.querySelectorAll('.subtabs .st')].find((b) => b.getAttribute('data-tab') === 'grpc') as any;
+    tab.click();
+    await sleep(0);
+    const sel = h.document.querySelector('select[data-grpc="compression"]') as any;
+    sel.value = 'gzip';
+    sel.dispatchEvent(new h.window.Event('change'));
+    (h.document.querySelector('[data-grpc="health"]') as any).click();
+    await sleep(800);
+    const saves = h.posted.filter((m: any) => m.request && m.type === 'save');
+    expect(saves.at(-1).request.grpc.compression).toBe('gzip');
+    expect(h.posted.some((m: any) => m.type === 'grpcHealth')).toBe(true);
+    expect(h.document.body.innerHTML).toContain('Copy as grpcurl');
+    await h.close();
+  });
+});

@@ -8,6 +8,7 @@
  * No vscode import: unit-testable.
  */
 import * as fs from 'node:fs';
+import { rootCertificates } from 'node:tls';
 import * as path from 'node:path';
 import * as grpc from '@grpc/grpc-js';
 import * as protobuf from 'protobufjs';
@@ -41,8 +42,15 @@ export function parseGrpcUrl(url: string): { ok: true; value: GrpcTarget } | { o
   return { ok: true, value: { address: `${u.hostname}:${u.port || (tls ? '443' : '80')}`, tls } };
 }
 
-export function credentialsFor(t: GrpcTarget, verifyTls: boolean): grpc.ChannelCredentials {
+export function credentialsFor(t: GrpcTarget, verifyTls: boolean, client?: { cert?: Buffer; key?: Buffer; ca?: Buffer }): grpc.ChannelCredentials {
   if (!t.tls) return grpc.credentials.createInsecure();
+  if (client && (client.cert || client.ca)) {
+    // settings.clientCert.ca is ADDED to the system roots (same as HTTP), not a replacement.
+    const roots = client.ca ? Buffer.concat([Buffer.from(rootCertificates.join('\n') + '\n'), client.ca]) : null;
+    return verifyTls
+      ? grpc.credentials.createSsl(roots, client.key ?? null, client.cert ?? null)
+      : grpc.credentials.createSsl(roots, client.key ?? null, client.cert ?? null, { rejectUnauthorized: false, checkServerIdentity: () => undefined });
+  }
   if (verifyTls) return grpc.credentials.createSsl();
   // settings.verifySsl = false: loudly warned by the caller.
   return grpc.credentials.createSsl(null, null, null, { rejectUnauthorized: false, checkServerIdentity: () => undefined });
@@ -55,6 +63,35 @@ export const CHANNEL_OPTIONS: grpc.ChannelOptions = {
 };
 
 /** Metadata from request headers. Reserved names are skipped with a warning; -bin values are base64. */
+/** Channel options, with request compression when asked (grpc-js: 1 = deflate, 2 = gzip). */
+export function channelOptions(compression?: 'gzip' | 'deflate'): grpc.ChannelOptions {
+  return compression ? { ...CHANNEL_OPTIONS, 'grpc.default_compression_algorithm': compression === 'gzip' ? 2 : 1 } : CHANNEL_OPTIONS;
+}
+
+const HEALTH_PROTO = `syntax = "proto3"; package grpc.health.v1;
+message HealthCheckRequest { string service = 1; }
+message HealthCheckResponse { enum ServingStatus { UNKNOWN = 0; SERVING = 1; NOT_SERVING = 2; SERVICE_UNKNOWN = 3; } ServingStatus status = 1; }`;
+
+/**
+ * Standard gRPC health check (grpc.health.v1.Health/Check). `service` '' asks
+ * about the whole server. No proto files or reflection needed.
+ */
+export function healthCheck(t: GrpcTarget, creds: grpc.ChannelCredentials, md: grpc.Metadata, deadlineMs: number, service = ''): Promise<{ ok: true; status: string } | { ok: false; error: string; code?: number }> {
+  const root = protobuf.parse(HEALTH_PROTO).root;
+  const Req = root.lookupType('grpc.health.v1.HealthCheckRequest');
+  const Res = root.lookupType('grpc.health.v1.HealthCheckResponse');
+  const client = new grpc.Client(t.address, creds, CHANNEL_OPTIONS);
+  return new Promise((ok) => {
+    client.makeUnaryRequest('/grpc.health.v1.Health/Check', (o: Record<string, unknown>) => Buffer.from(Req.encode(Req.fromObject(o)).finish()),
+      (b: Buffer) => Res.toObject(Res.decode(b), { enums: String, defaults: true }) as { status: string },
+      { service }, md, { deadline: Date.now() + deadlineMs }, (err, res) => {
+        client.close();
+        if (err) ok({ ok: false, code: err.code, error: err.code === grpc.status.UNIMPLEMENTED ? 'the server does not implement grpc.health.v1.Health' : `${STATUS_NAMES[err.code] ?? err.code}: ${err.details}` });
+        else ok({ ok: true, status: res?.status ?? 'UNKNOWN' });
+      });
+  });
+}
+
 export function buildMetadata(headers: [string, string][], warn: (m: string) => void): grpc.Metadata {
   const md = new grpc.Metadata();
   for (const [k0, v] of headers) {
@@ -258,7 +295,7 @@ export class GrpcSession {
   }
 
   /** Start a call. `message` is the parsed JSON request. */
-  start(t: GrpcTarget, creds: grpc.ChannelCredentials, m: MethodInfo, message: Record<string, unknown>, md: grpc.Metadata, deadlineMs: number): void {
+  start(t: GrpcTarget, creds: grpc.ChannelCredentials, m: MethodInfo, message: Record<string, unknown>, md: grpc.Metadata, deadlineMs: number, compression?: 'gzip' | 'deflate'): void {
     const serialize = (o: Record<string, unknown>) => Buffer.from(m.requestType.encode(m.requestType.fromObject(o)).finish());
     const deserialize = (b: Buffer) => m.responseType.toObject(m.responseType.decode(b), { longs: String, enums: String, bytes: String, defaults: true, json: true });
     let size: number;
@@ -269,8 +306,9 @@ export class GrpcSession {
       return;
     }
     this.dispose();
-    this.client = new grpc.Client(t.address, creds, CHANNEL_OPTIONS);
+    this.client = new grpc.Client(t.address, creds, channelOptions(compression));
     const body = JSON.stringify(message, null, 2);
+    if (compression) this.ev({ kind: 'info', text: `request messages are ${compression}-compressed (grpc-encoding: ${compression})` });
     this.set('connecting');
     const kind = m.clientStreaming ? (m.serverStreaming ? 'bidi-streaming' : 'client-streaming') : m.serverStreaming ? 'server-streaming' : 'unary';
     this.ev({ kind: 'open', text: `${kind} call ${m.path} on ${t.tls ? 'grpcs' : 'grpc'}://${t.address}${m.clientStreaming ? ' (the first message is sent now; send more with Send, then End stream)' : ''}` });

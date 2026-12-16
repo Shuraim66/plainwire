@@ -7,7 +7,7 @@ import { readRequest, writeRequest, scanFolder, flattenRequests } from '../model
 import { buildRequest } from '../http/build';
 import { autoHeaders } from '../http/autoHeaders';
 import { ResponseData, sendRequest } from '../http/send';
-import { storablePath } from '../http/files';
+import { storablePath, FileReader, makeFileReader } from '../http/files';
 import { uploadReader } from './uploads';
 import { introspectionRequest, parseIntrospectionResponse, SchemaCache } from '../graphql/introspect';
 
@@ -507,12 +507,21 @@ export class RequestPanel {
       void this.panel.webview.postMessage({ type: 'error', message: 'Not connected: host not confirmed.' });
       return;
     }
+    // gRPC mTLS: certificate files outside the workspace are confirmed like uploads.
+    let readFile: FileReader | undefined;
+    if (req.protocol === 'grpc' && req.settings?.clientCert) {
+      readFile = await uploadReader(this.env.root, [{ name: req.name, request: req }], maps);
+      if (!readFile) {
+        void this.panel.webview.postMessage({ type: 'error', message: 'Not connected: certificate file outside the workspace not confirmed.' });
+        return;
+      }
+    }
     this.connecting = true;
     this.postStreamState();
     const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
     let prep;
     try {
-      prep = await prepareStream(req, maps, { timeoutMs, allowUnresolved, redactor: sessionRedactor, cache: sessionTokenCache, send: sendRequest });
+      prep = await prepareStream(req, maps, { timeoutMs, allowUnresolved, redactor: sessionRedactor, cache: sessionTokenCache, send: sendRequest, readFile });
     } finally {
       this.connecting = false;
     }
@@ -562,11 +571,12 @@ export class RequestPanel {
   // ---------- gRPC ----------
 
   /** Schema (proto files or reflection) + target + metadata for a gRPC request, or an error. */
-  private async grpcSchema(req: ApiRequest, p: { url: string; headers: [string, string][]; verifyTls: boolean; timeoutMs: number }, warn: (m: string) => void) {
+  private async grpcSchema(req: ApiRequest, p: { url: string; headers: [string, string][]; verifyTls: boolean; timeoutMs: number; tls?: { cert?: Buffer; key?: Buffer; ca?: Buffer } }, warn: (m: string) => void) {
     const { buildMetadata, credentialsFor, loadProtoFiles, parseGrpcUrl, reflect } = await grpcLib();
     const t = parseGrpcUrl(p.url);
     if (!t.ok) return { error: t.error };
-    const creds = credentialsFor(t.value, p.verifyTls);
+    if (p.tls && !t.value.tls) return { error: 'A client certificate (mTLS) needs a grpcs:// URL.' };
+    const creds = credentialsFor(t.value, p.verifyTls, p.tls);
     const md = buildMetadata(p.headers, warn);
     const g = req.grpc ?? { service: '', method: '' };
     if (g.protoFiles?.length) {
@@ -579,7 +589,7 @@ export class RequestPanel {
     return { target: t.value, creds, md, root: r.root, services: r.services };
   }
 
-  private async grpcInvoke(req: ApiRequest, p: { url: string; headers: [string, string][]; verifyTls: boolean; timeoutMs: number }, maps: VarMap[]): Promise<void> {
+  private async grpcInvoke(req: ApiRequest, p: { url: string; headers: [string, string][]; verifyTls: boolean; timeoutMs: number; tls?: { cert?: Buffer; key?: Buffer; ca?: Buffer } }, maps: VarMap[]): Promise<void> {
     const err = (text: string) => {
       this.pushEvent({ at: Date.now(), kind: 'error', text: sessionRedactor.redact(text) });
       this.postStreamState();
@@ -628,7 +638,34 @@ export class RequestPanel {
         this.postStreamState();
       },
     });
-    this.grpc.start(s.target, s.creds, m.value, message as Record<string, unknown>, s.md, p.timeoutMs);
+    this.grpc.start(s.target, s.creds, m.value, message as Record<string, unknown>, s.md, p.timeoutMs, g.compression);
+  }
+
+  /** grpc.health.v1 Check against the request's target, with the same host / certificate confirmations as Invoke. */
+  private async grpcHealth(raw: unknown): Promise<void> {
+    const ev = (kind: 'info' | 'error', text: string) => this.pushEvent({ at: Date.now(), kind, text: sessionRedactor.redact(text) });
+    const req0 = this.save(raw);
+    if (!req0 || req0.protocol !== 'grpc') return;
+    let req: ApiRequest;
+    try { req = resolveInherited(req0, this.file, this.env.apiDir); } catch (e) { return ev('error', `Folder settings: ${(e as Error).message}`); }
+    const maps = this.env.varMaps();
+    if (!(await confirmHosts(this.ctx, [{ name: req.name, request: req }], maps))) return ev('error', 'Health check: host not confirmed.');
+    let readFile: FileReader | undefined;
+    if (req.settings?.clientCert) {
+      readFile = await uploadReader(this.env.root, [{ name: req.name, request: req }], maps);
+      if (!readFile) return ev('error', 'Health check: certificate file outside the workspace not confirmed.');
+    }
+    const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
+    const prep = await prepareStream(req, maps, { timeoutMs, redactor: sessionRedactor, cache: sessionTokenCache, send: sendRequest, readFile });
+    if (!prep.ok) return ev('error', prep.error);
+    const { buildMetadata, credentialsFor, healthCheck, parseGrpcUrl } = await grpcLib();
+    const t = parseGrpcUrl(prep.value.url);
+    if (!t.ok) return ev('error', t.error);
+    const service = req.grpc?.service ?? '';
+    ev('info', `health check ${service || '(whole server)'} on ${t.value.tls ? 'grpcs' : 'grpc'}://${t.value.address}`);
+    const r = await healthCheck(t.value, credentialsFor(t.value, prep.value.verifyTls, prep.value.tls), buildMetadata(prep.value.headers, (w) => ev('info', `\u26a0 ${w}`)), prep.value.timeoutMs, service);
+    if (r.ok) ev(r.status === 'SERVING' ? 'info' : 'error', `health: ${r.status}`);
+    else ev('error', `health check failed: ${r.error}`);
   }
 
   /** List services/methods for the gRPC tab (same host gate as Invoke). */
@@ -650,7 +687,11 @@ export class RequestPanel {
         if (!(await confirmHosts(this.ctx, reqs, maps))) return post({ error: 'Host not confirmed.' });
       }
       const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
-      const prep = await prepareStream(req, maps, { timeoutMs, redactor: sessionRedactor, cache: sessionTokenCache, send: sendRequest });
+      // mTLS: auto-describe never prompts, so it only reads certificate files inside the workspace.
+      let readFile: FileReader | undefined;
+      if (req.settings?.clientCert && this.env.root) readFile = auto ? makeFileReader(this.env.root, () => false) : await uploadReader(this.env.root, [{ name: req.name, request: req }], maps);
+      if (req.settings?.clientCert && !readFile) return post({ error: 'Certificate file outside the workspace not confirmed.' });
+      const prep = await prepareStream(req, maps, { timeoutMs, redactor: sessionRedactor, cache: sessionTokenCache, send: sendRequest, readFile });
       if (!prep.ok) return post({ error: sessionRedactor.redact(prep.error) });
       const warnings: string[] = [];
       const s = await this.grpcSchema({ ...req, grpc: { ...(req.grpc ?? { method: '' }), service: '' } }, prep.value, (m) => warnings.push(m));
@@ -742,6 +783,19 @@ export class RequestPanel {
         break;
       case 'gqlSubscribe':
         await this.gqlSubscribe(m.request);
+        break;
+      case 'copyGrpcurl': {
+        const saved = m.request ? this.save(m.request) : undefined;
+        if (!saved || saved.protocol !== 'grpc') break;
+        let r: ApiRequest;
+        try { r = resolveInherited(saved, this.file, this.env.apiDir); } catch { r = saved; }
+        const { toGrpcurl } = await import('../grpc/grpcurl');
+        await vscode.env.clipboard.writeText(sessionRedactor.redact(toGrpcurl(r)));
+        void vscode.window.showInformationMessage('Plainwire: copied as grpcurl ({{variables}} left unresolved, secrets never filled in).');
+        break;
+      }
+      case 'grpcHealth':
+        await this.grpcHealth(m.request);
         break;
       case 'grpcDescribe':
         await this.grpcDescribe(m.request, m.seq, m.auto === true);
