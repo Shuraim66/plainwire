@@ -172,7 +172,7 @@ describe('gRPC tab extras', () => {
     (h.document.querySelector('[data-grpc="health"]') as any).click();
     await sleep(800);
     const saves = h.posted.filter((m: any) => m.request && m.type === 'save');
-    expect(saves.at(-1).request.grpc.compression).toBe('gzip');
+    expect((saves.at(-1) as any).request.grpc.compression).toBe('gzip');
     expect(h.posted.some((m: any) => m.type === 'grpcHealth')).toBe(true);
     expect(h.document.body.innerHTML).toContain('Copy as grpcurl');
     await h.close();

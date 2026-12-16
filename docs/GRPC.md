@@ -61,3 +61,13 @@
 | @grpc/reflection 1.0.4 (dev only) | Apache-2.0 | reflection server in tests |
 
 No gRPC wire protocol or protobuf encoding is written by hand.
+
+## mTLS, compression, health, grpcurl
+- **mTLS:** set Settings > Client certificate on a `grpcs://` request.
+  - Use a PEM certificate and key. An encrypted key works with the passphrase, which should be a `{{VAR}}` from .env.
+  - The optional extra CA is added to the system roots.
+  - PKCS#12 (.pfx) is not supported by the gRPC library. Convert it with openssl; the error message shows the exact commands.
+  - Certificate files outside the workspace must be confirmed, like uploads. Auto-loading the method list only reads certificates inside the workspace.
+- **Compression:** in the gRPC tab, choose gzip or deflate. Request messages are then sent compressed (`grpc-encoding`), and compressed responses are decompressed automatically.
+- **Health check:** the button calls `grpc.health.v1.Health/Check` for the chosen service, or for the whole server when no service is chosen. The result (SERVING, NOT_SERVING, an error, or "not implemented") appears in the timeline. Host confirmation applies, as for Invoke.
+- **Copy as grpcurl** (in the request actions) builds the matching command line and leaves `{{variables}}` unresolved. Anything grpcurl cannot express is listed at the top of the copied text as a `#` comment: basic or digest auth, PKCS#12, and compression.
