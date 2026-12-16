@@ -576,7 +576,7 @@
 
   // ---------- GraphQL schema (introspection) ----------
   // Schema text is untrusted: rendered with text nodes only (h()).
-  const gql = { asked: false, schema: null, status: '', state: 'none', open: false, nav: null, search: '', view: null, explorer: null, mode: 'builder', expanded: new Set(), builderErr: '', syncTimer: null, subView: false };
+  const gql = { asked: false, schema: null, status: '', state: 'none', open: true, autoUrl: '', nav: null, search: '', view: null, explorer: null, mode: 'builder', expanded: new Set(), builderErr: '', syncTimer: null, subView: false };
   const gqlSubLive = () => streamState === 'open' || streamState === 'connecting' || streamConnecting;
   const gqlHasSub = (q) => /(^|[\s}])subscription\b/.test(String(q || '').replace(/#[^\n]*/g, ''));
   function gqlSetSchema(data, meta) {
@@ -607,6 +607,16 @@
       } }, 'Schema file...'),
       gql.schema ? h('button', { class: 'btn2', 'aria-pressed': gql.open ? 'true' : 'false', onclick: () => { gql.open = !gql.open; renderRequestKeepFocus(); } }, gql.open ? 'Hide explorer' : 'Explorer') : null,
       h('span', { class: 'gql-status ' + (gql.state === 'error' ? 'note err' : 'muted'), role: 'status' }, gql.status || 'No schema yet: Fetch schema enables autocomplete, validation and the explorer.'));
+  }
+  /** URL pasted or left in GraphQL mode: ask the host to fetch the schema (it only does so for trusted hosts, no prompt). */
+  function gqlAutoFetch() {
+    if (!req || !req.body || req.body.type !== 'graphql' || isStream() || !CM) return;
+    const url = String(req.url || '').trim();
+    if (!url || url === gql.autoUrl || gql.state === 'loading') return;
+    gql.autoUrl = url;
+    gql.state = 'loading'; gql.status = 'Fetching schema...';
+    renderRequestKeepFocus();
+    vscode.postMessage({ type: 'graphqlSchemaAuto', request: req });
   }
   function gqlExplorerHost() {
     const box = h('div', { class: 'gql-explorer', role: 'region', 'aria-label': 'GraphQL schema explorer' });
@@ -770,12 +780,15 @@
   }
   function bodyEditor() {
     const b = req.body;
-    const out = h('div', { class: 'pane-body' }, seg(BODY_TYPES, b.type, (t) => {
-      if (t !== b.type) clearStalePreSendError();
-      b.type = t;
-      if ((t === 'form-urlencoded' || t === 'form-data') && !b.form) b.form = [];
-      scheduleSave(); renderRequest();
-    }, 'Body type'));
+    // GraphQL mode has one body type: the other types only appear with the HTTP protocol.
+    const out = h('div', { class: 'pane-body' }, b.type === 'graphql'
+      ? h('p', { class: 'muted small' }, 'GraphQL query and variables. For JSON, form or file bodies, switch the protocol to HTTP.')
+      : seg(BODY_TYPES.filter((x) => x[0] !== 'graphql'), b.type, (t) => {
+        if (t !== b.type) clearStalePreSendError();
+        b.type = t;
+        if ((t === 'form-urlencoded' || t === 'form-data') && !b.form) b.form = [];
+        scheduleSave(); renderRequest();
+      }, 'Body type'));
     const ct = contentTypeLine(b.type);
     if (ct) out.append(ct);
     if (b.type === 'json' || b.type === 'text' || b.type === 'xml') {
@@ -1812,6 +1825,8 @@
         const v = name && varInfo.get(name);
         if (name && (!v || !v.resolved)) { e.preventDefault(); addVariable(name); }
       },
+      onblur: () => gqlAutoFetch(),
+      onpaste: () => setTimeout(gqlAutoFetch, 0),
       onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } } });
     urlHl = h('div', { class: 'url-hl mono', 'aria-hidden': 'true' });
     const sendBtn = isStream() ? topButton() : sending
@@ -2102,6 +2117,11 @@
         else if (gqlSubShown()) { renderRequestKeepFocus(); renderTimeline(); }
         // After the re-render, so a rebuilt banner is checked too.
         clearStaleNotConnected(false);
+        break;
+      case 'graphqlSchemaAutoSkipped':
+        gql.state = gql.schema ? 'ok' : 'none';
+        if (m.reason) gql.status = String(m.reason); else if (!gql.schema) gql.status = '';
+        if (req && req.body.type === 'graphql') renderRequestKeepFocus();
         break;
       case 'graphqlSchema': {
         if (m.ok) gqlSetSchema(m.data, { fetchedAt: m.fetchedAt });

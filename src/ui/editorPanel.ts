@@ -310,6 +310,25 @@ export class RequestPanel {
     await this.loadSchemaUri(req, pick[0], storablePath(this.env.root, pick[0].fsPath));
   }
 
+  /**
+   * URL pasted / left in GraphQL mode: fetch the schema without any prompt, but only when
+   * nothing would need confirming (host already trusted, variables resolve, no interactive auth).
+   * Otherwise tell the webview why, so the user presses Fetch schema (which goes through the host gate).
+   */
+  private async autoFetchSchema(raw: unknown): Promise<void> {
+    const skip = (reason: string) => void this.panel.webview.postMessage({ type: 'graphqlSchemaAutoSkipped', reason });
+    const saved = this.save(raw);
+    if (!saved || saved.body.type !== 'graphql') return;
+    const req = introspectionRequest(saved);
+    const maps = this.env.varMaps();
+    const built = buildRequest(req, maps);
+    if (!/^https?:\/\/[^/{}]+/i.test(built.url)) return skip('');
+    if (built.missingVars.length) return skip('Schema not fetched automatically: the URL or headers use unresolved variables. Press Fetch schema.');
+    if (req.auth.type === 'oauth2' || req.auth.type === 'inherit') return skip('Schema not fetched automatically for this auth type. Press Fetch schema.');
+    if (hostsNeedConfirmation(this.ctx, [{ name: req.name, request: req }], maps)) return skip('Schema not fetched automatically: this host is not trusted yet. Press Fetch schema to confirm it.');
+    await this.fetchSchema(raw);
+  }
+
   /** Introspection with the same confirmations as Send (unresolved vars, host, files). */
   private async fetchSchema(raw: unknown): Promise<void> {
     const fail = (error: string) => void this.panel.webview.postMessage({ type: 'graphqlSchema', ok: false, error });
@@ -867,6 +886,9 @@ export class RequestPanel {
         break;
       case 'graphqlSchemaFile':
         await this.loadSchemaFile(m.request);
+        break;
+      case 'graphqlSchemaAuto':
+        await this.autoFetchSchema(m.request);
         break;
       case 'graphqlSchemaCached':
         this.postCachedSchema(m.request);

@@ -39,7 +39,8 @@ describe('GraphQL builder in the editor', () => {
     expect(h.posted.some((m: any) => m.type === 'graphqlSchemaFile')).toBe(true);
     await h.post({ type: 'graphqlSchema', ok: true, data: { sdl: SDL }, fetchedAt: 'from s.graphql' });
     expect(h.text()).toContain('(from s.graphql)');
-    btn(h, 'Explorer').click();
+    // The explorer is open by default once a schema is loaded.
+    expect(btn(h, 'Hide explorer')).toBeTruthy();
     // tree -> text
     const user = box(h, 'user');
     user.checked = true; user.dispatchEvent(new h.window.Event('change'));
@@ -93,7 +94,6 @@ describe('GraphQL builder: variables, fragments, aliases, comments (webview)', (
   async function withSchema(content: string) {
     const o = await open(content);
     await o.h.post({ type: 'graphqlSchema', ok: true, data: { sdl: SDL }, fetchedAt: 'from s.graphql' });
-    btn(o.h, 'Explorer').click();
     return o;
   }
   it('a $var argument is declared with the schema type and added to Variables (JSON)', async () => {
@@ -127,6 +127,25 @@ describe('GraphQL schema file path (webview)', () => {
     await sleep(700);
     const saves = h.posted.filter((m: any) => m.request && m.request.body && m.request.body.schemaFile === 'schemas/s.graphql');
     expect(saves.length).toBeGreaterThan(0);
+    await h.close();
+  });
+});
+
+describe('GraphQL mode: auto schema fetch and body types', () => {
+  it('URL blur/paste asks the host once per URL; a skipped reason is shown; only GraphQL body shown', async () => {
+    const { h } = await open('{ user { id } }');
+    const url = h.document.getElementById('url') as any;
+    url.value = 'https://api.example.com/graphql';
+    url.dispatchEvent(new h.window.Event('input'));
+    url.dispatchEvent(new h.window.Event('blur'));
+    expect(h.posted.filter((m: any) => m.type === 'graphqlSchemaAuto').length).toBe(1);
+    await h.post({ type: 'graphqlSchemaAutoSkipped', reason: 'Schema not fetched automatically: this host is not trusted yet. Press Fetch schema to confirm it.' });
+    expect(h.text()).toContain('this host is not trusted yet');
+    (h.document.getElementById('url') as any).dispatchEvent(new h.window.Event('blur'));
+    expect(h.posted.filter((m: any) => m.type === 'graphqlSchemaAuto').length).toBe(1);
+    const bodyTypes = [...h.document.querySelectorAll('[aria-label="Body type"] button')].map((b: any) => b.textContent);
+    expect(bodyTypes).toEqual([]);
+    expect(h.text()).toContain('switch the protocol to HTTP');
     await h.close();
   });
 });
