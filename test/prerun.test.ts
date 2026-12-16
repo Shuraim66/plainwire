@@ -184,3 +184,31 @@ describe('preRun loader, runner and MCP', () => {
     expect(out.text).toMatch(/host gate/);
   });
 });
+
+describe('MCP cookie jar', () => {
+  it('keeps Set-Cookie across tool calls in memory, sends it back, and masks the value', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-mcpjar-'));
+    const api = path.join(root, 'plainwire');
+    fs.mkdirSync(api);
+    const r = (name: string, url: string) => serializeRequest(parseRequest(JSON.stringify({ kind: 'request', version: 1, name, method: 'GET', url, headers: [], body: { type: 'none' }, auth: { type: 'none' } })));
+    fs.writeFileSync(path.join(api, 'login.json'), r('login', 'http://localhost/login'));
+    fs.writeFileSync(path.join(api, 'me.json'), r('me', 'http://localhost/me'));
+    const seen: string[] = [];
+    const s: Sender = async (b, o) => {
+      const cookie = o?.cookieJar?.header(new URL(b.url)) ?? '';
+      seen.push(cookie);
+      const sc: [string, string][] = b.url.endsWith('/login') ? [['set-cookie', 'sid=cookie-SECRET-value-9; Path=/']] : [];
+      if (sc.length && o?.cookieJar) { o.cookieJar.store(new URL(b.url), ['sid=cookie-SECRET-value-9; Path=/']); o.onCookiesChanged?.(); }
+      const body = b.url.endsWith('/me') ? JSON.stringify({ echo: cookie }) : '{}';
+      return { ok: true, status: 200, statusText: 'OK', timeMs: 1, sizeBytes: body.length, headers: sc, contentType: 'application/json', body, binary: false, truncated: false };
+    };
+    const t = new PlainwireTools({ root, apiDir: api, send: s });
+    await t.call('run_request', { path: 'login.json' });
+    const out = await t.call('run_request', { path: 'me.json' });
+    expect(seen[1]).toContain('sid=cookie-SECRET-value-9');
+    expect(out.text).not.toContain('cookie-SECRET-value-9');
+    // A fresh server process starts with an empty jar.
+    await new PlainwireTools({ root, apiDir: api, send: s }).call('run_request', { path: 'me.json' });
+    expect(seen[2]).toBe('');
+  });
+});
