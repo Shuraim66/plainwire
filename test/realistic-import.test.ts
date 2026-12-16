@@ -192,7 +192,10 @@ describe('realistic Postman v2.1 collection + environment', () => {
 
   it('bodies and scripts', () => {
     expect(find(col, 'Login').body.form).toHaveLength(4);
-    expect(find(col, 'Login').expect).toEqual({ status: 200 });
+    // Not a pure simple-assertion script: kept whole as a pw.* post script instead of a partial status check.
+    expect(find(col, 'Login').expect).toBeUndefined();
+    expect(find(col, 'Login').scripts?.post).toMatch(/pw\.(test|expect|response)/);
+    expect(find(col, 'Login').scripts?.post).not.toMatch(/\bpm\./);
     expect(find(col, 'Upload image').body).toEqual({ type: 'form-data', form: [{ name: 'alt', value: 'Blue shoe' }, { name: 'image', value: '/Users/someone/shoe.png', type: 'file' }] });
     expect(find(col, 'GraphQL search').body).toEqual({ type: 'graphql', content: 'query Search($q: String!) {\n  products(query: $q) { id name }\n}', variables: '{"q":"shoes"}' });
     expect(find(col, 'Create order').body.type).toBe('json');
@@ -203,7 +206,7 @@ describe('realistic Postman v2.1 collection + environment', () => {
 
   it('warnings cover every lossy conversion; collection variables become an environment', () => {
     const w = res.warnings.join('\n');
-    for (const s of ['"Login": 1 script(s)', '"Upload image": 1 file upload(s) imported with the original path', '"Create order": 2 script(s)', '"Upload binary": 1 file upload(s) imported with the original path (/tmp/a.bin)', '"Purge (LINK)": method LINK', 'Collection variables were imported', 'Collection-level scripts']) {
+    for (const s of ['"Login": post-request (test) script converted to pw.*', '"Upload image": 1 file upload(s) imported with the original path', '"Create order": 1 check(s) converted to expect; pre-request script converted to pw.*', '"Upload binary": 1 file upload(s) imported with the original path (/tmp/a.bin)', '"Purge (LINK)": method LINK', 'Collection variables were imported', 'Collection-level scripts']) {
       expect(w).toContain(s);
     }
     expect(res.environments).toEqual([{ name: 'Shop API (Postman)', vars: { baseUrl: 'https://api.shop.example.test', apiVersion: 'v2' }, unreadable: [] }]);

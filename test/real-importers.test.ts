@@ -215,11 +215,11 @@ describe.each(POSTMAN.map((f) => [path.relative(FX, f), f]))('Postman %s', (_n, 
       const w = warnsFor(res, name).join('\n');
       const req = typeof it.request === 'object' ? it.request : {};
       const events = (it.event ?? []).filter((e: any) => (e?.script?.exec ?? []).join('\n').trim());
-      if (events.some((e: any) => e.listen === 'prerequest')) expect(w, name).toContain('pre-request script skipped');
+      if (events.some((e: any) => e.listen === 'prerequest')) expect(w, name).toMatch(/pre-request script (converted to pw\.\*|kept as a pw\.\* script, but uses unsupported: \S)/);
       if (events.length) {
-        // either fully converted into checks (no warning) or reported
+        // either fully converted into checks (no warning) or kept as a pw.* script and reported
         const r = byName(res, name);
-        expect(w.includes('script(s)') || !!r.expect, name).toBe(true);
+        expect((/script (converted to pw\.\*|kept as a pw\.\* script)/.test(w) && !!r.scripts) || !!r.expect, name).toBe(true);
       }
       // File fields: mapped with their path (and reported), or skipped and reported when they have no path.
       const fileFields = (req.body?.mode === 'formdata' ? req.body.formdata : []).filter((f: any) => f?.type === 'file');
@@ -325,17 +325,20 @@ describe('real fixtures: specific conversions', () => {
     for (const r of all(g)) expect(r.expect).toEqual({ assertions: [{ source: 'json', path: '$.errors', op: 'notExists' }] });
     expect(g.warnings).toEqual([]);
     const h = importPath(path.join(FX, 'postman/hmcts-darts.postman_collection.json'));
-    const checks = all(h).flatMap((r) => r.expect?.assertions ?? []);
-    expect(checks).toContainEqual({ source: 'json', path: '$.hearing_date', op: 'equals', value: '2023-11-06' });
-    // `x.length` assertions and comparisons against runtime variables are not representable -> reported
-    expect(h.warnings.join('\n')).toMatch(/test script: \d+ statement\(s\) not converted/);
+    // Scripts that are not pure simple assertions are kept whole as pw.* post scripts (never partially converted).
+    const posts = all(h).map((r) => r.scripts?.post ?? '').filter(Boolean);
+    expect(posts.some((p) => p.includes('hearing_date') && p.includes('pw.expect') && !/\bpm\./.test(p))).toBe(true);
+    expect(h.warnings.join('\n')).toMatch(/post-request \(test\) script (converted to pw\.\*|kept as a pw\.\* script)/);
     const mms = importPath(path.join(FX, 'postman/mms-artifacts.postman_collection.json'));
     expect(all(mms).flatMap((r) => r.expect?.assertions ?? [])).toContainEqual({ source: 'json', path: '$.orgs[0].id', op: 'equals', value: 'art' });
   });
 
   it('Postman: scripts with control flow are never partially converted', () => {
     const r = importPath(path.join(FX, 'postman/restdb.postman_collection.json'));
-    expect(r.warnings.join('\n')).toMatch(/test script uses control flow, nothing converted/);
+    expect(r.warnings.join('\n')).toContain('"Insert record": post-request (test) script converted to pw.*');
+    const ins = all(r).find((q) => q.name === 'Insert record')!;
+    expect(ins.scripts?.post).toMatch(/pw\./);
+    expect(ins.expect?.assertions ?? []).toEqual([]);
   });
 
   it('Postman: collection-level apikey auth is inherited as a header', () => {

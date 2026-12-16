@@ -5,6 +5,7 @@
 import { mapStreamingRequest } from './stream';
 import { ApiRequest, FormField, HTTP_METHODS, HttpMethod, KeyValue, MAX_REDIRECTS_LIMIT, newRequest, OAuth2Auth, RequestAuth, RequestSettings } from '../model/schema';
 import { convertPostmanTestScript, ExpectBuilder } from './assertions';
+import { convertPmScript } from './pmScript';
 import { emptyResult, fileImportNote, ImportEnvironment, ImportFolder, ImportResult } from './types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -266,25 +267,42 @@ export function convertPostmanRequest(item: Any, inherited: RequestAuth, warn: (
 
   const scripts = nonEmptyScripts(item.event);
   if (scripts.length) {
-    // Simple assertions in test scripts become declarative checks; scripts themselves never run.
+    // Test scripts made only of simple assertions become declarative checks.
+    // Anything else is converted pm.* -> pw.* and kept as a script (docs/SCRIPTING.md);
+    // unsupported APIs are reported, never silently dropped.
     const eb = new ExpectBuilder();
-    const problems: string[] = [];
+    const notes: string[] = [];
+    const pre: string[] = [];
+    const post: string[] = [];
     let converted = 0;
     for (const e of scripts) {
       const listen = s(e.listen);
-      if (listen !== 'test') {
-        problems.push(`${listen === 'prerequest' ? 'pre-request' : listen || 'unknown'} script skipped`);
+      const code = scriptCode(e);
+      if (listen !== 'test' && listen !== 'prerequest') {
+        notes.push(`${listen || 'unknown'} script skipped`);
         continue;
       }
-      const r = convertPostmanTestScript(scriptCode(e), eb);
-      converted += r.converted;
-      if (r.unsafe) problems.push('test script uses control flow, nothing converted');
-      else if (r.leftover) problems.push(`test script: ${r.leftover} statement(s) not converted`);
+      if (listen === 'test') {
+        const probe = new ExpectBuilder();
+        const r = convertPostmanTestScript(code, probe);
+        if (!r.unsafe && !r.leftover && r.converted) {
+          convertPostmanTestScript(code, eb);
+          converted += r.converted;
+          continue;
+        }
+      }
+      const c = convertPmScript(code);
+      (listen === 'test' ? post : pre).push(c.code);
+      const kind = listen === 'test' ? 'post-request (test)' : 'pre-request';
+      notes.push(c.unsupported.length ? `${kind} script kept as a pw.* script, but uses unsupported: ${c.unsupported.join(', ')} (those lines will fail when reached)` : `${kind} script converted to pw.*`);
     }
     req.expect = eb.apply(req.expect);
-    if (problems.length) {
-      warn(`"${name}": ${scripts.length} script(s) (pre-request/test) not supported (scripts are never run); ${converted ? `${converted} check(s) converted to expect; ` : ''}${problems.join('; ')}.`);
+    if (pre.length || post.length) {
+      req.scripts = {};
+      if (pre.length) req.scripts.pre = pre.join('\n');
+      if (post.length) req.scripts.post = post.join('\n');
     }
+    if (notes.length) warn(`"${name}": ${converted ? `${converted} check(s) converted to expect; ` : ''}${notes.join('; ')}.`);
   }
   const settings = convertProtocolBehavior(item.protocolProfileBehavior, warn, name);
   if (settings) req.settings = settings;
@@ -309,7 +327,7 @@ function walk(items: Any[], into: ImportFolder, inherited: RequestAuth, warn: (m
     if (Array.isArray(it.item)) {
       const folder: ImportFolder = { name: s(it.name) || 'Folder', folders: [], requests: [] };
       const folderScripts = nonEmptyScripts(it.event);
-      if (folderScripts.length) warn(`Folder "${folder.name}": ${folderScripts.length} folder-level script(s) not supported (scripts are never run); skipped.`);
+      if (folderScripts.length) warn(`Folder "${folder.name}": ${folderScripts.length} folder-level script(s) not imported (only request-level scripts are); skipped.`);
       const fa = convertAuth(it.auth, warn, s(it.name));
       walk(it.item, folder, fa === 'inherit' ? inherited : fa, warn);
       into.folders.push(folder);
