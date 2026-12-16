@@ -15,6 +15,7 @@ import { introspectionRequest, parseIntrospectionResponse, SchemaCache } from '.
 export const graphqlSchemaCache = new SchemaCache();
 import { executeRequest } from '../auth/execute';
 import { preRunLoader } from '../prerun/load';
+import { resolveInherited, folderChain, inheritedSummary } from '../model/folderSettings';
 import type { PreRunState } from '../prerun/prerun';
 import { preRunSummary } from '../runner/runner';
 import { authCodeOptions } from './authCodeHost';
@@ -183,7 +184,13 @@ export class RequestPanel {
     }
     if (!force && text === this.lastWritten) return; // our own write
     const r = this.load();
-    if (r) void this.panel.webview.postMessage({ type: 'load', request: r, file: this.relFile(), preRunTargets: this.preRunTargets() });
+    if (r) void this.panel.webview.postMessage({ type: 'load', request: r, file: this.relFile(), preRunTargets: this.preRunTargets(), inherited: this.inheritedInfo(r) });
+  }
+
+  /** What this request inherits from _folder.json files (names and auth type only, never values). */
+  private inheritedInfo(r: ApiRequest): { headers: { name: string; from: string }[]; auth?: { type: string; from: string }; error?: string } {
+    if (!this.env.apiDir) return { headers: [] };
+    try { return inheritedSummary(r, folderChain(this.env.apiDir, this.file)); } catch (e) { return { headers: [], error: (e as Error).message }; }
   }
 
   /** Request paths (relative to the requests folder) this request can pre-run: every HTTP/GraphQL request but itself. */
@@ -318,8 +325,14 @@ export class RequestPanel {
   }
 
   private async send(raw: unknown): Promise<void> {
-    const req = this.save(raw);
-    if (!req) return;
+    const saved = this.save(raw);
+    if (!saved) return;
+    // Folder settings (_folder.json): inherited headers and auth are applied to what is sent, not to the file.
+    let req: ApiRequest;
+    try { req = resolveInherited(saved, this.file, this.env.apiDir); } catch (e) {
+      void this.panel.webview.postMessage({ type: 'error', message: `Folder settings: ${(e as Error).message}. Nothing was sent.` });
+      return;
+    }
     if (isStreaming(req)) return this.connect(req);
     const maps = this.env.varMaps();
     const built = buildRequest(req, maps);
@@ -712,7 +725,7 @@ export class RequestPanel {
     switch (m.type) {
       case 'ready': {
         const r = this.load();
-        if (r) void this.panel.webview.postMessage({ type: 'load', request: r, file: this.relFile(), preRunTargets: this.preRunTargets() });
+        if (r) void this.panel.webview.postMessage({ type: 'load', request: r, file: this.relFile(), preRunTargets: this.preRunTargets(), inherited: this.inheritedInfo(r) });
         this.postEnv();
         if (this.timeline.length) void this.panel.webview.postMessage({ type: 'timeline', events: this.timeline });
         this.postStreamState();

@@ -413,6 +413,9 @@ func parseAuth(v any) (Auth, error) {
 	switch t := o["type"]; t {
 	case nil, "none":
 		return Auth{Type: "none"}, nil
+	case "inherit":
+		// Resolved from _folder.json before sending (discover.ApplyFolderSettings).
+		return Auth{Type: "inherit"}, nil
 	case "basic":
 		return Auth{Type: "basic", Username: jsString(o["username"], ""), Password: jsString(o["password"], "")}, nil
 	case "digest":

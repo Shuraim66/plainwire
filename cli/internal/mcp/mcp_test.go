@@ -177,3 +177,17 @@ func TestJSONRPCServe(t *testing.T) {
 		t.Fatalf("errors: %s\n%s", lines[3], lines[4])
 	}
 }
+
+func TestFolderSettingsInherited(t *testing.T) {
+	var got http.Header
+	tl, root, srv := setup(t, func(w http.ResponseWriter, r *http.Request) { got = r.Header.Clone() })
+	write(t, filepath.Join(root, "plainwire", "_folder.json"), `{"kind":"folder","headers":[{"name":"X-Tenant","value":"acme"}],"auth":{"type":"bearer","token":"{{TOKEN}}"}}`)
+	write(t, filepath.Join(root, "plainwire", "inh.json"), `{"kind":"request","name":"inh","method":"GET","url":"`+srv.URL+`/i","auth":{"type":"inherit"}}`)
+	out, isErr := call(t, tl, "run_request", map[string]any{"path": "inh.json"})
+	if isErr || got.Get("X-Tenant") != "acme" || got.Get("Authorization") != "Bearer "+secret || strings.Contains(out, secret) {
+		t.Fatalf("inherit: %v %v %s", isErr, got, out)
+	}
+	if lst, _ := call(t, tl, "list_requests", nil); strings.Contains(lst, "_folder") {
+		t.Fatalf("_folder.json listed: %s", lst)
+	}
+}

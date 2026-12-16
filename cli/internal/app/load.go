@@ -120,6 +120,7 @@ func loadCmd(args []string, env Env) int {
 		return ExitUsage
 	}
 	items, err := discover.Discover(c.path)
+	discover.ApplyFolderSettings(items, FolderBoundary(c.path, c.root))
 	if err != nil || len(items) == 0 {
 		if err == nil {
 			err = fmt.Errorf("no request files found in %s", c.path)

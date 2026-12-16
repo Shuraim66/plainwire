@@ -187,3 +187,14 @@ func TestMcpCommandServesStdio(t *testing.T) {
 		t.Fatalf("escaping --requests-folder accepted")
 	}
 }
+
+func TestFolderBoundary(t *testing.T) {
+	root := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(root, "plainwire", "users"), 0o755)
+	if got := FolderBoundary(filepath.Join(root, "plainwire", "users"), root); got != filepath.Join(root, "plainwire") {
+		t.Fatalf("inside requests folder: %s", got)
+	}
+	if got := FolderBoundary(filepath.Join(root, "elsewhere"), root); got != root {
+		t.Fatalf("outside: %s", got)
+	}
+}

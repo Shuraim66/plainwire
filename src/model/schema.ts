@@ -57,7 +57,9 @@ export type RequestAuth =
   | { type: 'bearer'; token: string; prefix?: string }
   | AwsV4Auth
   | { type: 'digest'; username: string; password: string }
-  | OAuth2Auth;
+  | OAuth2Auth
+  /** Use the nearest folder's auth (_folder.json, src/model/folderSettings.ts). Resolved before sending. */
+  | { type: 'inherit' };
 
 /** AWS Signature Version 4 (docs/AUTH_SIGV4_DIGEST_MTLS.md). Keys belong in .env as {{vars}}. */
 export interface AwsV4Auth {
@@ -608,7 +610,7 @@ function parseBody(v: unknown): RequestBody {
   return body;
 }
 
-function parseAuth(v: unknown): RequestAuth {
+export function parseAuth(v: unknown): RequestAuth {
   if (v === undefined || v === null) return { type: 'none' };
   if (typeof v !== 'object') throw new FormatError('"auth" must be an object');
   const o = v as Record<string, unknown>;
@@ -616,6 +618,8 @@ function parseAuth(v: unknown): RequestAuth {
     case undefined:
     case 'none':
       return { type: 'none' };
+    case 'inherit':
+      return { type: 'inherit' };
     case 'basic':
       return { type: 'basic', username: str(o.username), password: str(o.password) };
     case 'bearer': {
@@ -859,6 +863,9 @@ export function serializeRequest(req: ApiRequest): string {
       break;
     case 'oauth2':
       auth = serializeOAuth2(req.auth);
+      break;
+    case 'inherit':
+      auth = { type: 'inherit' };
       break;
     default:
       auth = { type: 'none' };

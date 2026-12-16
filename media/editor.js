@@ -8,7 +8,7 @@
     ['none', 'None'], ['json', 'JSON'], ['text', 'Text'], ['xml', 'XML'],
     ['form-urlencoded', 'Form'], ['form-data', 'Multipart'], ['graphql', 'GraphQL'], ['binary', 'File'],
   ];
-  const AUTH_TYPES = [['none', 'None'], ['basic', 'Basic'], ['bearer', 'Bearer'], ['digest', 'Digest'], ['awsv4', 'AWS SigV4'], ['oauth2', 'OAuth2']];
+  const AUTH_TYPES = [['none', 'None'], ['inherit', 'Inherit'], ['basic', 'Basic'], ['bearer', 'Bearer'], ['digest', 'Digest'], ['awsv4', 'AWS SigV4'], ['oauth2', 'OAuth2']];
   const CERT_KEYS = ['cert', 'key', 'pfx', 'ca'];
   // Mirrors of src/model/schema.ts (ASSERTION_OPS, JSON_TYPES, PATH_RE); keep in sync.
   const ASSERT_OPS = {
@@ -825,7 +825,12 @@
     autoBox = h('div', { class: 'auto-headers' });
     paintAutoHeaders();
     scheduleAutoHeaders();
-    return h('div', null, table, autoBox);
+    const own = new Set((req.headers || []).map((kv) => (kv.name || '').trim().toLowerCase()));
+    const inh = (inherited.headers || []).filter((x) => !own.has(x.name.trim().toLowerCase()));
+    const inhBox = inherited.error ? h('p', { class: 'warn inherited-headers' }, `Folder settings error: ${inherited.error}`)
+      : inh.length ? h('details', { class: 'inherited-headers', open: '' }, h('summary', null, `Inherited from folders (${inh.length})`, h('span', { class: 'muted' }, ' - from _folder.json; add a header with the same name above to replace or disable one.')),
+        h('table', { class: 'kv auto', 'aria-label': 'Inherited headers' }, h('tbody', null, inh.map((x) => h('tr', null, h('td', { class: 'mono' }, x.name), h('td', { class: 'muted' }, x.from === '/' ? 'requests folder' : x.from)))))) : null;
+    return h('div', null, table, inhBox, autoBox);
   }
   function paintAutoHeaders() {
     if (!autoBox) return;
@@ -851,6 +856,7 @@
       else if (t === 'digest') req.auth = { type: 'digest', username: '', password: '' };
       else if (t === 'awsv4') req.auth = { type: 'awsv4', accessKeyId: '', secretAccessKey: '', region: '', service: '' };
       else if (t === 'oauth2') req.auth = { type: 'oauth2', grant: 'client_credentials', tokenUrl: '', clientId: '', clientSecret: '', clientAuth: 'basic' };
+      else if (t === 'inherit') req.auth = { type: 'inherit' };
       else req.auth = { type: 'none' };
       scheduleSave(); renderRequest();
     }, 'Auth type'));
@@ -860,6 +866,11 @@
         if (!v && (key === 'scope' || key === 'audience' || key === 'redirectUri' || key === 'sessionToken')) delete a[key]; else a[key] = v;
         scheduleSave();
       } }));
+    if (a.type === 'inherit') {
+      const ia = inherited.auth;
+      out.append(h('p', { class: 'hint inherit-auth' }, inherited.error ? `Folder settings error: ${inherited.error}`
+        : ia ? `Uses ${ia.type} auth from ${ia.from === '/' ? 'the requests folder' : ia.from}/_folder.json.` : 'No folder above this request has auth in _folder.json: no auth is sent. Right-click a folder > Edit Folder Settings.'));
+    }
     if (a.type === 'basic') out.append(field('Username', 'username'), field('Password', 'password', 'password'));
     if (a.type === 'bearer') {
       out.append(field('Token', 'token', 'password'));
@@ -1024,6 +1035,8 @@
   // are written to req.expect.assertions (the file format rejects invalid ones).
   let drafts = null;
   let preRunTargets = [];
+  // Names (never values) of headers / auth inherited from _folder.json files.
+  let inherited = { headers: [] };
   function draftFromAssertion(a) {
     const d = { source: a.source, key: a.source === 'json' ? a.path || '' : a.source === 'header' ? a.name || '' : '', op: a.op, value: '' };
     if ('value' in a && a.value !== undefined) d.value = valueText(a);
@@ -1879,6 +1892,7 @@
         const fileChanged = file !== m.file;
         if (!req || req.url !== m.request.url || fileChanged) Object.assign(gql, { asked: false, schema: null, status: '', state: 'none', nav: null, search: '' });
         if (Array.isArray(m.preRunTargets)) preRunTargets = m.preRunTargets.map(String);
+        inherited = m.inherited && typeof m.inherited === 'object' ? { headers: Array.isArray(m.inherited.headers) ? m.inherited.headers : [], auth: m.inherited.auth, error: m.inherited.error } : { headers: [] };
         req = m.request; file = m.file; drafts = null; prDrafts = null; capDrafts = null; autoRows = null;
         if (fileChanged) { grpcList = null; grpcLoading = false; grpcAutoKey = ''; }
         if (isDuplex() && !saved.activeTab) ui.activeTab = 'message';

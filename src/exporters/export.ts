@@ -65,6 +65,7 @@ function pmAuth(r: ApiRequest, warn: (m: string) => void): Record<string, unknow
       if (a.prefix && a.prefix !== 'Bearer') warn(`"${r.name}": bearer prefix "${a.prefix}" is not supported by Postman; exported as Bearer.`);
       return { type: 'bearer', bearer: kv({ token: a.token }) };
     case 'awsv4': return { type: 'awsv4', awsv4: kv({ accessKey: a.accessKeyId, secretKey: a.secretAccessKey, region: a.region, service: a.service, sessionToken: a.sessionToken }) };
+    case 'inherit': return undefined;
     case 'oauth2': return { type: 'oauth2', oauth2: kv({ grant_type: a.grant === 'client_credentials' ? 'client_credentials' : 'authorization_code', accessTokenUrl: a.tokenUrl, authUrl: a.authUrl, clientId: a.clientId, clientSecret: a.clientSecret, scope: a.scope, client_authentication: a.clientAuth === 'body' ? 'body' : 'header' }) };
   }
 }

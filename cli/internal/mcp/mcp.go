@@ -237,6 +237,7 @@ func (t *Tools) items(dir string) ([]discover.Item, error) {
 		it.Label = filepath.ToSlash(rel)
 		out = append(out, it)
 	}
+	discover.ApplyFolderSettings(out, api)
 	return out, nil
 }
 

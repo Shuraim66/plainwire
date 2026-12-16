@@ -7,6 +7,7 @@ import { ActivityLog } from './ui/activityView';
 import { reimportWarning } from './ui/importReportView';
 import { ActivityEntry } from './model/activity';
 import { preRunLoader } from './prerun/load';
+import { FOLDER_FILE, resolveInherited } from './model/folderSettings';
 import { exportHttpFile, exportOpenApi, exportPostman } from './exporters/export';
 import { loadExportTree } from './exporters/load';
 import { dump as dumpYaml } from 'js-yaml';
@@ -671,7 +672,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
   const copySnippet = async (file: string, lang: SnippetLang): Promise<void> => {
     const label = SNIPPET_LANGS.find((l) => l.id === lang)!.label;
     try {
-      const text = sessionRedactor.redact(toSnippet(readRequest(file), lang));
+      const text = sessionRedactor.redact(toSnippet(resolveInherited(readRequest(file), file, env.apiDir), lang));
       await vscode.env.clipboard.writeText(text);
       const open = await vscode.window.showInformationMessage(`Plainwire: copied as ${label} ({{variables}} left unresolved, secrets never filled in).`, 'Open in Editor');
       if (open) {
@@ -881,7 +882,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     const items: RunItem[] = nodes.map((n) => {
       const label = path.relative(base, n.file).replace(/\.json$/, '').split(path.sep).join('/');
       try {
-        return { file: n.file, label, request: readRequest(n.file) };
+        return { file: n.file, label, request: resolveInherited(readRequest(n.file), n.file, env.apiDir) };
       } catch (e) {
         return { file: n.file, label, loadError: (e as Error).message };
       }
@@ -943,6 +944,19 @@ export function activate(ctx: vscode.ExtensionContext): void {
     return pick?.f;
   }
 
+  reg('plainwire.editFolderSettings', async (node?: Node) => {
+    const p = requirePaths();
+    if (!p) return;
+    const folder = await chooseFolder(node, 'Edit settings of which folder?');
+    if (!folder) return;
+    const f = path.join(folder.dir, FOLDER_FILE);
+    if (!fs.existsSync(f)) {
+      fs.writeFileSync(f, JSON.stringify({ kind: 'folder', version: 1, headers: [], auth: { type: 'none' } }, null, 2) + '\n');
+    }
+    await vscode.window.showTextDocument(vscode.Uri.file(f));
+    void vscode.window.showInformationMessage('Plainwire: headers here are added to every request in this folder. Requests whose Auth is "Inherit" use this auth. Use {{VAR}} from .env for secrets.');
+  });
+
   reg('plainwire.exportCollection', async (node?: Node) => {
     const p = requirePaths();
     if (!p) return;
@@ -955,7 +969,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
       { label: '.http file (REST Client / JetBrains)', id: 'http', ext: 'http' },
     ], { title: `Export ${folder.name} as...` });
     if (!fmt) return;
-    const tree2 = loadExportTree(folder);
+    const tree2 = loadExportTree(folder, env.apiDir);
     let res: { text: string; warnings: string[]; count: number };
     if (fmt.id === 'postman') res = exportPostman(tree2.folder);
     else if (fmt.id === 'http') res = exportHttpFile(tree2.folder);
@@ -991,7 +1005,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     const items: RunItem[] = nodes.map((n) => {
       const label = path.relative(folder!.dir, n.file).replace(/\.json$/, '').split(path.sep).join('/');
       try {
-        return { file: n.file, label, request: readRequest(n.file) };
+        return { file: n.file, label, request: resolveInherited(readRequest(n.file), n.file, env.apiDir) };
       } catch (e) {
         return { file: n.file, label, loadError: (e as Error).message };
       }

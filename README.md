@@ -592,6 +592,10 @@ jobs:
           path: reports/plainwire.xml
 ```
 
+## Folder settings (inherited headers and auth)
+
+Right-click a folder and choose **Edit Folder Settings** to set headers and auth in `_folder.json`. Its headers are added to every request below the folder, and requests whose Auth is **Inherit** use its auth. This also works in the Go CLI. See [docs/FOLDER_SETTINGS.md](docs/FOLDER_SETTINGS.md).
+
 ## Exporting
 
 Right-click a folder and choose **Export Collection...** (or run it from the Command Palette). The formats are:

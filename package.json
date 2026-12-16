@@ -203,6 +203,11 @@
         "category": "Plainwire"
       },
       {
+        "command": "plainwire.editFolderSettings",
+        "title": "Edit Folder Settings (inherited headers / auth)",
+        "category": "Plainwire"
+      },
+      {
         "command": "plainwire.startMockServer",
         "title": "Start Mock Server...",
         "category": "Plainwire"
@@ -445,6 +450,11 @@
           "command": "plainwire.exportCollection",
           "when": "view == plainwire.requests && viewItem == folder",
           "group": "4_export"
+        },
+        {
+          "command": "plainwire.editFolderSettings",
+          "when": "view == plainwire.requests && viewItem == folder",
+          "group": "3_settings"
         },
         {
           "command": "plainwire.syncOpenApi",

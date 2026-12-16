@@ -212,6 +212,7 @@ Flags:
 		fmt.Fprintf(env.Stderr, "plainwire run: %v\n", err)
 		return ExitUsage
 	}
+	discover.ApplyFolderSettings(items, FolderBoundary(c.path, c.root))
 	if len(items) == 0 {
 		fmt.Fprintf(env.Stderr, "plainwire run: no request files found in %s\n", c.path)
 		return ExitUsage
@@ -504,4 +505,19 @@ func readEnvDotenv(root, name string) (model.VarMap, error) {
 		}
 	}
 	return model.VarMap{}, nil
+}
+
+// FolderBoundary is the top folder whose _folder.json applies to a run of
+// path: the requests folder (plainwire/ or legacy api/ under root) when path
+// is inside it, else root. Nothing above it is read.
+func FolderBoundary(path, root string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return root
+	}
+	req := DefaultRequestsDir(root)
+	if rel, err := filepath.Rel(req, abs); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return req
+	}
+	return root
 }

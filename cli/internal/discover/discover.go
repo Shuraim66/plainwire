@@ -140,3 +140,92 @@ func readItem(file, rel string) (Item, bool) {
 	it.Label = joinRel(rel, req.Name)
 	return it, true
 }
+
+// ApplyFolderSettings applies _folder.json headers and auth to every loaded
+// request. Folders are read from boundary (the requests folder) down to each
+// file's folder; nothing above boundary is read, symlinked _folder.json files
+// are ignored. A broken _folder.json turns the item into a load error.
+func ApplyFolderSettings(items []Item, boundary string) {
+	b, err := filepath.Abs(boundary)
+	if err != nil {
+		return
+	}
+	if r, err := filepath.EvalSymlinks(b); err == nil {
+		b = r
+	}
+	cache := map[string]*model.FolderSettings{}
+	errs := map[string]error{}
+	read := func(dir, rel string) (*model.FolderSettings, error) {
+		if fs, ok := cache[dir]; ok {
+			return fs, errs[dir]
+		}
+		f := filepath.Join(dir, model.FolderFile)
+		st, err := os.Lstat(f)
+		if err != nil || !st.Mode().IsRegular() {
+			cache[dir] = nil
+			return nil, nil
+		}
+		data, err := os.ReadFile(f)
+		if err == nil {
+			var s model.FolderSettings
+			if s, err = model.ParseFolderSettings(data, rel); err == nil {
+				cache[dir] = &s
+				return &s, nil
+			}
+		}
+		name := model.FolderFile
+		if rel != "" {
+			name = rel + "/" + name
+		}
+		err = fmt.Errorf("%s: %v", name, err)
+		cache[dir], errs[dir] = nil, err
+		return nil, err
+	}
+	for i := range items {
+		it := &items[i]
+		if it.Request == nil {
+			continue
+		}
+		dir, err := filepath.Abs(filepath.Dir(it.File))
+		if err != nil {
+			continue
+		}
+		if r, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = r
+		}
+		rel, err := filepath.Rel(b, dir)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue // outside the requests folder: no folder settings
+		}
+		var dirs []string
+		for d := dir; ; d = filepath.Dir(d) {
+			dirs = append([]string{d}, dirs...)
+			if d == b || filepath.Dir(d) == d {
+				break
+			}
+		}
+		var chain []model.FolderSettings
+		var ferr error
+		for _, d := range dirs {
+			r, _ := filepath.Rel(b, d)
+			r = filepath.ToSlash(r)
+			if r == "." {
+				r = ""
+			}
+			s, err := read(d, r)
+			if err != nil {
+				ferr = err
+				break
+			}
+			if s != nil {
+				chain = append(chain, *s)
+			}
+		}
+		if ferr != nil {
+			it.LoadError = "folder settings: " + ferr.Error()
+			it.Request = nil
+			continue
+		}
+		it.Request = model.ApplyInherited(it.Request, chain)
+	}
+}

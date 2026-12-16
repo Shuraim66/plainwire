@@ -31,6 +31,7 @@ import { importPathAsync } from '../importers/index';
 import { writeImport, formatReport } from '../importers/writer';
 import type { ApiRequest } from '../model/schema';
 import { preRunLoader } from '../prerun/load';
+import { resolveInherited } from '../model/folderSettings';
 
 export interface McpConfig {
   root: string;
@@ -190,7 +191,7 @@ export class PlainwireTools {
     const file = this.inApi(args.path, 'path');
     if (path.basename(file) === ENV_FILE || !file.endsWith('.json')) throw new ToolError('path must be a request .json file.');
     let req: ApiRequest;
-    try { req = readRequest(file); } catch (e) { throw new ToolError('Not a Plainwire request: ' + (e as Error).message); }
+    try { req = resolveInherited(readRequest(file), file, this.cfg.apiDir); } catch (e) { throw new ToolError('Not a Plainwire request: ' + (e as Error).message); }
     const proto = (req as { protocol?: string }).protocol;
     if (proto && proto !== 'http') throw new ToolError(`${proto} requests are not supported over MCP yet (HTTP and GraphQL only).`);
     const maps = this.maps(typeof args.environment === 'string' ? args.environment : undefined);
@@ -207,7 +208,7 @@ export class PlainwireTools {
     // A symlinked sub-folder could point outside the requests folder: those files are never run.
     const items: RunItem[] = flattenRequests(scanFolder(dir) as FolderNode).filter((n) => isInside(api, real(n.file))).map((n) => {
       const it: RunItem = { file: n.file, label: path.relative(api, real(n.file)).split(path.sep).join('/') };
-      try { it.request = readRequest(n.file); } catch (e) { it.loadError = (e as Error).message; }
+      try { it.request = resolveInherited(readRequest(n.file), n.file, this.cfg.apiDir); } catch (e) { it.loadError = (e as Error).message; }
       return it;
     });
     const maps = this.maps(typeof args.environment === 'string' ? args.environment : undefined);
