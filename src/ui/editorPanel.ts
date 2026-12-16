@@ -5,6 +5,7 @@ import { unresolvedMessage } from '../model/variables';
 import { ApiRequest, normalizeRequest, serializeRequest } from '../model/schema';
 import { readRequest, writeRequest, scanFolder, flattenRequests } from '../model/store';
 import { buildRequest } from '../http/build';
+import { getProxyConfig, proxyStatusLine } from '../http/proxy';
 import { autoHeaders } from '../http/autoHeaders';
 import { ResponseData, sendRequest, singleConnectionDispatcher } from '../http/send';
 import { storablePath, FileReader, makeFileReader, isInside } from '../http/files';
@@ -891,6 +892,21 @@ export class RequestPanel {
         break;
       case 'graphqlSchemaFile':
         await this.loadSchemaFile(m.request);
+        break;
+      case 'proxyInfo': {
+        let line = 'No proxy configured: requests connect directly.';
+        try {
+          const r = normalizeRequest(m.request);
+          line = proxyStatusLine(buildRequest(r, this.env.varMaps()).url, getProxyConfig());
+        } catch { /* keep the default line */ }
+        void this.panel.webview.postMessage({ type: 'proxyInfo', line: sessionRedactor.redact(line) });
+        break;
+      }
+      case 'openProxySettings':
+        await vscode.commands.executeCommand('plainwire.openProxySettings');
+        break;
+      case 'setProxyCredentials':
+        await vscode.commands.executeCommand('plainwire.setProxyCredentials');
         break;
       case 'graphqlSchemaAuto':
         await this.autoFetchSchema(m.request);

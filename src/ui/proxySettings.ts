@@ -37,6 +37,9 @@ export function initProxy(ctx: vscode.ExtensionContext, out: vscode.OutputChanne
       if (e.affectsConfiguration('plainwire.proxy') || e.affectsConfiguration('plainwire.proxyBypass') || e.affectsConfiguration('plainwire.proxyFromEnvironment') || e.affectsConfiguration('http.proxy') || e.affectsConfiguration('http.noProxy')) void apply();
     }),
     ctx.secrets.onDidChange((e) => { if (e.key === SECRET) void apply(); }),
+    vscode.commands.registerCommand('plainwire.openProxySettings', async () => {
+      await vscode.commands.executeCommand('workbench.action.openSettings', 'plainwire.proxy');
+    }),
     vscode.commands.registerCommand('plainwire.setProxyCredentials', async () => {
       const username = await vscode.window.showInputBox({ title: 'Proxy username', prompt: 'Stored in VS Code SecretStorage, never in settings or request files.', ignoreFocusOut: true });
       if (username === undefined) return;

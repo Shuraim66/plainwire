@@ -250,6 +250,11 @@
         "category": "Plainwire"
       },
       {
+        "command": "plainwire.openProxySettings",
+        "title": "Proxy Settings...",
+        "category": "Plainwire"
+      },
+      {
         "command": "plainwire.setProxyCredentials",
         "title": "Set Proxy Credentials",
         "category": "Plainwire"

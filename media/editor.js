@@ -984,6 +984,7 @@
           pruneExpect(); scheduleSave();
         } }), h('span', { class: 'muted' }, 'checked on send and by the collection runner')),
       networkSettings(),
+      proxySettingsBox(),
       mockSettings(),
       docsMovedHint());
   }
@@ -1119,6 +1120,18 @@
       if (raw === '') setSetting(k, undefined);
       else if (Number.isInteger(v) && v >= min && v <= max) setSetting(k, v);
     };
+  }
+  // Proxy is a user-level setting (docs/PROXY.md): shown here with how this URL connects, plus buttons to change it.
+  let proxyLine = '';
+  function proxySettingsBox() {
+    vscode.postMessage({ type: 'proxyInfo', request: req });
+    return h('div', { class: 'net-settings proxy-settings' },
+      h('div', { class: 'label' }, 'Proxy (all requests, user setting)'),
+      h('p', { id: 'proxy-line', class: 'muted' }, proxyLine || 'Checking...'),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn2', id: 'proxy-open', title: 'Open the plainwire.proxy, proxyBypass and proxyFromEnvironment settings', onclick: () => vscode.postMessage({ type: 'openProxySettings' }) }, 'Proxy settings...'),
+        h('button', { class: 'btn2', id: 'proxy-creds', title: 'Store the proxy username and password in VS Code SecretStorage (never in settings or files)', onclick: () => vscode.postMessage({ type: 'setProxyCredentials' }) }, 'Set proxy credentials...')),
+      h('p', { class: 'muted small' }, 'HTTP, HTTPS and SOCKS5 proxies. Also uses VS Code http.proxy and HTTPS_PROXY / NO_PROXY. If the proxy fails, nothing is sent directly.'));
   }
   function networkSettings() {
     const st = req.settings || {};
@@ -2129,6 +2142,12 @@
         // After the re-render, so a rebuilt banner is checked too.
         clearStaleNotConnected(false);
         break;
+      case 'proxyInfo': {
+        proxyLine = String(m.line || '');
+        const el = document.getElementById('proxy-line');
+        if (el) el.textContent = proxyLine;
+        break;
+      }
       case 'graphqlSchemaAutoSkipped':
         gql.state = gql.schema ? 'ok' : 'none';
         if (m.reason) gql.status = String(m.reason); else if (!gql.schema) gql.status = '';

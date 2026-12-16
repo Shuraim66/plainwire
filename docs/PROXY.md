@@ -2,6 +2,13 @@
 
 Plainwire can send requests through an HTTP, HTTPS or SOCKS5 proxy.
 
+## Where to find it
+
+Open any request and go to its **Settings** tab. The **Proxy** box says how that request connects (through which proxy and where the setting came from, or directly), with two buttons:
+
+- **Proxy settings...** opens the `plainwire.proxy`, `plainwire.proxyBypass` and `plainwire.proxyFromEnvironment` settings (also: Command Palette > Plainwire: Proxy Settings..., or the ... menu of the Requests view).
+- **Set proxy credentials...** stores the username and password in VS Code SecretStorage.
+
 ## Where the proxy comes from (extension)
 1. `plainwire.proxy` (user settings only, so a shared workspace cannot redirect your traffic):
    `http://host:port`, `https://host:port`, `socks5://host:port` (DNS resolved on your machine) or

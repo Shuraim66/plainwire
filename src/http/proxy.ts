@@ -300,6 +300,20 @@ let active: ProxyConfig | undefined = { useEnv: true };
 export function setProxyConfig(cfg: ProxyConfig | undefined): void { active = cfg; }
 export function getProxyConfig(): ProxyConfig | undefined { return active; }
 
+/** One line for the request Settings tab: how a send to this URL connects. Never contains credentials. */
+export function proxyStatusLine(url: string, cfg: ProxyConfig | undefined, env: NodeJS.ProcessEnv = process.env): string {
+  let u: URL;
+  try { u = new URL(url); } catch { return cfg?.url ? `Proxy: ${redactProxyUrl(cfg.url)} (set a full URL to see if it applies here).` : 'No proxy configured: requests connect directly.'; }
+  try {
+    const p = proxyFor(u, cfg, env);
+    if (p) return `This request goes through the ${p.protocol.replace(':', '').toUpperCase()} proxy ${p.host}:${p.port} (from ${p.source})${p.username ? ', with credentials' : ''}.`;
+    const configured = !!cfg?.url?.trim() || (cfg?.useEnv !== false && !!(env.HTTPS_PROXY || env.https_proxy || env.HTTP_PROXY || env.http_proxy || env.ALL_PROXY || env.all_proxy));
+    return configured ? `A proxy is configured, but ${u.hostname} connects directly (loopback or bypass list).` : 'No proxy configured: requests connect directly.';
+  } catch (e) {
+    return `The proxy setting is invalid, so sends fail (no direct fallback): ${redactProxyUrl((e as Error).message)}`;
+  }
+}
+
 /** True when some proxy could apply to this URL under the active config. */
 export function proxyApplies(url: URL, cfg: ProxyConfig | undefined = active, env: NodeJS.ProcessEnv = process.env): boolean {
   return !!proxyFor(url, cfg, env);
