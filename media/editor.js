@@ -28,6 +28,7 @@
     activeTab: saved.activeTab || 'params',
     respTab: saved.respTab || 'body',
     respMode: saved.respMode || 'pretty',
+    respWrap: saved.respWrap !== false,
     autoOpen: saved.autoOpen === true,
   };
   function persist() { vscode.setState(ui); }
@@ -1926,20 +1927,57 @@
     return r.error || r.status === 0 ? 'err' : r.status < 300 ? 'ok' : r.status < 400 ? 'redir' : 'err';
   }
 
-  function responseBody(r) {
-    if (r.error) return h('div', { class: 'error-box' }, r.error);
-    if (r.binary) return h('p', { class: 'muted pad' }, `Binary response (${r.contentType || 'unknown type'}) - not displayed.`);
-    const box = h('div', { class: 'resp-body' });
-    if (r.truncated) box.append(h('p', { class: 'muted' }, 'Response truncated to 5 MB for display.'));
-    if (ui.respMode === 'raw') { box.append(h('pre', { class: 'code-view' }, r.body)); return box; }
+  // Response body viewer (read-only Monaco: fold arrows, Find, wrap). Folds and
+  // scroll survive Pretty/Raw toggles and tab switches for the same response.
+  let respViewer = null;
+  let respViewerKey = '';
+  let respStates = new Map();
+  let respStatesFor = null;
+  const RESP_VIEWER_MAX = 2000000;
+  function dropRespViewer() {
+    if (!respViewer) return;
+    try { respStates.set(respViewerKey, respViewer.viewState()); } catch (e) { /* disposed */ }
+    respViewer.destroy();
+    respViewer = null;
+  }
+  function respLang(r, isJson) {
+    if (isJson) return 'json';
+    if (/xml/i.test(r.contentType || '')) return 'xml';
+    if (/html/i.test(r.contentType || '')) return 'html';
+    return 'text';
+  }
+  function responseText(r) {
+    if (ui.respMode === 'raw') return { text: r.body, isJson: false };
     let text = r.body;
     let isJson = false;
     if (/json/i.test(r.contentType) || /^\s*[[{]/.test(text)) {
       try { text = JSON.stringify(JSON.parse(text), null, 2); isJson = true; } catch (e) { /* not json */ }
     }
-    box.append(isJson && text.length < 2000000 ? highlightJson(text) : h('pre', { class: 'code-view' }, text));
+    return { text, isJson };
+  }
+  function responseBody(r) {
+    if (r.error) return h('div', { class: 'error-box' }, r.error);
+    if (r.binary) return h('p', { class: 'muted pad' }, `Binary response (${r.contentType || 'unknown type'}) - not displayed.`);
+    const box = h('div', { class: 'resp-body' + (ui.respWrap ? '' : ' nowrap') });
+    if (r.truncated) box.append(h('p', { class: 'muted' }, 'Response truncated to 5 MB for display.'));
+    const { text, isJson } = responseText(r);
+    if (CM && CM.createViewer && text.length <= RESP_VIEWER_MAX) {
+      const host = h('div', { class: 'cm-host resp-viewer' });
+      box.append(host);
+      const lang = ui.respMode === 'raw' ? 'text' : respLang(r, isJson);
+      respViewerKey = ui.respMode;
+      try {
+        respViewer = CM.createViewer(host, { text, lang, label: 'Response body (read-only)', wrap: ui.respWrap, viewState: respStates.get(respViewerKey) });
+        return box;
+      } catch (e) { host.remove(); respViewer = null; }
+    }
+    box.append(isJson && text.length < RESP_VIEWER_MAX ? highlightJson(text) : h('pre', { class: 'code-view' }, text));
     return box;
   }
+  function saveResponseBody(r) {
+    vscode.postMessage({ type: 'saveResponse', text: responseText(r).text, contentType: r.contentType || '' });
+  }
+  function headersText(r) { return r.headers.map(([k, v]) => `${k}: ${v}`).join('\n'); }
 
   function testsPassedCount(t) { return (t.statusPassed ? 1 : 0) + t.checks.filter((c) => c.passed).length; }
   function testsView(r, t) {
@@ -1965,6 +2003,7 @@
 
   function renderResponse() {
     const sec = document.getElementById('resp');
+    dropRespViewer();
     if (isStream() || gqlSubShown()) { renderTimeline(); return; }
     if (sending) { sec.replaceChildren(h('p', { class: 'muted pad' }, 'Sending...')); return; }
     if (!lastEntry) {
@@ -1972,6 +2011,8 @@
       return;
     }
     const r = lastEntry.response;
+    dropRespViewer();
+    if (respStatesFor !== lastEntry) { respStates = new Map(); respStatesFor = lastEntry; }
     const bar = h('div', { class: 'statusbar' },
       h('span', { class: 'status st-' + statusClass(r) }, r.status ? `${r.status} ${r.statusText}` : 'Error'),
       h('span', { class: 'muted' }, `${r.timeMs} ms`),
@@ -1983,7 +2024,8 @@
       lastEntry.tlsWarning ? h('span', { class: 'warn tls-off', title: lastEntry.tlsWarning }, '\u26a0 TLS verification was OFF') : null,
       lastEntry.preRun ? h('span', { class: 'muted prerun-note', title: lastEntry.preRun }, lastEntry.preRun) : null,
       h('span', { class: 'grow' }),
-      h('button', { class: 'ib', title: 'Copy response body', onclick: () => vscode.postMessage({ type: 'copy', text: r.body }) }, 'Copy'));
+      !r.error && !r.binary ? h('button', { class: 'ib', title: 'Copy the response body as shown (Pretty or Raw)', onclick: () => vscode.postMessage({ type: 'copy', text: responseText(r).text }) }, 'Copy') : null,
+      !r.error && !r.binary ? h('button', { class: 'ib', title: 'Save the response body to a file', onclick: () => saveResponseBody(r) }, 'Save...') : null);
     const tests = lastEntry.tests;
     const respTabs = [['body', 'Body', ''], ['headers', 'Headers', r.headers.length || '']];
     if (tests) respTabs.push(['tests', 'Tests', `${testsPassedCount(tests)}/${tests.checks.length + 1}`]);
@@ -1993,14 +2035,26 @@
     const tab = (ui.respTab === 'tests' && !tests) || (ui.respTab === 'logs' && !showLogs) ? 'body' : ui.respTab;
     const tabsEl = subtabs(respTabs, tab, (t) => { ui.respTab = t; persist(); renderResponse(); });
     if (tab === 'body' && !r.error && !r.binary) {
-      tabsEl.append(h('span', { class: 'grow' }), seg([['pretty', 'Pretty'], ['raw', 'Raw']], ui.respMode, (m) => { ui.respMode = m; persist(); renderResponse(); }, 'Body view'));
+      const viewerTools = !!(CM && CM.createViewer);
+      const vb = (label, title, fn) => h('button', { class: 'ib resp-tool', title, onclick: () => { if (respViewer) fn(respViewer); } }, label);
+      tabsEl.append(h('span', { class: 'grow' }),
+        viewerTools && ui.respMode === 'pretty' ? vb('Fold all', 'Collapse every block (Ctrl+K Ctrl+0). Use the arrows in the gutter for one block (Ctrl+Shift+[ / ]).', (v) => v.foldAll()) : null,
+        viewerTools && ui.respMode === 'pretty' ? vb('Unfold all', 'Expand every block (Ctrl+K Ctrl+J)', (v) => v.unfoldAll()) : null,
+        viewerTools ? vb('Find', 'Find in the response (Ctrl+F in the body)', (v) => v.find()) : null,
+        h('button', { class: 'ib resp-tool' + (ui.respWrap ? ' on' : ''), 'aria-pressed': String(ui.respWrap), title: 'Wrap long lines', onclick: (e) => {
+          ui.respWrap = !ui.respWrap; persist();
+          if (respViewer) { respViewer.setWrap(ui.respWrap); e.currentTarget.classList.toggle('on', ui.respWrap); e.currentTarget.setAttribute('aria-pressed', String(ui.respWrap)); } else renderResponse();
+        } }, 'Wrap'),
+        seg([['pretty', 'Pretty'], ['raw', 'Raw']], ui.respMode, (m) => { ui.respMode = m; persist(); renderResponse(); }, 'Body view'));
     }
     let content;
     if (tab === 'tests') content = testsView(r, tests);
     else if (tab === 'logs') content = h('div', null, h('p', { class: 'muted small' }, 'console.log output from the pre-request [pre] and post-request [post] scripts. pw.test results are under Tests.'),
       logs.length ? h('pre', { class: 'script-logs mono' }, logs.map(String).join('\n')) : h('p', { class: 'muted' }, 'The scripts logged nothing.'));
     else if (tab === 'headers') {
-      content = h('table', { class: 'grid' }, h('tbody', null, r.headers.map(([k, v]) => h('tr', null, h('td', { class: 'hk mono' }, k), h('td', { class: 'mono' }, v)))));
+      content = h('div', null,
+        r.headers.length ? h('div', { class: 'row resp-hdr-tools' }, h('span', { class: 'grow' }), h('button', { class: 'ib', title: 'Copy all response headers as Name: value lines', onclick: () => vscode.postMessage({ type: 'copy', text: headersText(r) }) }, 'Copy headers')) : null,
+        h('table', { class: 'grid' }, h('tbody', null, r.headers.map(([k, v]) => h('tr', null, h('td', { class: 'hk mono' }, k), h('td', { class: 'mono' }, v))))));
     } else content = responseBody(r);
     sec.replaceChildren(historyStrip() || '', bar, tabsEl, h('div', { class: 'resp-pane' }, content));
   }

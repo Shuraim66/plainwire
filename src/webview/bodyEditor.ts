@@ -279,6 +279,62 @@ export function getText(view: BodyView): string {
   return view.editor.getModel()?.getValue() ?? '';
 }
 
+// ---------- Read-only response viewer ----------
+export interface ViewerOptions {
+  text: string;
+  /** 'json' | 'xml' | 'html' | 'text' */
+  lang: string;
+  label: string;
+  wrap: boolean;
+  /** Restore folds/scroll from an earlier viewer of the same text. */
+  viewState?: unknown;
+}
+
+export interface ResponseViewer {
+  editor: Editor;
+  foldAll(): void;
+  unfoldAll(): void;
+  find(): void;
+  setWrap(on: boolean): void;
+  viewState(): unknown;
+  destroy(): void;
+}
+
+/** Response body viewer: read-only Monaco with folding (gutter arrows), find and wrap. */
+export function createViewer(parent: HTMLElement, opts: ViewerOptions): ResponseViewer {
+  ensureTheme();
+  const lang = opts.lang === 'json' || opts.lang === 'xml' ? opts.lang : opts.lang === 'html' ? 'xml' : 'plaintext';
+  const model = monaco.editor.createModel(opts.text, lang, monaco.Uri.parse(`inmemory://plainwire/resp-${++seq}.${lang}`));
+  const fontFamily = getComputedStyle(document.body).getPropertyValue('--vscode-editor-font-family').trim() || undefined;
+  const fontSize = parseInt(getComputedStyle(document.body).getPropertyValue('--vscode-editor-font-size'), 10) || 13;
+  const editor = monaco.editor.create(parent, {
+    model, theme: 'plainwire', ariaLabel: opts.label, readOnly: true, domReadOnly: true,
+    minimap: { enabled: false }, lineNumbers: 'on', scrollBeyondLastLine: false, wordWrap: opts.wrap ? 'on' : 'off',
+    fontFamily, fontSize, renderLineHighlight: 'none', fixedOverflowWidgets: true, automaticLayout: true,
+    scrollbar: { alwaysConsumeMouseWheel: false }, links: false, contextmenu: true,
+    glyphMargin: false, folding: true, showFoldingControls: 'always', foldingStrategy: 'indentation',
+    foldingMaximumRegions: 20000, overviewRulerLanes: 0, occurrencesHighlight: 'off', selectionHighlight: false,
+  });
+  if (opts.viewState) { try { editor.restoreViewState(opts.viewState as monaco.editor.ICodeEditorViewState); } catch { /* stale */ } }
+  const fit = () => {
+    const h = Math.max(120, Math.min(editor.getContentHeight() + 2, Math.round(window.innerHeight * 0.75)));
+    if (parent.style.height !== h + 'px') parent.style.height = h + 'px';
+  };
+  editor.onDidContentSizeChange(fit);
+  fit();
+  clipboard.attach(editor, parent);
+  const run = (id: string) => { editor.focus(); void editor.getAction(id)?.run(); };
+  return {
+    editor,
+    foldAll: () => run('editor.foldAll'),
+    unfoldAll: () => run('editor.unfoldAll'),
+    find: () => run('actions.find'),
+    setWrap: (on) => editor.updateOptions({ wordWrap: on ? 'on' : 'off' }),
+    viewState: () => editor.saveViewState(),
+    destroy() { editor.dispose(); model.dispose(); },
+  };
+}
+
 export { gqlSchema, gqlBuilder };
 export const setClipboardBridge = clipboard.setClipboardBridge;
 export { contentTypeFor, formatJson, formatXml, languageFor, maskVars, validateJson, validateXml };

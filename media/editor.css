@@ -209,3 +209,9 @@ pre.script-logs { margin: 0; padding: 8px; white-space: pre-wrap; }
 .scripts .script-block { width: 100%; }
 .scripts .cm-host.script-host { width: 100%; height: 220px; box-sizing: border-box; }
 .scripts .script-area { width: 100%; box-sizing: border-box; }
+/* Response body viewer (read-only Monaco) and its tools */
+.resp-viewer { border: 1px solid var(--border, transparent); }
+.resp-tool { font-size: 12px; }
+.resp-tool.on { color: var(--fg); background: var(--hover); }
+.resp-body.nowrap .code-view { white-space: pre; overflow-x: auto; word-break: normal; }
+.resp-hdr-tools { margin-bottom: 4px; }

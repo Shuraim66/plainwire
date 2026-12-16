@@ -26,6 +26,7 @@ import { AssertionCheck } from '../assert/evaluate';
 import { EnvManager } from './env';
 import { nonce } from './util';
 import { editorCsp } from './csp';
+import { responseExt } from '../http/responseExt';
 import { jarFor } from './cookieStore';
 import { confirmHosts, hostsNeedConfirmation } from './hostGate';
 import { ActivityLog } from './activityView';
@@ -231,6 +232,21 @@ export class RequestPanel {
 
   private historyItems(): { i: number; at: string; status: number; timeMs: number; method: string; error: boolean }[] {
     return this.history.map((h, i) => ({ i, at: h.at, status: h.response.status, timeMs: h.response.timeMs, method: h.method, error: !!h.response.error }));
+  }
+
+  /** Response body "Save...": the user picks the target; nothing is written without the dialog. */
+  private async saveResponse(text: string, contentType: string): Promise<void> {
+    const ext = responseExt(contentType, text);
+    const dir = path.dirname(this.file);
+    const base = path.basename(this.file).replace(/\.json$/i, '').replace(/[^A-Za-z0-9._-]+/g, '-') || 'response';
+    const target = await vscode.window.showSaveDialog({ defaultUri: vscode.Uri.file(path.join(dir, `${base}-response.${ext}`)), saveLabel: 'Save response' });
+    if (!target) return;
+    try {
+      await vscode.workspace.fs.writeFile(target, Buffer.from(text, 'utf8'));
+      void vscode.window.showInformationMessage(`Response saved to ${target.fsPath}`);
+    } catch (e) {
+      void vscode.window.showErrorMessage(`Could not save the response: ${(e as Error).message}`);
+    }
   }
 
   private save(raw: unknown): ApiRequest | undefined {
@@ -808,7 +824,7 @@ export class RequestPanel {
 
   private async onMessage(raw: unknown): Promise<void> {
     if (typeof raw !== 'object' || raw === null) return;
-    const m = raw as { type?: unknown; name?: unknown; request?: unknown; index?: unknown; text?: unknown; names?: unknown; target?: unknown; event?: unknown; json?: unknown; id?: unknown; seq?: unknown; auto?: unknown; url?: unknown };
+    const m = raw as { type?: unknown; name?: unknown; request?: unknown; index?: unknown; text?: unknown; names?: unknown; target?: unknown; event?: unknown; json?: unknown; id?: unknown; seq?: unknown; auto?: unknown; url?: unknown; contentType?: unknown };
     switch (m.type) {
       case 'ready': {
         const r = this.load();
@@ -959,6 +975,9 @@ export class RequestPanel {
       case 'copy':
         if (typeof m.text === 'string') await vscode.env.clipboard.writeText(m.text);
         break;
+      case 'saveResponse':
+        if (typeof m.text === 'string') await this.saveResponse(m.text, typeof m.contentType === 'string' ? m.contentType : '');
+        break;
       case 'clipboardRead': {
         let text = '';
         try { text = await vscode.env.clipboard.readText(); } catch { /* empty */ }
@@ -998,4 +1017,5 @@ export class RequestPanel {
 </body></html>`;
   }
 }
+
 
