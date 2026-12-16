@@ -29,6 +29,7 @@ import { runCollection, RunItem } from '../runner/runner';
 import { importPathAsync } from '../importers/index';
 import { writeImport, formatReport } from '../importers/writer';
 import type { ApiRequest } from '../model/schema';
+import { preRunLoader } from '../prerun/load';
 
 export interface McpConfig {
   root: string;
@@ -148,6 +149,12 @@ export class PlainwireTools {
     };
   }
 
+  /** Pre-run requests: confined to the requests folder; their auth values are registered as secrets. */
+  private preRunLoad(maps: VarMap[]) {
+    const load = preRunLoader(this.cfg.apiDir);
+    return (rel: string) => { const r = load(rel); this.registerAuth(r, maps); return r; };
+  }
+
   // ---------- tools ----------
   listRequests() {
     const tree = scanFolder(this.cfg.apiDir);
@@ -181,7 +188,7 @@ export class PlainwireTools {
     if (proto && proto !== 'http') throw new ToolError(`${proto} requests are not supported over MCP yet (HTTP and GraphQL only).`);
     const maps = this.maps(typeof args.environment === 'string' ? args.environment : undefined);
     this.registerAuth(req, maps);
-    const x = await executeRequest(req, maps, this.gatedSender(), { timeoutMs: this.cfg.timeoutMs ?? 30000, cache: this.tokenCache, redactor: this.redactor });
+    const x = await executeRequest(req, maps, this.gatedSender(), { timeoutMs: this.cfg.timeoutMs ?? 30000, cache: this.tokenCache, redactor: this.redactor, preRun: { load: this.preRunLoad(maps), state: new Map() } });
     if (x.missingVars.length) return { sent: false, error: 'Unresolved variables: ' + x.missingVars.join(', ') + '. Nothing was sent.' };
     return { sent: !x.notSent, method: x.method, url: x.url, response: this.shapeResponse(x.response), expect: x.expect, warning: x.tlsWarning };
   }
@@ -198,7 +205,7 @@ export class PlainwireTools {
     });
     const maps = this.maps(typeof args.environment === 'string' ? args.environment : undefined);
     for (const it of items) if (it.request) this.registerAuth(it.request, maps);
-    const s = await runCollection(items, maps, this.gatedSender(), { timeoutMs: this.cfg.timeoutMs ?? 30000, tokenCache: this.tokenCache, redactor: this.redactor });
+    const s = await runCollection(items, maps, this.gatedSender(), { timeoutMs: this.cfg.timeoutMs ?? 30000, tokenCache: this.tokenCache, redactor: this.redactor, preRun: { load: this.preRunLoad(maps) } });
     return { passed: s.passed, failed: s.failed, skipped: s.skipped ?? 0, totalMs: s.totalMs, results: s.results.map((r) => ({ path: r.label, method: r.method, url: r.url, status: r.status, expected: r.expected, passed: r.passed, timeMs: r.timeMs, message: r.message, skipped: r.skipped })) };
   }
 

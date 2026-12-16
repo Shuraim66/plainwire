@@ -67,6 +67,8 @@ export async function runIterations(items: RunItem[], baseMaps: VarMap[], send: 
   // Secret-looking data columns are masked like secret-looking --var values.
   for (const row of opts.rows ?? []) for (const [k, v] of Object.entries(row)) if (looksSecret(k) && v) redactor.add(v);
   const started = Date.now();
+  // "once" / "everyMins" pre-run state spans the whole run (all iterations).
+  const preRun = opts.preRun ? { ...opts.preRun, state: opts.preRun.state ?? new Map() } : undefined;
   const perIter: IterationResult[][] = new Array(iterations);
   let cancelled = false;
   // Results are emitted in iteration order: buffer later iterations until earlier ones finish.
@@ -93,6 +95,7 @@ export async function runIterations(items: RunItem[], baseMaps: VarMap[], send: 
       const captured: VarMap = iterations === 1 && opts.sharedCaptured ? opts.sharedCaptured : {};
       const s = await runCollection(items, [captured, ...maps], send, {
         ...opts,
+        preRun,
         redactor,
         tokenCache,
         captured,

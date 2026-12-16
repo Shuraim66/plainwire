@@ -6,6 +6,7 @@ import * as vscode from 'vscode';
 import { ActivityLog } from './ui/activityView';
 import { reimportWarning } from './ui/importReportView';
 import { ActivityEntry } from './model/activity';
+import { preRunLoader } from './prerun/load';
 import { ApiRequest, isStreaming, newRequest, newStreamRequest, parseNewRequestName } from './model/schema';
 import { createFolder, createRequestFile, flattenRequests, FolderNode, readRequest, renameFolder, renameRequestFile, RequestNode } from './model/store';
 import { importPath, importPathAsync } from './importers';
@@ -953,6 +954,9 @@ export function activate(ctx: vscode.ExtensionContext): void {
     // Host confirmation uses the first data row; later rows are re-checked before each send.
     const maps = iter.rows ? [baseMaps[0], iter.rows[0], ...baseMaps.slice(1)] : baseMaps;
     const sendable = items.flatMap((it) => (it.request && !isStreaming(it.request) ? [{ name: it.label, request: it.request }] : []));
+    // Pre-run requests are confirmed up front too (and re-checked before each send).
+    const preLoad = env.apiDir ? preRunLoader(env.apiDir) : undefined;
+    if (preLoad) for (const it of items) for (const st of it.request?.preRun?.steps ?? []) { try { sendable.push({ name: st.request, request: preLoad(st.request) }); } catch { /* reported when it runs */ } }
     // Origins confirmed for this run ("Allow once" included). Captured values can
     // change a later request's host mid-run, so every request is re-checked before sending.
     const allowed = new Set(collectUntrusted(sendable, maps, getTrustedHosts(ctx)).map((u) => u.origin));
@@ -991,6 +995,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
       redactor: sessionRedactor,
       readFile,
       authCode: authCodeOptions(ctx),
+      preRun: preLoad ? { load: preLoad } : undefined,
       beforeSend: (request, current) => {
         const run = gate.then(() => recheck(request, current));
         gate = run.catch(() => undefined);

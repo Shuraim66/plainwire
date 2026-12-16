@@ -6,7 +6,7 @@
  *
  * No vscode import: unit-testable with an injected Sender.
  */
-import { ApiRequest, clientCertProblem } from '../model/schema';
+import { ApiRequest, clientCertProblem, isStreaming } from '../model/schema';
 import { substitute, unresolvedMessage, VarMap } from '../model/variables';
 import { buildRequest, BuiltRequest } from '../http/build';
 import type { FileReader } from '../http/files';
@@ -20,6 +20,7 @@ import { evaluateCaptures } from '../assert/capture';
 import { runScript, ScriptResult } from '../script/sandbox';
 import { looksSecret } from '../model/variables';
 import type { AssertionCheck } from '../assert/evaluate';
+import { shouldRun, PreRunState } from '../prerun/prerun';
 import { digestAuthorization, digestUri, pickDigestChallenge, signAwsV4 } from './sign';
 
 export interface ExecuteOptions {
@@ -44,6 +45,12 @@ export interface ExecuteOptions {
    * OAuth2 authorization code support. Without it such requests are not sent
    * (CLI, tests). `refreshTokens` is SecretStorage in the extension.
    */
+  /**
+   * Enables "preRun": `load` reads a pre-run request by its path relative to
+   * the requests folder (callers confine it to that folder); `state` keeps
+   * last-run times for "once" / "everyMins" (memory only).
+   */
+  preRun?: { load: (rel: string) => ApiRequest; state: PreRunState; now?: () => number };
   authCode?: {
     openBrowser: (url: string) => Promise<boolean>;
     refreshTokens?: RefreshTokenStore;
@@ -76,6 +83,8 @@ export interface ExecuteResult {
   captured?: string[];
   /** console output of pre/post scripts, redacted, prefixed "[pre]"/"[post]". */
   scriptLogs?: string[];
+  /** What the pre-run phase did (only when the request has "preRun" and the caller enabled it). */
+  preRun?: PreRunReport;
 }
 
 export const TLS_OFF_WARNING = 'TLS certificate verification is OFF for this request (settings.verifySsl = false). Anyone on the network path could read or change this traffic.';
@@ -126,7 +135,60 @@ function scriptChecks(phase: 'pre' | 'post', r: ScriptResult, redact: (s: string
   return out;
 }
 
+/** Result of the pre-run phase (names are request paths; no values). */
+export interface PreRunReport {
+  cookiesCleared: boolean;
+  ran: { request: string; status: number; passed: boolean; reason: string }[];
+  skipped: { request: string; reason: string }[];
+}
+
+/**
+ * Send one request: its pre-run requests first (when `opts.preRun` is given and
+ * the request has "preRun"), then the request itself. See src/prerun/prerun.ts.
+ */
 export async function executeRequest(req: ApiRequest, maps: VarMap[], send: Sender, opts: ExecuteOptions): Promise<ExecuteResult> {
+  const pr = req.preRun;
+  if (!pr || !opts.preRun) return executeOne(req, maps, send, opts);
+  const report: PreRunReport = { cookiesCleared: false, ran: [], skipped: [] };
+  if (pr.clearCookies && opts.cookieJar) {
+    opts.cookieJar.clear();
+    opts.onCookiesChanged?.();
+    report.cookiesCleared = true;
+  }
+  // Captures from pre-run requests must reach the main request: use the caller's
+  // store (already first in maps) or a local one for this send.
+  let captured = opts.captured;
+  if (!captured) {
+    captured = {};
+    maps = [captured, ...maps];
+  }
+  const ctx = opts.preRun;
+  const now = ctx.now ?? Date.now;
+  const stop = (msg: string): ExecuteResult => {
+    const r: ExecuteResult = { method: req.method, url: "", missingVars: [], response: errorResponse(opts.redactor.redact(msg)), expect: { passed: false, statusPassed: false, checks: [] }, notSent: true, preRun: report };
+    return r;
+  };
+  for (const step of pr.steps) {
+    const d = shouldRun(step, ctx.state, mergedVars(maps), now());
+    if (!d.run) { report.skipped.push({ request: step.request, reason: d.reason }); continue; }
+    let sub: ApiRequest;
+    try { sub = ctx.load(step.request); } catch (e) { return stop(`Pre-run request ${step.request} could not be loaded: ${(e as Error).message}. Nothing was sent.`); }
+    if (isStreaming(sub)) return stop(`Pre-run request ${step.request} is a ${(sub as { protocol?: string }).protocol} request; only HTTP and GraphQL requests can run before a send. Nothing was sent.`);
+    // No preRun on the sub-request: nested pre-runs are not followed.
+    const x = await executeOne(sub, maps, send, { ...opts, captured, preRun: undefined, allowUnresolved: false });
+    ctx.state.set(step.request, now());
+    if (x.notSent || x.response.error) {
+      report.ran.push({ request: step.request, status: x.response.status, passed: false, reason: x.response.error ?? 'not sent' });
+      return stop(`Pre-run request ${step.request} failed: ${x.response.error ?? 'not sent'}. The main request was not sent.`);
+    }
+    report.ran.push({ request: step.request, status: x.response.status, passed: x.expect.passed, reason: d.reason });
+  }
+  const r = await executeOne(req, maps, send, { ...opts, captured });
+  r.preRun = report;
+  return r;
+}
+
+async function executeOne(req: ApiRequest, maps: VarMap[], send: Sender, opts: ExecuteOptions): Promise<ExecuteResult> {
   const { redactor, cache } = opts;
   // Pre-request script: runs first; variables it sets win for this send and persist in the session store.
   const scriptLogs: string[] = [];

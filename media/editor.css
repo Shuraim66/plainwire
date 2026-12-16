@@ -183,3 +183,8 @@ details.grpc-def summary { cursor: pointer; padding: 2px 0; }
 .gql-bnode > .linkish, .gql-bpad { display: inline-block; width: 14px; }
 .gql-args { padding-left: 32px; }
 .gql-args .row { gap: 4px; margin: 2px 0; }
+.prerun { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; }
+.prerun-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.prerun-row input.mono { min-width: 12em; }
+.prerun-row input.num { width: 5em; }
+.prerun-note { max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

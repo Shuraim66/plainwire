@@ -302,6 +302,7 @@
       ['auth', 'Auth', req.auth.type === 'none' ? '' : req.auth.type],
       ['tests', 'Tests', ((drafts ? drafts.length : ((req.expect && req.expect.assertions) || []).length) + (capDrafts ? capDrafts.length : (req.capture || []).length)) || ''],
       ['scripts', 'Scripts', ((req.scripts && req.scripts.pre ? 1 : 0) + (req.scripts && req.scripts.post ? 1 : 0)) || ''],
+      ['prerun', 'Pre-run', ((req.preRun && req.preRun.steps ? req.preRun.steps.length : 0) + (req.preRun && req.preRun.clearCookies ? 1 : 0)) || ''],
       ['settings', 'Settings', ''],
     ];
   }
@@ -322,6 +323,80 @@
       h('div', { class: 'hint' }, 'JavaScript with pw.variables, pw.request, pw.response, pw.test and pw.expect. Runs in a sandbox with no file, network or process access, 1 s limit. A pre-request error stops the send. Not run by the CLI.'),
       area('pre', 'Pre-request script', "pw.variables.set('ts', String(Date.now()));"),
       area('post', 'Post-request script', "pw.test('ok', () => pw.response.to.have.status(200));"));
+  }
+  // Pre-run requests (src/prerun/prerun.ts): other saved requests run before this one, under a condition.
+  const PRE_RUN_CONDS = [['always', 'Run always'], ['once', 'Run only once'], ['everyMins', 'Run every X minutes'], ['varEquals', 'When variable is value'], ['varEmpty', 'When variable is empty']];
+  // Rows being edited (incomplete ones included); only valid rows are written to req.preRun.steps.
+  let prDrafts = null;
+  function preRunValid(st) {
+    const p = (st.request || '').trim();
+    if (!p || p.startsWith('/') || /^[A-Za-z]:/.test(p) || p.split(/[\\/]/).includes('..')) return false;
+    if (st.condition === 'everyMins' && !(st.minutes > 0 && st.minutes <= 10080)) return false;
+    if ((st.condition === 'varEquals' || st.condition === 'varEmpty') && !/^[A-Za-z_$][A-Za-z0-9_.$-]{0,99}$/.test((st.variable || '').trim())) return false;
+    return true;
+  }
+  function preRunEditor() {
+    if (!prDrafts) prDrafts = ((req.preRun && req.preRun.steps) || []).map((s) => Object.assign({}, s));
+    const sync = () => {
+      const steps = prDrafts.filter(preRunValid).map((s) => {
+        const o = { request: s.request.trim(), condition: s.condition };
+        if (s.condition === 'everyMins') o.minutes = s.minutes;
+        if (s.condition === 'varEquals' || s.condition === 'varEmpty') o.variable = s.variable.trim();
+        if (s.condition === 'varEquals') o.value = s.value || '';
+        return o;
+      });
+      const clear = !!(req.preRun && req.preRun.clearCookies);
+      if (steps.length || clear) req.preRun = Object.assign({ steps }, clear ? { clearCookies: true } : {});
+      else delete req.preRun;
+      changed(); refreshCounts();
+    };
+    const box = h('div', { class: 'prerun' });
+    const paint = () => {
+      const clear = h('input', { type: 'checkbox', 'data-prerun': 'clearCookies', checked: !!(req.preRun && req.preRun.clearCookies) });
+      clear.addEventListener('change', () => {
+        req.preRun = Object.assign({ steps: (req.preRun && req.preRun.steps) || [] }, clear.checked ? { clearCookies: true } : {});
+        sync();
+      });
+      const list = h('datalist', { id: 'prerun-targets' }, preRunTargets.map((t) => h('option', { value: t })));
+      const rows = prDrafts.map((st, i) => {
+        const path = h('input', { class: 'mono', 'data-prerun': 'request', list: 'prerun-targets', placeholder: 'auth/login.json', value: st.request || '', 'aria-label': 'Pre-run request path' });
+        path.addEventListener('input', () => { st.request = path.value; sync(); });
+        const cond = h('select', { 'data-prerun': 'condition', 'aria-label': 'Condition' }, PRE_RUN_CONDS.map(([v, l]) => h('option', { value: v }, l)));
+        cond.value = st.condition || 'always';
+        cond.addEventListener('change', () => {
+          st.condition = cond.value;
+          if (st.condition === 'everyMins' && !st.minutes) st.minutes = 10;
+          sync(); paint();
+        });
+        const extra = [];
+        if (st.condition === 'everyMins') {
+          const n = h('input', { type: 'number', min: '1', step: '1', 'data-prerun': 'minutes', value: String(st.minutes || ''), 'aria-label': 'Minutes', class: 'num' });
+          n.addEventListener('input', () => { st.minutes = Number(n.value); sync(); });
+          extra.push(n, h('span', { class: 'muted' }, 'min'));
+        }
+        if (st.condition === 'varEquals' || st.condition === 'varEmpty') {
+          const v = h('input', { class: 'mono', 'data-prerun': 'variable', placeholder: 'token', value: st.variable || '', 'aria-label': 'Variable name' });
+          v.addEventListener('input', () => { st.variable = v.value; sync(); });
+          extra.push(h('span', { class: 'muted' }, '{{'), v, h('span', { class: 'muted' }, '}}'));
+        }
+        if (st.condition === 'varEquals') {
+          const v = h('input', { class: 'mono', 'data-prerun': 'value', placeholder: 'value', value: st.value || '', 'aria-label': 'Value' });
+          v.addEventListener('input', () => { st.value = v.value; sync(); });
+          extra.push(h('span', { class: 'muted' }, 'is'), v);
+        }
+        if (st.condition === 'varEmpty') extra.push(h('span', { class: 'muted' }, 'is empty'));
+        const bad = preRunValid(st) ? null : h('span', { class: 'warn', 'data-prerun': 'incomplete' }, 'incomplete, not saved');
+        const del = h('button', { class: 'ib', title: 'Remove', 'data-prerun': 'remove', onclick: () => { prDrafts.splice(i, 1); sync(); paint(); } }, '\u2715');
+        return h('div', { class: 'prerun-row' }, path, cond, ...extra, bad, del);
+      });
+      const add = h('button', { class: 'ib', 'data-prerun': 'add', onclick: () => { prDrafts.push({ request: preRunTargets[0] || '', condition: 'always' }); sync(); paint(); } }, '+ Add pre-run request');
+      box.replaceChildren(
+        h('div', { class: 'hint' }, 'Requests to run before this one, in order, under a condition. Their captures feed this request. If one cannot be sent, this request is not sent. "Only once" and "every X minutes" are remembered for this VS Code session (per run in the runner). The CLI does not run pre-run requests.'),
+        h('label', { class: 'check' }, clear, ' Clear cookies (active environment) before running'),
+        list, ...rows, add);
+    };
+    paint();
+    return box;
   }
   function refreshCounts() {
     for (const [id, , n] of reqTabs()) {
@@ -948,6 +1023,7 @@
   // drafts: what the user is editing, including incomplete rows. Only valid rows
   // are written to req.expect.assertions (the file format rejects invalid ones).
   let drafts = null;
+  let preRunTargets = [];
   function draftFromAssertion(a) {
     const d = { source: a.source, key: a.source === 'json' ? a.path || '' : a.source === 'header' ? a.name || '' : '', op: a.op, value: '' };
     if ('value' in a && a.value !== undefined) d.value = valueText(a);
@@ -1604,6 +1680,7 @@
     else if (ui.activeTab === 'auth') pane = authEditor();
     else if (ui.activeTab === 'tests') pane = testsEditor();
     else if (ui.activeTab === 'scripts') pane = scriptsEditor();
+    else if (ui.activeTab === 'prerun') pane = preRunEditor();
     else pane = isStream() ? streamSettingsEditor() : settingsEditor();
 
     sec.replaceChildren(top, bar2, sub,
@@ -1695,6 +1772,7 @@
         lastEntry.tests.passed ? 'Tests passed' : 'Tests failed', ` ${testsPassedCount(lastEntry.tests)}/${lastEntry.tests.checks.length + 1}`) : null,
       missingVars.length ? h('span', { class: 'warn' }, 'sent with unresolved: ' + missingVars.join(', ')) : null,
       lastEntry.tlsWarning ? h('span', { class: 'warn tls-off', title: lastEntry.tlsWarning }, '\u26a0 TLS verification was OFF') : null,
+      lastEntry.preRun ? h('span', { class: 'muted prerun-note', title: lastEntry.preRun }, lastEntry.preRun) : null,
       h('span', { class: 'grow' }),
       h('button', { class: 'ib', title: 'Copy response body', onclick: () => vscode.postMessage({ type: 'copy', text: r.body }) }, 'Copy'));
     const tests = lastEntry.tests;
@@ -1797,7 +1875,8 @@
         const focusedId = document.activeElement && document.activeElement.id;
         const fileChanged = file !== m.file;
         if (!req || req.url !== m.request.url || fileChanged) Object.assign(gql, { asked: false, schema: null, status: '', state: 'none', nav: null, search: '' });
-        req = m.request; file = m.file; drafts = null; capDrafts = null; autoRows = null;
+        if (Array.isArray(m.preRunTargets)) preRunTargets = m.preRunTargets.map(String);
+        req = m.request; file = m.file; drafts = null; prDrafts = null; capDrafts = null; autoRows = null;
         if (fileChanged) { grpcList = null; grpcLoading = false; grpcAutoKey = ''; }
         if (isDuplex() && !saved.activeTab) ui.activeTab = 'message';
         renderRequest(); renderResponse();

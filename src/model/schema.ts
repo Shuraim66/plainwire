@@ -6,6 +6,8 @@
  * newline, keys in a stable order, so diffs stay small and readable.
  */
 
+import { parsePreRun, serializePreRun, type PreRun } from '../prerun/prerun';
+
 export const FORMAT_VERSION = 1;
 
 export const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const;
@@ -527,6 +529,8 @@ export interface ApiRequest {
   capture?: Capture[];
   /** Pre/post-request JavaScript (docs/SCRIPTING.md). Run in a vm sandbox; trusted collections only. */
   scripts?: RequestScripts;
+  /** Requests run before this one, under conditions; optional cookie clearing (src/prerun/prerun.ts). */
+  preRun?: PreRun;
   settings?: RequestSettings;
   /** Response served by the mock server for this request (docs/MOCK.md). */
   mock?: MockResponse;
@@ -710,6 +714,8 @@ export function normalizeRequest(raw: unknown): ApiRequest {
   if (capture) req.capture = capture;
   const scripts = parseScripts(o.scripts);
   if (scripts) req.scripts = scripts;
+  const preRun = parsePreRun(o.preRun);
+  if (preRun) req.preRun = preRun;
   const settings = parseSettings(o.settings);
   if (settings) req.settings = settings;
   const mock = parseMock(o.mock);
@@ -895,6 +901,8 @@ export function serializeRequest(req: ApiRequest): string {
     if (req.scripts.post) sc.post = req.scripts.post;
     out.scripts = sc;
   }
+  const preRun = serializePreRun(req.preRun);
+  if (preRun) out.preRun = preRun;
   const settings = serializeSettings(req.settings);
   if (settings) out.settings = settings;
   if (req.mock) {

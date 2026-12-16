@@ -25,6 +25,10 @@ export class EnvManager implements vscode.Disposable {
   get root(): string | undefined {
     return this.paths()?.root;
   }
+  /** Requests folder (pre-run request paths are relative to it). */
+  get apiDir(): string | undefined {
+    return this.paths()?.apiDir;
+  }
 
 
   get active(): string | undefined {

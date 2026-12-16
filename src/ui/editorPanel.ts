@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { unresolvedMessage } from '../model/variables';
 import { ApiRequest, normalizeRequest, serializeRequest } from '../model/schema';
-import { readRequest, writeRequest } from '../model/store';
+import { readRequest, writeRequest, scanFolder, flattenRequests } from '../model/store';
 import { buildRequest } from '../http/build';
 import { autoHeaders } from '../http/autoHeaders';
 import { ResponseData, sendRequest } from '../http/send';
@@ -14,6 +14,9 @@ import { introspectionRequest, parseIntrospectionResponse, SchemaCache } from '.
 /** Introspection results for this VS Code session (memory only). */
 export const graphqlSchemaCache = new SchemaCache();
 import { executeRequest } from '../auth/execute';
+import { preRunLoader } from '../prerun/load';
+import type { PreRunState } from '../prerun/prerun';
+import { preRunSummary } from '../runner/runner';
 import { authCodeOptions } from './authCodeHost';
 import { sessionTokenCache } from '../auth/oauth2';
 import { sessionRedactor } from '../security/redact';
@@ -54,7 +57,12 @@ interface HistoryEntry {
   tests: { passed: boolean; statusPassed: boolean; expectedStatus: string; checks: AssertionCheck[] } | null;
   /** Present when TLS verification was off for this send. */
   tlsWarning?: string;
+  /** One-line summary of the pre-run phase (request paths only, no values). */
+  preRun?: string;
 }
+
+/** "once" / "everyMins" pre-run state for the whole VS Code session (memory only). */
+const preRunState: PreRunState = new Map();
 
 /** One webview editor per request file. History lives in memory only. */
 /** Sidebar Activity log (set by activate); every send from an editor is recorded there. */
@@ -173,7 +181,19 @@ export class RequestPanel {
     }
     if (!force && text === this.lastWritten) return; // our own write
     const r = this.load();
-    if (r) void this.panel.webview.postMessage({ type: 'load', request: r, file: this.relFile() });
+    if (r) void this.panel.webview.postMessage({ type: 'load', request: r, file: this.relFile(), preRunTargets: this.preRunTargets() });
+  }
+
+  /** Request paths (relative to the requests folder) this request can pre-run: every HTTP/GraphQL request but itself. */
+  private preRunTargets(): string[] {
+    const api = this.env.apiDir;
+    if (!api || !fs.existsSync(api)) return [];
+    try {
+      return flattenRequests(scanFolder(api))
+        .filter((n) => path.resolve(n.file) !== path.resolve(this.file))
+        .flatMap((n) => { try { return isStreaming(readRequest(n.file)) ? [] : [path.relative(api, n.file).split(path.sep).join('/')]; } catch { return []; } })
+        .slice(0, 500);
+    } catch { return []; }
   }
 
   private relFile(): string {
@@ -320,11 +340,15 @@ export class RequestPanel {
       }
       allowUnresolved = true;
     }
-    if (!(await confirmHosts(this.ctx, [{ name: req.name, request: req }], maps))) {
+    // Pre-run requests are confirmed with the main request (every step, even ones a condition may skip).
+    const preLoad = this.env.apiDir ? preRunLoader(this.env.apiDir) : undefined;
+    const sendable = [{ name: req.name, request: req }];
+    if (preLoad) for (const st of req.preRun?.steps ?? []) { try { sendable.push({ name: st.request, request: preLoad(st.request) }); } catch { /* reported when it runs */ } }
+    if (!(await confirmHosts(this.ctx, sendable, maps))) {
       void this.panel.webview.postMessage({ type: 'error', message: 'Send cancelled: host not confirmed.' });
       return;
     }
-    const readFile = await uploadReader(this.env.root, [{ name: req.name, request: req }], maps);
+    const readFile = await uploadReader(this.env.root, sendable, maps);
     if (!readFile) {
       void this.panel.webview.postMessage({ type: 'error', message: 'Send cancelled: file outside the workspace not confirmed.' });
       return;
@@ -336,8 +360,8 @@ export class RequestPanel {
     const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
     // OAuth2 token (if any) comes from the in-memory session cache; everything returned is redacted.
     const cj = await jarFor(this.env.active);
-    const x = await executeRequest(req, maps, sendRequest, { timeoutMs, signal: ctrl.signal, cache: sessionTokenCache, redactor: sessionRedactor, allowUnresolved, cookieJar: cj?.jar, onCookiesChanged: cj?.changed, readFile, captured: maps[0], authCode: authCodeOptions(this.ctx) });
-    if (x.captured?.length) this.env.notifyChanged();
+    const x = await executeRequest(req, maps, sendRequest, { timeoutMs, signal: ctrl.signal, cache: sessionTokenCache, redactor: sessionRedactor, allowUnresolved, cookieJar: cj?.jar, onCookiesChanged: cj?.changed, readFile, captured: maps[0], authCode: authCodeOptions(this.ctx), preRun: preLoad ? { load: preLoad, state: preRunState } : undefined });
+    if (x.captured?.length || x.preRun?.ran.length) this.env.notifyChanged();
     if (this.inflight !== ctrl) return; // superseded
     this.inflight = undefined;
     const hasExpect = (!!req.expect && (req.expect.status !== undefined || req.expect.maxTimeMs !== undefined || !!req.expect.assertions?.length)) || !!req.capture?.length;
@@ -352,6 +376,7 @@ export class RequestPanel {
         : null,
     };
     if (x.tlsWarning) entry.tlsWarning = x.tlsWarning;
+    if (x.preRun && (x.preRun.ran.length || x.preRun.skipped.length || x.preRun.cookiesCleared)) entry.preRun = preRunSummary(x.preRun);
     const max = Math.max(1, vscode.workspace.getConfiguration('plainwire').get<number>('historySize', 20));
     this.history.unshift(entry);
     void activityLog?.add({ at: new Date().toISOString(), file: this.file, name: req.name, method: x.method, url: sessionRedactor.redact(x.url), status: x.response.status, timeMs: x.response.timeMs, error: !!x.response.error, env: this.env.active ?? null });
@@ -684,7 +709,7 @@ export class RequestPanel {
     switch (m.type) {
       case 'ready': {
         const r = this.load();
-        if (r) void this.panel.webview.postMessage({ type: 'load', request: r, file: this.relFile() });
+        if (r) void this.panel.webview.postMessage({ type: 'load', request: r, file: this.relFile(), preRunTargets: this.preRunTargets() });
         this.postEnv();
         if (this.timeline.length) void this.panel.webview.postMessage({ type: 'timeline', events: this.timeline });
         this.postStreamState();

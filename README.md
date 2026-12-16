@@ -584,6 +584,10 @@ jobs:
           path: reports/plainwire.xml
 ```
 
+## Pre-run requests
+
+The **Pre-run** tab runs other saved requests before this one, for example a login that captures `{{token}}`. Each one has a condition: Run always, Run only once, Run every X minutes, When variable is value, or When variable is empty. You can also clear cookies first. Host confirmation covers pre-run requests too. See [docs/PRERUN.md](docs/PRERUN.md).
+
 ## MCP server (AI agents)
 
 Run **Plainwire: Set up MCP** and pick Claude Code, Cursor and/or VS Code. Plainwire writes the client config into the workspace (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`; other servers in those files are kept) pointing at a small launcher in the extension's storage folder. Every extension start refreshes the launcher, so the config keeps working after updates. Free, no account.
