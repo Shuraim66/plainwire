@@ -707,9 +707,27 @@
 
   function headersPane() {
     const table = kvTable(req.headers, ['header', 'value']);
-    if (isGrpc() || isSio()) return h('div', null, table, h('p', { class: 'muted' }, isGrpc()
-      ? 'Sent as gRPC metadata. HTTP/2 and gRPC add their own headers (content-type application/grpc, te, user-agent); they are not listed here yet.'
-      : 'Sent with the Socket.IO (engine.io) handshake, which adds its own headers and query parameters; they are not listed here yet.'));
+    if (isGrpc() || isSio()) {
+      // Fixed lists: added by @grpc/grpc-js and socket.io-client themselves (not computed per request).
+      const rows = isGrpc() ? [
+        [':method / :scheme / :path / :authority', 'POST, http(s), /package.Service/Method, host:port', 'HTTP/2 pseudo-headers'],
+        ['content-type', 'application/grpc', ''],
+        ['te', 'trailers', ''],
+        ['user-agent', 'grpc-node-js/1.14.7', ''],
+        ['grpc-accept-encoding', 'identity,deflate,gzip', ''],
+        ['grpc-timeout', '(from the request timeout)', 'deadline'],
+      ] : [
+        ['Connection / Upgrade', 'Upgrade / websocket', 'WebSocket transport'],
+        ['Sec-WebSocket-Key / -Version', '(random) / 13', ''],
+        ['query: EIO', '4', 'engine.io protocol version'],
+        ['query: transport', 'websocket or polling', 'per Transports setting'],
+      ];
+      const names = new Set(enabled(req.headers).map((kv) => (kv.name || '').trim().toLowerCase()));
+      return h('div', null, table, h('details', { open: '' },
+        h('summary', null, `Auto-generated ${isGrpc() ? 'metadata' : 'handshake headers'} (${rows.length})`, h('span', { class: 'muted' }, isGrpc() ? ' - added by gRPC/HTTP/2; read-only. Your entries above are sent as metadata.' : ' - added by the Socket.IO (engine.io) client; read-only.')),
+        h('table', { class: 'kv auto', 'aria-label': 'Auto-generated headers' }, h('tbody', null, rows.map(([n, v, note]) => h('tr', { class: names.has(n) ? 'overridden' : '' },
+          h('td', { class: 'mono' }, n), h('td', { class: 'mono' }, v), h('td', { class: 'muted' }, names.has(n) ? 'Your header with this name is also sent' : note)))))));
+    }
     autoBox = h('div', { class: 'auto-headers' });
     paintAutoHeaders();
     scheduleAutoHeaders();
