@@ -17,6 +17,16 @@ Release notes draft. Everything under "Unreleased" and "0.1.0 - unreleased" belo
 
 ## Unreleased
 
+### Window 2 (2026-12-16)
+- GraphQL visual query builder (Explorer > Builder): schema tree with checkboxes and inline arguments, synced both ways with the query text. Fragments, variable definitions, directives and other operations are kept; rebuilding reformats the query and drops comments.
+- GraphQL schema from a local file ("Schema file..."): SDL (`.graphql`, `.graphqls`, `.gql`) or introspection JSON.
+- GraphQL subscriptions over WebSocket (graphql-transport-ws): Subscribe / Stop subscription, events in the stream timeline. The legacy subscriptions-transport-ws protocol is not supported.
+- MCP server (free): "Plainwire: Set up MCP" writes `.mcp.json` (Claude Code), `.cursor/mcp.json` (Cursor) or `.vscode/mcp.json` (VS Code). Tools: `list_requests`, `run_request`, `run_collection`, `get_environments`, `import`. Loopback only unless you list origins in `.plainwire/mcp.json` `allowedHosts`; secrets are masked in every tool result.
+- `{{$iteration}}` is the data-row number in collection-runner data runs.
+- Activity also records collection-runner results, load runs (one entry per run) and stream connections (`source:runner|load|stream|editor` filter).
+- Headers tab lists the auto-generated gRPC metadata and Socket.IO handshake headers.
+- Environments and Activity views start collapsed.
+
 ### Window 1 (2026-12-16)
 - Paste / Copy / Cut in every Monaco editor (body, GraphQL query and variables, gRPC and WebSocket messages) go through the extension host clipboard: Ctrl/Cmd+V, Ctrl/Cmd+Shift+V, Ctrl/Cmd+C/X and the right-click menu. One paste per key press (native paste event deduplicated), one undo step.
 - Request editor layout: Row 1 Protocol | Method | URL | Send; Row 2 environment, Save, Copy as cURL, Snippets, Load Test, an overflow menu (Cookies, Open request file) and the file path; tabs below. Secondary actions collapse into the overflow menu at narrow widths. Response always on the right.

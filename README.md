@@ -571,6 +571,18 @@ jobs:
           path: reports/plainwire.xml
 ```
 
+## MCP server (AI agents)
+
+Run **Plainwire: Set up MCP** and pick Claude Code, Cursor and/or VS Code. Plainwire writes the client config into the workspace (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`; other servers in those files are kept) pointing at a small launcher in the extension's storage folder. Every extension start refreshes the launcher, so the config keeps working after updates. Free, no account.
+
+Tools: `list_requests`, `run_request` (HTTP and GraphQL), `run_collection`, `get_environments`, `import` (preview unless `write: true`).
+
+Safety rules enforced by the server (not by the agent):
+- Only loopback hosts are contacted, plus origins you list in `.plainwire/mcp.json` as `"allowedHosts": ["https://api.example.com"]`. Every hop is checked: redirects, OAuth2 token URLs and URLs built from captured values. No tool can change the list.
+- Secret values (`.env` values, secret-named environment variables, auth tokens and credentials) are masked as `<masked>` in every result, errors included. Sensitive response headers (Authorization, Cookie, Set-Cookie, token/key/secret names) are masked by name.
+- Paths stay inside the requests folder (symlinks resolved); imports read only files inside the workspace.
+- Not yet over MCP: WebSocket, SSE, Socket.IO and gRPC requests. The Go CLI has no `plainwire mcp` yet.
+
 ## Security notes
 
 - Only `http`/`https` (plus `ws`/`wss` and `grpc`/`grpcs` for those request types) URLs are sent. Redirects are followed manually (max 10): a redirect to another origin drops all headers except `Accept`, `Accept-Language`, `User-Agent`, `Content-Type` and `Cache-Control`, and an `https` to `http` downgrade is refused.
