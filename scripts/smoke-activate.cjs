@@ -49,6 +49,7 @@ const ctx = {
   subscriptions: [],
   extensionUri: { fsPath: path.resolve(__dirname, '..') },
   workspaceState: { get: (k) => state.get(k), update: async (k, v) => state.set(k, v) },
+  secrets: { get: async () => undefined, store: async () => undefined, delete: async () => undefined, onDidChange: () => ({ dispose() {} }) },
 };
 ext.activate(ctx);
 const pkg = require('../package.json');
