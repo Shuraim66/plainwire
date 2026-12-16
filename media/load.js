@@ -14,6 +14,10 @@
   let totalS = 10;
   let check = { error: '', warning: '', totalSeconds: 10, pending: true };
   let checkSeq = 0;
+  let history = [];
+  let compareIds = [];
+  let hoverIdx = -1;
+  let geom = null;
   const saved = vscode.getState() || {};
   const form = Object.assign({ kind: 'fixed', mode: 'duration', vus: 1, duration: 10, iterations: 100, rampUp: 10, hold: 20, rampDown: 10, baseVus: '', thinkMs: 0, rps: 0, p95: '' }, saved.form || {});
   let metric = saved.metric || 'p95';
@@ -21,9 +25,10 @@
   const METRICS = [['avg', 'Avg'], ['min', 'Min'], ['max', 'Max'], ['p99', '99th'], ['p95', '95th'], ['p90', '90th']];
   const metricLabel = () => (METRICS.find((m) => m[0] === metric) || METRICS[4])[1];
   // Series drawn on the chart: [key, label, css var for the color, axis]
+  // VUs own the left axis; req/s is drawn on its own scale (its peak at the top) so neither flattens the other.
   const series = () => [
     ['vus', 'VUs', '--vscode-charts-purple', 'left'],
-    ['rps', 'req/s', '--vscode-charts-blue', 'left'],
+    ['rps', 'req/s', '--vscode-charts-blue', 'rps'],
     [metric, metricLabel() + ' ms', '--vscode-charts-orange', 'right'],
     ['errorRate', 'error %', '--vscode-charts-red', 'pct'],
   ];
@@ -151,18 +156,20 @@
     const hgt = canvas.clientHeight || 220;
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(hgt * dpr);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, hgt);
-    const fg = cssVar('--vscode-foreground', '#ccc');
-    const grid = cssVar('--vscode-editorWidget-border', 'rgba(128,128,128,0.35)');
     const pad = { l: 44, r: 52, t: 10, b: 22 };
     const pw = w - pad.l - pad.r;
     const ph = hgt - pad.t - pad.b;
     const tMax = Math.max(totalS, samples.length ? samples[samples.length - 1].t : 1);
+    geom = { padL: pad.l, pw, tMax, top: pad.t, ph };
+    const ctx = canvas.getContext('2d');
+    if (!ctx) { paintTip(); return; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, hgt);
+    const fg = cssVar('--vscode-foreground', '#ccc');
+    const grid = cssVar('--vscode-editorWidget-border', 'rgba(128,128,128,0.35)');
     const maxOf = (keys) => Math.max(1, ...samples.flatMap((s) => keys.map((k) => s[k] || 0)));
-    const leftMax = niceMax(maxOf(['vus', 'rps']));
+    const leftMax = niceMax(Math.max(maxOf(['vus']), ...samples.map((s) => s.targetVus || 0)));
+    const rpsMax = niceMax(maxOf(['rps']));
     const rightMax = niceMax(maxOf([metric]));
     ctx.font = '10px ' + cssVar('--vscode-font-family', 'sans-serif');
     ctx.strokeStyle = grid;
@@ -183,7 +190,7 @@
     const x = (t) => pad.l + (pw * t) / tMax;
     for (const [key, , color, axis] of series()) {
       if (samples.length < 1) break;
-      const max = axis === 'left' ? leftMax : axis === 'right' ? rightMax : 1;
+      const max = axis === 'left' ? leftMax : axis === 'right' ? rightMax : axis === 'rps' ? rpsMax : 1;
       ctx.strokeStyle = cssVar(color, '#888');
       ctx.lineWidth = 1.6;
       if (axis === 'pct') ctx.setLineDash([4, 3]); else ctx.setLineDash([]);
@@ -195,6 +202,46 @@
       ctx.stroke();
     }
     ctx.setLineDash([]);
+    ctx.globalAlpha = 0.8;
+    ctx.fillStyle = fg;
+    ctx.textAlign = 'left';
+    ctx.fillText('VUs', 2, pad.t + 8);
+    ctx.textAlign = 'right';
+    ctx.fillText('ms', w - 2, pad.t + 8);
+    ctx.globalAlpha = 1;
+    if (hoverIdx >= 0 && samples[hoverIdx]) {
+      const hx = x(samples[hoverIdx].t);
+      ctx.strokeStyle = fg; ctx.globalAlpha = 0.5; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(hx, pad.t); ctx.lineTo(hx, pad.t + ph); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    paintTip();
+  }
+  /** Values of the hovered second, shown in a text-only tooltip next to the cursor line. */
+  function tipLines(s) {
+    return [`t = ${fmt(s.t, 0)} s`, `VUs ${fmt(s.vus)}${s.targetVus !== undefined ? ' / ' + fmt(s.targetVus) : ''}`, `req/s ${fmt(s.rps, 1)}`,
+      `${metricLabel()} ${fmt(s[metric], 1)} ms`, `errors ${fmt((s.errorRate || 0) * 100, 1)}%`, `total ${fmt(s.requests)}`];
+  }
+  function paintTip() {
+    const tip = document.getElementById('chart-tip');
+    if (!tip) return;
+    const s = samples[hoverIdx];
+    if (hoverIdx < 0 || !s || !geom) { tip.hidden = true; return; }
+    tip.replaceChildren(...tipLines(s).map((l) => h('div', null, l)));
+    tip.hidden = false;
+    const canvas = document.getElementById('chart');
+    const cx = geom.padL + (geom.pw * s.t) / geom.tMax;
+    const left = cx + 12 + 150 > (canvas ? canvas.clientWidth : 600) ? cx - 162 : cx + 12;
+    tip.style.left = Math.max(0, left) + 'px';
+    tip.style.top = (geom.top + 4) + 'px';
+  }
+  function onChartMove(ev) {
+    if (!geom || !samples.length) return;
+    const rect = ev.target.getBoundingClientRect();
+    const t = ((ev.clientX - rect.left - geom.padL) / geom.pw) * geom.tMax;
+    let best = 0;
+    samples.forEach((s, i) => { if (Math.abs(s.t - t) < Math.abs(samples[best].t - t)) best = i; });
+    if (best !== hoverIdx) { hoverIdx = best; drawChart(); }
   }
   function niceMax(v) {
     const p = Math.pow(10, Math.floor(Math.log10(v)));
@@ -206,9 +253,13 @@
     const pick = h('select', { id: 'metric', 'aria-label': 'Latency metric', onchange: (e) => { metric = e.target.value; persist(); render(); } },
       METRICS.map(([v, l]) => { const o = h('option', { value: v }, l); if (v === metric) o.selected = true; return o; }));
     const legend = h('div', { class: 'legend' }, h('label', { class: 'lg' }, 'Latency ', pick), series().map(([, label, color, axis]) =>
-      h('span', { class: 'lg', title: axis === 'left' ? 'left axis' : axis === 'right' ? 'right axis (ms)' : 'dashed: 0 to 100% of the chart height' },
+      h('span', { class: 'lg', title: axis === 'left' ? 'left axis (VUs)' : axis === 'right' ? 'right axis (ms)' : axis === 'rps' ? 'own scale: the highest req/s is at the top; hover for values' : 'dashed: 0 to 100% of the chart height' },
         h('i', { class: 'sw', 'data-color': color }), label)));
-    return h('div', { class: 'chart-box' }, legend, h('canvas', { id: 'chart', role: 'img', 'aria-label': `VUs, requests per second, ${metricLabel()} latency and error rate over time` }));
+    return h('div', { class: 'chart-box' }, legend,
+      h('div', { class: 'chart-wrap' },
+        h('canvas', { id: 'chart', role: 'img', 'aria-label': `VUs, requests per second, ${metricLabel()} latency and error rate over time`, onmousemove: onChartMove, onmouseleave: () => { hoverIdx = -1; drawChart(); } }),
+        h('div', { id: 'chart-tip', class: 'chart-tip', role: 'status', hidden: true })),
+      h('div', { class: 'muted small' }, 'Hover the chart for the values of each second.'));
   }
 
   function render() {
@@ -233,7 +284,8 @@
       running ? h('p', { class: 'muted' }, `Running against ${origins.join(', ')}...`) : null,
       h('div', { class: 'cards' }, summaryCards()),
       samples.length || running ? chartBox() : null,
-      report ? reportDetails(report) : null];
+      report ? reportDetails(report) : null,
+      historyBox()];
     // replaceChildren() turns null into a literal "null" text node: drop absent parts.
     app.replaceChildren(...parts.filter(Boolean));
     for (const sw of app.querySelectorAll('.sw')) sw.style.background = cssVar(sw.getAttribute('data-color'), '#888');
@@ -262,6 +314,51 @@
       r.topErrors && r.topErrors.length ? h('div', null, h('h3', null, 'Top errors'),
         h('table', { class: 'grid' }, h('tbody', null, r.topErrors.map((e) => h('tr', null, h('td', null, String(e.count)), h('td', { class: 'mono' }, e.reason)))))) : null,
       h('p', { class: 'muted small' }, 'A request counts as an error when it would fail in a collection run: network error, unexpected status, or a failed assertion.'));
+  }
+  const pct = (n) => `${fmt(n * 100, 1)}%`;
+  const when = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleString(); };
+  function historyBox() {
+    if (!history.length) return h('div', { class: 'history' }, h('h3', null, 'History'), h('p', { class: 'muted small' }, 'Finished runs are saved here (in VS Code workspace storage, not in your repo) so you can compare them.'));
+    const sel = history.filter((e) => compareIds.includes(e.id));
+    const toggle = (id, on) => { compareIds = on ? [...compareIds.filter((x) => x !== id), id].slice(-4) : compareIds.filter((x) => x !== id); render(); };
+    const rows = history.map((e) => h('tr', null,
+      h('td', null, h('input', { type: 'checkbox', 'aria-label': `Compare run ${when(e.at)}`, checked: compareIds.includes(e.id), onchange: (ev) => toggle(e.id, ev.target.checked) })),
+      h('td', null, when(e.at)), h('td', { class: 'mono' }, e.title), h('td', null, `${profileName(e.profile)}, ${fmt(e.maxVus)} VUs, ${fmt(e.durationSeconds, 0)} s`),
+      h('td', null, fmt(e.requests)), h('td', null, fmt(e.rps, 1)), h('td', null, fmt(e.latencyMs.mean, 1)), h('td', null, fmt(e.latencyMs.p95, 1)),
+      h('td', { class: e.errorRate ? 'err' : '' }, pct(e.errorRate)), h('td', null, e.thresholdPass === undefined ? '' : e.thresholdPass ? 'PASS' : 'FAIL')));
+    return h('div', { class: 'history' },
+      h('h3', null, 'History'),
+      h('p', { class: 'muted small' }, 'Tick up to 4 runs to compare them side by side.'),
+      h('table', { class: 'grid per-request history-table' },
+        h('thead', null, h('tr', null, ['', 'When', 'Target', 'Profile', 'Requests', 'req/s', 'Avg ms', 'p95 ms', 'Errors', 'p95 gate'].map((x) => h('th', null, x)))),
+        h('tbody', null, rows)),
+      h('div', { class: 'actions' },
+        h('button', { class: 'btn2', id: 'hist-delete', disabled: !compareIds.length, onclick: () => { vscode.postMessage({ type: 'deleteHistory', ids: compareIds }); compareIds = []; } }, 'Delete selected'),
+        h('button', { class: 'btn2', id: 'hist-clear', onclick: () => { vscode.postMessage({ type: 'deleteHistory', all: true }); compareIds = []; } }, 'Clear history')),
+      sel.length >= 2 ? compareTable(sel) : null);
+  }
+  function compareTable(sel) {
+    const base = sel[0];
+    const delta = (v, b, lowerIsBetter) => {
+      if (!Number.isFinite(v) || !Number.isFinite(b) || b === 0 || v === b) return '';
+      const d = ((v - b) / b) * 100;
+      return ` (${d > 0 ? '+' : ''}${fmt(d, 0)}%${(d < 0) === lowerIsBetter ? ' better' : ' worse'})`;
+    };
+    const metrics = [
+      ['Requests', (e) => fmt(e.requests), null],
+      ['req/s', (e) => fmt(e.rps, 1), (e) => [e.rps, false]],
+      ['Avg ms', (e) => fmt(e.latencyMs.mean, 1), (e) => [e.latencyMs.mean, true]],
+      ['p90 ms', (e) => fmt(e.latencyMs.p90, 1), (e) => [e.latencyMs.p90, true]],
+      ['p95 ms', (e) => fmt(e.latencyMs.p95, 1), (e) => [e.latencyMs.p95, true]],
+      ['p99 ms', (e) => fmt(e.latencyMs.p99, 1), (e) => [e.latencyMs.p99, true]],
+      ['Max ms', (e) => fmt(e.latencyMs.max, 1), (e) => [e.latencyMs.max, true]],
+      ['Errors', (e) => pct(e.errorRate), (e) => [e.errorRate, true]],
+    ];
+    return h('div', { class: 'compare' }, h('h3', null, 'Compare'),
+      h('table', { class: 'grid per-request', id: 'compare' },
+        h('thead', null, h('tr', null, h('th', null, ''), sel.map((e, i) => h('th', null, `${i === 0 ? 'Base: ' : ''}${when(e.at)}`)))),
+        h('tbody', null, metrics.map(([label, show, num]) => h('tr', null, h('td', null, label),
+          sel.map((e, i) => h('td', null, show(e) + (i && num ? delta(num(e)[0], num(base)[0], num(e)[1]) : ''))))))));
   }
   const profileName = (k) => (PROFILES.find((p) => p[0] === k) || ['', 'Fixed'])[1];
 
@@ -293,6 +390,11 @@
         break;
       case 'sample':
         if (m.sample && typeof m.sample === 'object') { samples.push(m.sample); render(); }
+        break;
+      case 'history':
+        history = Array.isArray(m.entries) ? m.entries.filter((e) => e && typeof e === 'object' && e.latencyMs) : [];
+        compareIds = compareIds.filter((id) => history.some((e) => e.id === id));
+        render();
         break;
       case 'report':
         running = false; report = m.report; render();

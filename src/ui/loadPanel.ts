@@ -14,6 +14,9 @@ import { isStreaming } from '../model/schema';
 import { EnvManager } from './env';
 import { uploadReader } from './uploads';
 import { nonce } from './util';
+import { historyEntry, pushHistory, validHistory } from '../load/history';
+
+const HISTORY_KEY = 'plainwire.loadHistory';
 import { loadCsp } from './csp';
 
 export class LoadPanel {
@@ -43,6 +46,12 @@ export class LoadPanel {
     if (m.type === 'ready') {
       const runnable = this.items.filter((i) => i.request && !isStreaming(i.request)).length;
       this.post({ type: 'init', title: this.title, env: this.env.active ?? null, requests: runnable, skipped: this.items.length - runnable, caps: LOAD_CAPS });
+      this.postHistory();
+    } else if (m.type === 'deleteHistory') {
+      const ids = Array.isArray((raw as { ids?: unknown }).ids) ? ((raw as { ids: unknown[] }).ids).map(String) : [];
+      const all = (raw as { all?: unknown }).all === true;
+      await this.ctx.workspaceState.update(HISTORY_KEY, all ? [] : this.history().filter((e) => !ids.includes(e.id)));
+      this.postHistory();
     } else if (m.type === 'check') {
       const p = toProfile(m.profile);
       const error = p ? uiMessage(validateProfile(p)) : 'Invalid load settings.';
@@ -53,6 +62,14 @@ export class LoadPanel {
       const p = toProfile(m.profile);
       if (p) await this.start(p);
     }
+  }
+
+  private history() {
+    return validHistory(this.ctx.workspaceState.get(HISTORY_KEY));
+  }
+
+  private postHistory(): void {
+    this.post({ type: 'history', entries: this.history() });
   }
 
   private async start(p: LoadProfile): Promise<void> {
@@ -102,6 +119,11 @@ export class LoadPanel {
     const first = this.items.find((i) => i.request && !isStreaming(i.request));
     if (first) void getActivityLog()?.add({ at: new Date().toISOString(), file: first.file, name: `Load: ${this.title} (${report.requests} requests, ${report.vus} VUs)`, method: 'LOAD', url: '', status: report.errors ? 0 : 200, timeMs: report.latencyMs.mean, error: report.errors > 0, env: this.env.active ?? null, source: 'load' });
     this.post({ type: 'report', report: { ...report, topErrors: report.topErrors.map((x) => ({ ...x, reason: sessionRedactor.redact(x.reason) })) } });
+    // Saved per workspace (VS Code workspace storage, not the repo) for History / Compare.
+    if (report.requests > 0) {
+      await this.ctx.workspaceState.update(HISTORY_KEY, pushHistory(this.ctx.workspaceState.get(HISTORY_KEY), historyEntry(report, this.title, this.env.active ?? null, t.origins.map((o) => sessionRedactor.redact(o)))));
+      this.postHistory();
+    }
   }
 
   private html(): string {

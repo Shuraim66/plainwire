@@ -34,3 +34,8 @@ table.grid td, table.grid th { padding: 2px 10px 2px 0; text-align: left; }
 .threshold.fail, .card.fail .card-v { color: var(--vscode-errorForeground); }
 .legend select { margin-left: 4px; background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); border: 1px solid var(--vscode-dropdown-border, transparent); }
 table.per-request td:not(:first-child), table.per-request th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.chart-wrap { position: relative; }
+.chart-tip { position: absolute; pointer-events: none; min-width: 130px; padding: 4px 8px; font-size: 11px; font-variant-numeric: tabular-nums; background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background)); color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-editorHoverWidget-border, rgba(128,128,128,.5)); border-radius: 3px; }
+.history { margin-top: 16px; }
+.history h3, .compare h3 { font-size: 13px; margin: 10px 0 4px; }
+.history-table td:nth-child(2), .history-table td:nth-child(3), .history-table td:nth-child(4) { text-align: left; }

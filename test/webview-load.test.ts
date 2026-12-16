@@ -118,6 +118,41 @@ describe('load test panel webview', () => {
     expect(h.document.getElementById('start')).not.toBeNull();
     await h.close();
   });
+  it('chart: hover shows a tooltip with the values of that second; legend says VUs own the left axis', async () => {
+    const h = await loadWebview('load.js');
+    await h.post({ type: 'init', title: 'o', env: null, requests: 1, skipped: 0, caps });
+    await h.post({ type: 'started', totalSeconds: 2, maxVus: 2, origins: ['http://127.0.0.1:1'] });
+    await h.post({ type: 'sample', sample: { t: 1, vus: 2, targetVus: 2, requests: 50, errors: 5, rps: 50, p50: 3, p95: 9, avg: 4, min: 1, max: 12, p90: 8, p99: 11, errorRate: 0.1 } });
+    const canvas = h.document.getElementById('chart') as any;
+    canvas.dispatchEvent(new h.window.MouseEvent('mousemove', { clientX: 200, clientY: 50 }));
+    const tip = h.document.getElementById('chart-tip') as any;
+    expect(tip.hidden).toBe(false);
+    expect(tip.textContent).toContain('VUs 2 / 2');
+    expect(tip.textContent).toContain('req/s 50.0');
+    expect(tip.textContent).toContain('errors 10.0%');
+    canvas.dispatchEvent(new h.window.MouseEvent('mouseleave'));
+    expect((h.document.getElementById('chart-tip') as any).hidden).toBe(true);
+    expect(h.text()).toContain('Hover the chart');
+    await h.close();
+  });
+  it('history: saved runs are listed; ticking two shows Compare with deltas; delete posts ids', async () => {
+    const h = await loadWebview('load.js');
+    await h.post({ type: 'init', title: 'o', env: null, requests: 1, skipped: 0, caps });
+    expect(h.text()).toContain('Finished runs are saved here');
+    const e = (id: string, p95: number, rps: number) => ({ id, at: '2026-12-17T10:00:00.000Z', title: 'orders', env: null, origins: [], profile: 'fixed', maxVus: 5, durationSeconds: 10, requests: 100, rps, errorRate: 0, latencyMs: { mean: 5, p90: 8, p95, p99: 12, max: 20 }, stoppedByUser: false });
+    await h.post({ type: 'history', entries: [e('a', 10, 100), e('b', 20, 50)] });
+    const boxes = () => [...h.document.querySelectorAll('.history-table input[type=checkbox]')] as any[];
+    expect(boxes().length).toBe(2);
+    boxes()[0].checked = true; boxes()[0].dispatchEvent(new h.window.Event('change'));
+    expect(h.document.getElementById('compare')).toBeNull();
+    boxes()[1].checked = true; boxes()[1].dispatchEvent(new h.window.Event('change'));
+    const cmp = h.document.getElementById('compare')!.textContent!;
+    expect(cmp).toContain('20.0 (+100% worse)');
+    expect(cmp).toContain('50.0 (-50% worse)');
+    (h.document.getElementById('hist-delete') as any).click();
+    expect(h.posted).toContainEqual({ type: 'deleteHistory', ids: ['a', 'b'] });
+    await h.close();
+  });
   it('CSP: nonce scripts only, no inline styles', () => {
     expect(loadCsp('vscode-resource:', 'N')).toBe("default-src 'none'; style-src vscode-resource:; script-src 'nonce-N'; img-src vscode-resource: data:;");
   });
