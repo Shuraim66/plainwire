@@ -3,12 +3,18 @@ import { importPostmanCollection, importPostmanEnvironment, isPostmanCollection,
 import { importThunderDir, importThunderJson, isThunderExport } from './thunder';
 import { emptyResult, ImportResult } from './types';
 import { importOpenApiText, looksLikeOpenApiText, MAX_OPENAPI_BYTES } from './openapi';
+import { importHar, isHar } from './har';
+import { importBrunoDir, isBrunoDir } from './bruno';
+import { importInsomniaV4, importInsomniaV5, importInsomniaYaml, isInsomniaV4, isInsomniaV5, looksLikeInsomniaYaml } from './insomnia';
 
-export type DetectedKind = 'thunder-export' | 'thunder-legacy-array' | 'postman-collection' | 'postman-v1-collection' | 'postman-environment' | 'unknown';
+export type DetectedKind = 'har' | 'insomnia-v4' | 'insomnia-v5' | 'thunder-export' | 'thunder-legacy-array' | 'postman-collection' | 'postman-v1-collection' | 'postman-environment' | 'unknown';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function detectKind(json: any): DetectedKind {
   if (isPostmanCollection(json)) return 'postman-collection';
+  if (isInsomniaV4(json)) return 'insomnia-v4';
+  if (isInsomniaV5(json)) return 'insomnia-v5';
+  if (isHar(json)) return 'har';
   if (isThunderExport(json)) return 'thunder-export';
   if (Array.isArray(json) && json.length && json.every((x) => x && typeof x === 'object' && ('colName' in x || 'environmentName' in x || ('data' in x && 'name' in x)))) {
     return 'thunder-legacy-array';
@@ -20,7 +26,7 @@ export function detectKind(json: any): DetectedKind {
 
 /** Import any supported file or Thunder data folder. Never writes to `p`. */
 export function importPath(p: string): ImportResult {
-  if (fs.statSync(p).isDirectory()) return importThunderDir(p);
+  if (fs.statSync(p).isDirectory()) return isBrunoDir(p) ? importBrunoDir(p) : importThunderDir(p);
   let json: unknown;
   try {
     json = JSON.parse(fs.readFileSync(p, 'utf8'));
@@ -34,6 +40,12 @@ export function importPath(p: string): ImportResult {
       return importPostmanCollection(json, p);
     case 'postman-environment':
       return importPostmanEnvironment(json, p);
+    case 'har':
+      return importHar(json, p);
+    case 'insomnia-v4':
+      return importInsomniaV4(json, p);
+    case 'insomnia-v5':
+      return importInsomniaV5(json, p);
     case 'thunder-export':
     case 'thunder-legacy-array':
       return importThunderJson(json, p);
@@ -44,7 +56,7 @@ export function importPath(p: string): ImportResult {
     }
     default: {
       const r = emptyResult(p);
-      r.skipped.push(`${p}: format not recognized (expected Thunder Client export, Postman v2.1 collection, Postman environment, or OpenAPI 3.x)`);
+      r.skipped.push(`${p}: format not recognized (expected Thunder Client export, Postman v2.1 collection, Postman environment, Insomnia export, HAR, Bruno collection folder, or OpenAPI 3.x)`);
       return r;
     }
   }
@@ -56,13 +68,14 @@ export function importPath(p: string): ImportResult {
  */
 export async function importPathAsync(p: string): Promise<ImportResult> {
   const st = fs.statSync(p);
-  if (st.isDirectory()) return importThunderDir(p);
+  if (st.isDirectory()) return isBrunoDir(p) ? importBrunoDir(p) : importThunderDir(p);
   if (st.size > MAX_OPENAPI_BYTES) {
     const r = emptyResult(p);
     r.skipped.push(`${p}: file is larger than ${MAX_OPENAPI_BYTES / 1024 / 1024} MB`);
     return r;
   }
   const text = fs.readFileSync(p, 'utf8');
+  if (/\.ya?ml$/i.test(p) && looksLikeInsomniaYaml(text)) return importInsomniaYaml(text, p) ?? importOpenApiText(text, p);
   if (/\.ya?ml$/i.test(p)) return importOpenApiText(text, p);
   try {
     const json = JSON.parse(text.replace(/^\uFEFF/, ''));

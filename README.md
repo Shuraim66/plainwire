@@ -391,6 +391,14 @@ A request file can set `"protocol": "websocket"` or `"protocol": "sse"` (additiv
 
 Plainwire imports Thunder Client and Postman collections and environments, and OpenAPI 3.0 / 3.1 or Swagger 2.0 descriptions.
 
+It also imports:
+
+- **Insomnia** exports: v4 JSON and v5 YAML.
+- **HAR** captures from browser DevTools or proxies. Requests are grouped by host. Responses, browser-only headers and file parts are not imported, and the import says so.
+- **Bruno** collection folders (the folder that contains `bruno.json`).
+
+Use **Plainwire: Import** and pick the format, or choose "Any supported file(s)". Insomnia template tags such as `{% uuid %}`, Bruno and Insomnia scripts, and auth types other than basic, bearer, digest and API key are reported for each request and not converted.
+
 The importer only **reads** the source. It never modifies or deletes Thunder Client or Postman data, and never overwrites existing files in your workspace (a second import of the same collection lands in `name-2/`). A summary with counts, plus everything that was skipped, is written to the **Plainwire** output channel.
 
 **Preview before writing.** Every import first opens an **Import preview** and writes nothing until you press **Import**. The preview lists:

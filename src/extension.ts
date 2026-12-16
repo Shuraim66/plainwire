@@ -549,6 +549,9 @@ export function activate(ctx: vscode.ExtensionContext): void {
         { label: 'Thunder Client', description: 'local data or exported JSON', id: 'thunder' },
         { label: 'Postman', description: 'collection v2.1 / environment JSON', id: 'postman' },
         { label: 'OpenAPI', description: '3.0 / 3.1 JSON or YAML', id: 'openapi' },
+        { label: 'Insomnia', description: 'export v4 JSON or v5 YAML', id: 'any' },
+        { label: 'HAR', description: 'browser DevTools / proxy capture (.har)', id: 'any' },
+        { label: 'Bruno', description: 'collection folder (with bruno.json)', id: 'bruno' },
         { label: 'Any supported file(s)...', description: 'auto-detect format', id: 'any' },
       ],
       { title: 'Import requests' },
@@ -566,7 +569,12 @@ export function activate(ctx: vscode.ExtensionContext): void {
       await vscode.commands.executeCommand('plainwire.importOpenApi');
       return;
     }
-    const uris = await pickFiles('Files to import', false, ['json', 'yaml', 'yml']);
+    if (pick.id === 'bruno') {
+      const dirs = await pickFiles('Bruno collection folder (contains bruno.json)', true);
+      if (dirs?.length) await runImport([importPath(dirs[0].fsPath)]);
+      return;
+    }
+    const uris = await pickFiles('Files to import', false, ['json', 'yaml', 'yml', 'har']);
     if (uris?.length) await runImport(await Promise.all(uris.map((u) => importPathAsync(u.fsPath))));
   });
 
