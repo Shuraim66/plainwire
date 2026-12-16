@@ -237,6 +237,25 @@ export class RequestPanel {
     void this.panel.webview.postMessage(hit ? { type: 'graphqlSchema', ok: true, data: hit.data, fetchedAt: hit.fetchedAt } : { type: 'graphqlSchema', ok: false });
   }
 
+  /** Load a schema from a local SDL / introspection JSON file (parsed in the webview). */
+  private async loadSchemaFile(raw: unknown): Promise<void> {
+    const req = this.save(raw);
+    if (!req || req.body.type !== 'graphql') return;
+    const pick = await vscode.window.showOpenDialog({ canSelectMany: false, openLabel: 'Load schema', defaultUri: this.env.root ? vscode.Uri.file(this.env.root) : undefined, filters: { 'GraphQL schema': ['graphql', 'graphqls', 'gql', 'json'], 'All files': ['*'] } });
+    if (!pick || !pick[0]) return;
+    try {
+      const st = await vscode.workspace.fs.stat(pick[0]);
+      if (st.size > 5 * 1024 * 1024) throw new Error('the file is larger than 5 MB');
+      const text = Buffer.from(await vscode.workspace.fs.readFile(pick[0])).toString('utf8');
+      const fetchedAt = 'from ' + path.basename(pick[0].fsPath);
+      const data = { sdl: text };
+      graphqlSchemaCache.set(this.schemaKey(req), data, fetchedAt);
+      void this.panel.webview.postMessage({ type: 'graphqlSchema', ok: true, data, fetchedAt });
+    } catch (e) {
+      void this.panel.webview.postMessage({ type: 'graphqlSchema', ok: false, error: 'Schema file could not be read: ' + (e instanceof Error ? e.message : String(e)) });
+    }
+  }
+
   /** Introspection with the same confirmations as Send (unresolved vars, host, files). */
   private async fetchSchema(raw: unknown): Promise<void> {
     const fail = (error: string) => void this.panel.webview.postMessage({ type: 'graphqlSchema', ok: false, error });
@@ -647,6 +666,9 @@ export class RequestPanel {
       }
       case 'graphqlSchema':
         await this.fetchSchema(m.request);
+        break;
+      case 'graphqlSchemaFile':
+        await this.loadSchemaFile(m.request);
         break;
       case 'graphqlSchemaCached':
         this.postCachedSchema(m.request);

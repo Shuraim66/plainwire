@@ -12,6 +12,7 @@ import { conf as xmlConf, language as xmlLang } from './xmlLang';
 import { conf as gqlConf, language as gqlLang } from 'monaco-editor/esm/vs/basic-languages/graphql/graphql.js';
 import { getAutocompleteSuggestions, Position as GqlPosition } from 'graphql-language-service';
 import * as gqlSchema from './gqlSchema';
+import * as gqlBuilder from './gqlBuilder';
 import * as clipboard from './clipboard';
 import { contentTypeFor, formatJson, formatXml, languageFor, maskVars, validateJson, validateXml, BodyProblem } from '../model/bodyFormat';
 
@@ -273,6 +274,6 @@ export function getText(view: BodyView): string {
   return view.editor.getModel()?.getValue() ?? '';
 }
 
-export { gqlSchema };
+export { gqlSchema, gqlBuilder };
 export const setClipboardBridge = clipboard.setClipboardBridge;
 export { contentTypeFor, formatJson, formatXml, languageFor, maskVars, validateJson, validateXml };

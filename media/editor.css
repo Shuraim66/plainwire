@@ -179,3 +179,7 @@ select.grpc-method { flex: 0 1 auto; width: 200px; min-width: 110px; font-family
 @container req (max-width: 470px) { select.grpc-method { width: 130px; } }
 details.grpc-def { border: 1px solid var(--border); border-radius: 2px; padding: 4px 8px; }
 details.grpc-def summary { cursor: pointer; padding: 2px 0; }
+.gql-tree, .gql-tree .gql-list { list-style: none; padding-left: 14px; margin: 2px 0; }
+.gql-bnode > .linkish, .gql-bpad { display: inline-block; width: 14px; }
+.gql-args { padding-left: 32px; }
+.gql-args .row { gap: 4px; margin: 2px 0; }

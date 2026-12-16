@@ -5,17 +5,33 @@
 import {
   buildClientSchema, GraphQLSchema, IntrospectionQuery, GraphQLNamedType, GraphQLField, GraphQLArgument,
   isObjectType, isInterfaceType, isUnionType, isEnumType, isInputObjectType, isScalarType, getNamedType,
-  isNonNullType, isLeafType, GraphQLType, validate, parse, GraphQLError,
+  isNonNullType, isLeafType, buildSchema, GraphQLType, validate, parse, GraphQLError,
 } from 'graphql';
 
 export type { GraphQLSchema };
 
 /** Build a schema from an introspection result ({ __schema } or { data: { __schema } }). Throws with a short message. */
 export function loadSchema(introspection: unknown): GraphQLSchema {
+  if (introspection && typeof introspection === 'object' && typeof (introspection as { sdl?: unknown }).sdl === 'string') return loadSchemaText((introspection as { sdl: string }).sdl);
   let v = introspection as { data?: unknown; __schema?: unknown } | null;
   if (v && typeof v === 'object' && 'data' in v && v.data && typeof v.data === 'object') v = v.data as typeof v;
   if (!v || typeof v !== 'object' || !v.__schema) throw new Error('Not an introspection result (no __schema).');
   return buildClientSchema(v as unknown as IntrospectionQuery, { assumeValid: false });
+}
+
+/**
+ * Build a schema from local file text: SDL (.graphql / .graphqls) or an
+ * introspection JSON. Throws with a short message.
+ */
+export function loadSchemaText(text: string): GraphQLSchema {
+  const t = text.replace(/^\uFEFF/, '').trim();
+  if (!t) throw new Error('The schema file is empty.');
+  if (t.startsWith('{')) {
+    let j: unknown;
+    try { j = JSON.parse(t); } catch (e) { throw new Error('Schema JSON does not parse: ' + (e as Error).message, { cause: e }); }
+    return loadSchema(j);
+  }
+  try { return buildSchema(t); } catch (e) { throw new Error('Schema SDL is not valid: ' + (e as Error).message, { cause: e }); }
 }
 
 export interface ArgInfo { name: string; type: string; required: boolean; description?: string; defaultValue?: string }

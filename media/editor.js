@@ -479,13 +479,13 @@
 
   // ---------- GraphQL schema (introspection) ----------
   // Schema text is untrusted: rendered with text nodes only (h()).
-  const gql = { asked: false, schema: null, status: '', state: 'none', open: false, nav: null, search: '', view: null, explorer: null };
+  const gql = { asked: false, schema: null, status: '', state: 'none', open: false, nav: null, search: '', view: null, explorer: null, mode: 'builder', expanded: new Set(), builderErr: '', syncTimer: null };
   function gqlSetSchema(data, meta) {
     try {
       gql.schema = CM.gqlSchema.loadSchema(data);
       const n = CM.gqlSchema.schemaStats(gql.schema);
       gql.state = 'ok';
-      gql.status = `Schema: ${n.types} types, ${n.queries} queries, ${n.mutations} mutations${n.subscriptions ? `, ${n.subscriptions} subscriptions` : ''}${meta && meta.fetchedAt ? ` (fetched ${meta.fetchedAt})` : ''}. Ctrl+Space for suggestions.`;
+      gql.status = `Schema: ${n.types} types, ${n.queries} queries, ${n.mutations} mutations${n.subscriptions ? `, ${n.subscriptions} subscriptions` : ''}${meta && meta.fetchedAt ? ` (${/^from /.test(meta.fetchedAt) ? '' : 'fetched '}${meta.fetchedAt})` : ''}. Ctrl+Space for suggestions.`;
     } catch (e) {
       gql.schema = null; gql.state = 'error'; gql.status = 'Schema could not be used: ' + (e && e.message ? e.message : String(e));
     }
@@ -498,6 +498,9 @@
         gql.state = 'loading'; gql.status = 'Fetching schema...'; renderRequestKeepFocus();
         vscode.postMessage({ type: 'graphqlSchema', request: req });
       } }, gql.schema ? 'Refresh schema' : 'Fetch schema'),
+      h('button', { class: 'btn2', disabled: gql.state === 'loading', title: 'Load the schema from a local SDL (.graphql) or introspection JSON file instead of the endpoint', onclick: () => {
+        vscode.postMessage({ type: 'graphqlSchemaFile', request: req });
+      } }, 'Schema file...'),
       gql.schema ? h('button', { class: 'btn2', 'aria-pressed': gql.open ? 'true' : 'false', onclick: () => { gql.open = !gql.open; renderRequestKeepFocus(); } }, gql.open ? 'Hide explorer' : 'Explorer') : null,
       h('span', { class: 'gql-status ' + (gql.state === 'error' ? 'note err' : 'muted'), role: 'status' }, gql.status || 'No schema yet: Fetch schema enables autocomplete, validation and the explorer.'));
   }
@@ -528,6 +531,8 @@
     if (!box || !gql.schema) return;
     box.replaceChildren();
     const S = CM.gqlSchema;
+    box.append(h('div', { class: 'row' }, seg([['builder', 'Builder'], ['browse', 'Browse']], gql.mode, (v) => { gql.mode = v; renderGqlExplorer(); }, 'Explorer mode')));
+    if (gql.mode === 'builder') { renderGqlBuilder(box); return; }
     const search = h('input', { class: 't grow', type: 'search', placeholder: 'Search fields and types', 'aria-label': 'Search schema', value: gql.search, oninput: (e) => {
       gql.search = e.target.value; renderGqlExplorer();
       const again = gql.explorer && gql.explorer.querySelector('input[type=search]');
@@ -559,6 +564,50 @@
         h('ul', { class: 'gql-list' }, r.fields.map((f) => fieldRow(f, r.kind))));
     }
     box.append(h('p', { class: 'muted' }, 'Click a field to insert it at the cursor (a whole operation when the query is empty). Click a type to see its fields.'));
+  }
+  // Visual builder: checkboxes and inline arguments, synced both ways with the query text.
+  function gqlApply(r) {
+    if (!r.ok) { gql.builderErr = r.error; renderGqlExplorer(); return; }
+    gql.builderErr = '';
+    CM.setText(gql.view, r.text);
+    renderGqlExplorer();
+  }
+  function scheduleGqlSync() {
+    if (!gql.open || gql.mode !== 'builder') return;
+    clearTimeout(gql.syncTimer);
+    gql.syncTimer = setTimeout(renderGqlExplorer, 250);
+  }
+  function renderGqlBuilder(box) {
+    const B = CM.gqlBuilder;
+    const text = gql.view ? CM.getText(gql.view) : (req.body.content || '');
+    const sel = B.selection(text);
+    if (!sel.ok) box.append(h('p', { class: 'note err', role: 'status' }, 'The query does not parse; fix it to use the builder. ' + sel.error));
+    else if (gql.builderErr) box.append(h('p', { class: 'note err', role: 'status' }, gql.builderErr));
+    const node = (kind, path, f, depth) => {
+      const k = kind + ':' + path.join('.');
+      const checked = sel.checked.has(k);
+      const kids = B.hasChildren(gql.schema, f.typeName);
+      const open = gql.expanded.has(k);
+      const li = h('li', { class: 'gql-bnode' },
+        kids ? h('button', { class: 'linkish', 'aria-expanded': open ? 'true' : 'false', 'aria-label': (open ? 'Collapse ' : 'Expand ') + f.name, onclick: () => { if (open) gql.expanded.delete(k); else gql.expanded.add(k); renderGqlExplorer(); } }, open ? '\u25BE' : '\u25B8') : h('span', { class: 'gql-bpad' }, ' '),
+        h('label', null, h('input', { type: 'checkbox', checked: checked ? true : null, disabled: sel.ok ? null : true, 'aria-label': 'Select ' + path.join('.'), onchange: (e) => {
+          if (e.target.checked && kids) gql.expanded.add(k);
+          gqlApply(B.toggleField(CM.getText(gql.view), kind, path, e.target.checked));
+        } }), h('span', { class: 'mono strong' }, ' ' + f.name)),
+        h('span', { class: 'muted mono' }, ': ' + f.type));
+      if (checked && f.args.length) {
+        const cur = sel.args.get(k) || {};
+        li.append(h('div', { class: 'gql-args' }, f.args.map((a) => h('label', { class: 'row' }, h('span', { class: 'mono' }, a.name + ': '),
+          h('input', { class: 't mono', placeholder: a.type, 'aria-label': `Argument ${a.name} of ${path.join('.')}`, value: cur[a.name] || '', onchange: (e) => gqlApply(B.setArg(CM.getText(gql.view), kind, path, a.name, e.target.value)) })))));
+      }
+      if (kids && open && depth < 12) li.append(h('ul', { class: 'gql-list' }, B.childFields(gql.schema, f.typeName).map((c) => node(kind, [...path, c.name], c, depth + 1))));
+      return li;
+    };
+    for (const r of CM.gqlSchema.rootFields(gql.schema)) {
+      box.append(h('div', { class: 'label' }, `${r.kind[0].toUpperCase()}${r.kind.slice(1)} (${r.typeName})`),
+        h('ul', { class: 'gql-list gql-tree' }, r.fields.map((f) => node(r.kind, [f.name], f, 0))));
+    }
+    box.append(h('p', { class: 'muted' }, 'Tick fields to build the query; edits in the query update the ticks. Argument values are GraphQL literals ("text", 1, $var). Rebuilding reformats the query and drops comments; fields inside fragments are not shown as ticked.'));
   }
   function explicitContentType() {
     const hdr = enabled(req.headers).find((kv) => (kv.name || '').trim().toLowerCase() === 'content-type');
@@ -635,7 +684,7 @@
     } else if (b.type === 'graphql') {
       const st = statusLine('json', () => b.variables);
       if (!gql.asked && CM) { gql.asked = true; vscode.postMessage({ type: 'graphqlSchemaCached', request: req }); }
-      const queryHost = codeEditor(b.content, 'graphql', 'GraphQL query', (v) => { b.content = v; }, gql.schema);
+      const queryHost = codeEditor(b.content, 'graphql', 'GraphQL query', (v) => { b.content = v; scheduleGqlSync(); }, gql.schema);
       gql.view = liveViews[liveViews.length - 1] || null;
       out.append(graphqlToolbar(),
         h('div', { class: 'gql' + (gql.open && gql.schema ? ' with-explorer' : '') },
