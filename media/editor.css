@@ -188,3 +188,4 @@ details.grpc-def summary { cursor: pointer; padding: 2px 0; }
 .prerun-row input.mono { min-width: 12em; }
 .prerun-row input.num { width: 5em; }
 .prerun-note { max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+pre.script-logs { margin: 0; padding: 8px; white-space: pre-wrap; }

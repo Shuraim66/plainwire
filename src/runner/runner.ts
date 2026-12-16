@@ -41,6 +41,8 @@ export interface RunResult {
   skipped?: boolean;
   /** Declarative assertion + maxTimeMs checks (omitted when the request has none). */
   assertions?: AssertionCheck[];
+  /** console output of pre/post scripts (redacted, "[pre]"/"[post]" prefixed). */
+  scriptLogs?: string[];
 }
 
 export interface RunSummary {
@@ -156,6 +158,7 @@ export async function runCollection(
       };
       if (x.expect.checks.length) r.assertions = x.expect.checks;
       if (x.tlsWarning) r.warning = x.tlsWarning;
+      if (x.scriptLogs?.length) r.scriptLogs = x.scriptLogs;
     }
     results.push(r);
     opts.onResult?.(r, i);

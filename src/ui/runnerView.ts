@@ -35,11 +35,12 @@ export function resultRow(r: RunResult, index: number): string {
   const checks = r.assertions?.length ? `${r.assertions.filter((c) => c.passed).length}/${r.assertions.length} checks passed` : '';
   const passNote = [r.message, checks].filter(Boolean).join(' - ');
   const warn = r.warning ? `<span class="warn tls-off">&#9888; ${escapeHtml(r.warning)}</span> ` : '';
+  const logs = r.scriptLogs?.length ? `<details class="script-logs"><summary>Script logs (${r.scriptLogs.length})</summary><pre>${escapeHtml(r.scriptLogs.join('\n'))}</pre></details>` : '';
   const note = warn + (r.passed ? (passNote ? `<span class="muted">${escapeHtml(passNote)}</span>` : '') : `<span class="err">${escapeHtml(failureDetail(r))}</span>`);
   return `<tr class="${r.passed ? 'pass' : 'fail'}"><td class="mk">${mark}</td><td class="muted num">${index + 1}</td>` +
     `<td class="req">${methodBadge(r.method)} ${escapeHtml(r.label)}</td>` +
     `<td class="mono ${statusCls}">${r.status ? r.status : '-'}</td>` +
-    `<td class="num">${Math.round(r.timeMs)} ms</td><td class="note">${note}</td></tr>`;
+    `<td class="num">${Math.round(r.timeMs)} ms</td><td class="note">${note}${logs}</td></tr>`;
 }
 
 export interface RunnerViewState {

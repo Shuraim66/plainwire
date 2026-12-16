@@ -20,7 +20,7 @@ h1{font-size:20px;margin:0 0 4px}.meta{color:#59636e;margin:0 0 16px}
 .card b{display:block;font-size:20px}.pass{color:#1a7f37}.fail{color:#cf222e}.skip{color:#9a6700}
 table{border-collapse:collapse;width:100%;margin:0 0 24px}th,td{border-bottom:1px solid #d1d9e0;padding:6px 8px;text-align:left;vertical-align:top}
 th{background:#f6f8fa;font-weight:600}td.num{text-align:right;white-space:nowrap}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;word-break:break-all}
-ul.checks{margin:4px 0 0;padding-left:18px}.warn{color:#9a6700;font-weight:600}h2{font-size:16px;margin:16px 0 8px}
+ul.checks{margin:4px 0 0;padding-left:18px}details.logs pre{margin:4px 0 0;white-space:pre-wrap;font-size:12px}.warn{color:#9a6700;font-weight:600}h2{font-size:16px;margin:16px 0 8px}
 @media (prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}th{background:#161b22}th,td,.card{border-color:#30363d}.meta{color:#9198a1}}`;
 
 function outcome(r: IterationResult): string {
@@ -32,7 +32,7 @@ function row(r: IterationResult, showIter: boolean): string {
   const checks = (r.assertions ?? []).map((c) => `<li class="${c.passed ? 'pass' : 'fail'}">${c.passed ? '&#10003;' : '&#10007;'} ${e(c.label)}${c.passed ? '' : `: expected ${e(c.expected)}, got ${e(c.received)}`}</li>`).join('');
   return `<tr>${showIter ? `<td class="num">${r.iteration}</td>` : ''}<td>${e(r.label)}</td><td class="mono">${e(r.method)} ${e(r.url)}</td>` +
     `<td class="num">${r.status || '-'} <span class="meta">/ ${e(r.expected)}</span></td><td class="num">${r.timeMs} ms</td><td>${outcome(r)}</td>` +
-    `<td>${r.message ? e(r.message) : ''}${r.warning ? `<div class="warn">&#9888; ${e(r.warning)}</div>` : ''}${checks ? `<ul class="checks">${checks}</ul>` : ''}</td></tr>`;
+    `<td>${r.message ? e(r.message) : ''}${r.warning ? `<div class="warn">&#9888; ${e(r.warning)}</div>` : ''}${checks ? `<ul class="checks">${checks}</ul>` : ''}${r.scriptLogs?.length ? `<details class="logs"><summary>Script logs (${r.scriptLogs.length})</summary><pre>${e(r.scriptLogs.join('\n'))}</pre></details>` : ''}</td></tr>`;
 }
 
 export function htmlReport(s: IterationSummary, m: ReportMeta): string {

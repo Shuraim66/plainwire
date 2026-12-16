@@ -57,6 +57,8 @@ interface HistoryEntry {
   tests: { passed: boolean; statusPassed: boolean; expectedStatus: string; checks: AssertionCheck[] } | null;
   /** Present when TLS verification was off for this send. */
   tlsWarning?: string;
+  /** console output of pre/post scripts (redacted). */
+  scriptLogs?: string[];
   /** One-line summary of the pre-run phase (request paths only, no values). */
   preRun?: string;
 }
@@ -376,6 +378,7 @@ export class RequestPanel {
         : null,
     };
     if (x.tlsWarning) entry.tlsWarning = x.tlsWarning;
+    if (x.scriptLogs?.length) entry.scriptLogs = x.scriptLogs;
     if (x.preRun && (x.preRun.ran.length || x.preRun.skipped.length || x.preRun.cookiesCleared)) entry.preRun = preRunSummary(x.preRun);
     const max = Math.max(1, vscode.workspace.getConfiguration('plainwire').get<number>('historySize', 20));
     this.history.unshift(entry);

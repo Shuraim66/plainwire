@@ -1778,13 +1778,16 @@
     const tests = lastEntry.tests;
     const respTabs = [['body', 'Body', ''], ['headers', 'Headers', r.headers.length || '']];
     if (tests) respTabs.push(['tests', 'Tests', `${testsPassedCount(tests)}/${tests.checks.length + 1}`]);
-    const tab = ui.respTab === 'tests' && !tests ? 'body' : ui.respTab;
+    const logs = Array.isArray(lastEntry.scriptLogs) ? lastEntry.scriptLogs : [];
+    if (logs.length) respTabs.push(['logs', 'Logs', logs.length]);
+    const tab = (ui.respTab === 'tests' && !tests) || (ui.respTab === 'logs' && !logs.length) ? 'body' : ui.respTab;
     const tabsEl = subtabs(respTabs, tab, (t) => { ui.respTab = t; persist(); renderResponse(); });
     if (tab === 'body' && !r.error && !r.binary) {
       tabsEl.append(h('span', { class: 'grow' }), seg([['pretty', 'Pretty'], ['raw', 'Raw']], ui.respMode, (m) => { ui.respMode = m; persist(); renderResponse(); }, 'Body view'));
     }
     let content;
     if (tab === 'tests') content = testsView(r, tests);
+    else if (tab === 'logs') content = h('pre', { class: 'script-logs mono' }, logs.map(String).join('\n'));
     else if (tab === 'headers') {
       content = h('table', { class: 'grid' }, h('tbody', null, r.headers.map(([k, v]) => h('tr', null, h('td', { class: 'hk mono' }, k), h('td', { class: 'mono' }, v)))));
     } else content = responseBody(r);

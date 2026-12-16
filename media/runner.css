@@ -19,3 +19,4 @@ table.r tr.fail td { background: color-mix(in srgb, var(--err) 7%, transparent);
 table.r tr.fail td:first-child { box-shadow: inset 2px 0 var(--err); }
 .m.OTHER { color: var(--muted); }
 .m.WS { color: var(--patch); } .m.SSE { color: var(--teal); } .m.GRPC { color: var(--put); } .m.SIO { color: var(--teal); }
+.script-logs pre { margin: 4px 0 0; white-space: pre-wrap; font-family: var(--vscode-editor-font-family); font-size: 12px; }

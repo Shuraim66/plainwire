@@ -190,7 +190,7 @@ export class PlainwireTools {
     this.registerAuth(req, maps);
     const x = await executeRequest(req, maps, this.gatedSender(), { timeoutMs: this.cfg.timeoutMs ?? 30000, cache: this.tokenCache, redactor: this.redactor, preRun: { load: this.preRunLoad(maps), state: new Map() } });
     if (x.missingVars.length) return { sent: false, error: 'Unresolved variables: ' + x.missingVars.join(', ') + '. Nothing was sent.' };
-    return { sent: !x.notSent, method: x.method, url: x.url, response: this.shapeResponse(x.response), expect: x.expect, warning: x.tlsWarning };
+    return { sent: !x.notSent, method: x.method, url: x.url, response: this.shapeResponse(x.response), expect: x.expect, warning: x.tlsWarning, scriptLogs: x.scriptLogs, preRun: x.preRun };
   }
 
   async runCollection(args: { folder?: unknown; environment?: unknown }) {

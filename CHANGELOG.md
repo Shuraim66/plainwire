@@ -6,6 +6,7 @@
 - Postman import: pre-request and test scripts are converted from `pm.*` to `pw.*`. Unsupported APIs are reported for each request, and no code is dropped.
 - Editor: new Scripts tab.
 - Pre-run requests (new Pre-run tab and `preRun` in the request format): run other saved requests before a request, under one of these conditions: always, only once, every X minutes, when a variable has a value, or when a variable is empty. You can also clear cookies first. Captures chain into the main request. Pre-run requests go through the host gate. If a step cannot be sent, the main request is not sent. Works in the editor, the runner and the extension's MCP server, but not in the Go CLI. See docs/PRERUN.md.
+- Script `console.log` output is now shown in a Logs tab in the response panel, in a collapsible block on each runner row, in the HTML report, and in MCP `run_request` results. All of it is redacted.
 - Go CLI: `plainwire mcp`, an MCP server on stdio with list_requests, get_environments, run_request and run_collection. Same loopback/allowlist host gate on every hop and the same secret masking as the extension's server. No import tool in the CLI.
 ## 0.1.0 - first public release (DRAFT, date set at publish)
 
