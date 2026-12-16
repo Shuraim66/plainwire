@@ -172,3 +172,18 @@ func TestTLSOffWarningAndStrictTLS(t *testing.T) {
 		t.Fatalf("strict not applied: %s", stderr.String())
 	}
 }
+
+func TestMcpCommandServesStdio(t *testing.T) {
+	dir := t.TempDir()
+	var out, errb bytes.Buffer
+	code := Main([]string{"mcp", "--workspace", dir}, Env{Stdout: &out, Stderr: &errb, Stdin: strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}` + "\n")})
+	if code != ExitOK || !strings.Contains(out.String(), "list_requests") || errb.Len() != 0 {
+		t.Fatalf("code %d out %s err %s", code, out.String(), errb.String())
+	}
+	if code := Main([]string{"mcp", "--allow-host", "ftp://x"}, Env{Stdout: &out, Stderr: &errb}); code != ExitUsage {
+		t.Fatalf("bad --allow-host accepted")
+	}
+	if code := Main([]string{"mcp", "--workspace", dir, "--requests-folder", "../x"}, Env{Stdout: &out, Stderr: &errb}); code != ExitUsage {
+		t.Fatalf("escaping --requests-folder accepted")
+	}
+}

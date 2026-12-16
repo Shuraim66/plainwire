@@ -68,6 +68,8 @@ func Main(args []string, env Env) int {
 		return runCmd(args[1:], env)
 	case "load":
 		return loadCmd(args[1:], env)
+	case "mcp":
+		return mcpCmd(args[1:], env)
 	default:
 		fmt.Fprintf(env.Stderr, "plainwire: unknown command %q\n\n", args[0])
 		usage(env.Stderr)
@@ -81,10 +83,11 @@ func usage(w io.Writer) {
 Usage:
   plainwire run [path] [flags]   run a request file or a folder of them (default: plainwire/, or legacy api/)
   plainwire load <path> [flags]  short load test: VUs, duration, rate cap; throughput, errors, p50/p95/p99
+  plainwire mcp [flags]          MCP server on stdio for AI agents (loopback + allowlisted hosts only, secrets masked)
   plainwire --version            print the version
   plainwire help                 show this help
 
-Run "plainwire run --help" or "plainwire load --help" for flags.
+Run "plainwire run --help" or "plainwire load --help" or "plainwire mcp --help" for flags.
 `)
 }
 

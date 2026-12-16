@@ -5,6 +5,7 @@
 - Pre/post-request scripts (`pw.*`, a subset of Postman's `pm.*`) are now available in a sandbox with a 1 s timeout and no file, network or process access. A pre-request error stops the send. Post-script tests become checks. Script logs are redacted. See docs/SCRIPTING.md. The Go CLI does not run scripts and warns when a request has them.
 - Postman import: pre-request and test scripts are converted from `pm.*` to `pw.*`. Unsupported APIs are reported for each request, and no code is dropped.
 - Editor: new Scripts tab.
+- Go CLI: `plainwire mcp`, an MCP server on stdio with list_requests, get_environments, run_request and run_collection. Same loopback/allowlist host gate on every hop and the same secret masking as the extension's server. No import tool in the CLI.
 ## 0.1.0 - first public release (DRAFT, date set at publish)
 
 Release notes draft. Everything under "Unreleased" and "0.1.0 - unreleased" below ships in this release; this section is the short version for the Marketplace.

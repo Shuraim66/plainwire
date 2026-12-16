@@ -594,7 +594,9 @@ Safety rules enforced by the server (not by the agent):
 - Only loopback hosts are contacted, plus origins you list in `.plainwire/mcp.json` as `"allowedHosts": ["https://api.example.com"]`. Every hop is checked: redirects, OAuth2 token URLs and URLs built from captured values. No tool can change the list.
 - Secret values (`.env` values, secret-named environment variables, auth tokens and credentials) are masked as `<masked>` in every result, errors included. Sensitive response headers (Authorization, Cookie, Set-Cookie, token/key/secret names) are masked by name.
 - Paths stay inside the requests folder (symlinks resolved); imports read only files inside the workspace.
-- Not yet over MCP: WebSocket, SSE, Socket.IO and gRPC requests. The Go CLI has no `plainwire mcp` yet.
+- Not yet over MCP: WebSocket, SSE, Socket.IO and gRPC requests.
+
+**Without VS Code: `plainwire mcp`.** The Go CLI has the same server on stdio: `plainwire mcp --workspace . [--env dev] [--allow-host https://api.example.com]`. Same tools minus `import` (the importers live in the extension), same host gate (loopback plus `.plainwire/mcp.json` `allowedHosts` and `--allow-host`, checked on every hop) and the same secret masking (the CLI prints `****`). The CLI does not run pre/post scripts; results carry a warning when a request has them. Client config example: `{"mcpServers":{"plainwire":{"command":"plainwire","args":["mcp","--workspace","/path/to/repo"]}}}`.
 
 ## Security notes
 

@@ -62,6 +62,8 @@ type Result struct {
 	Size            int64    `json:"size"`
 	Truncated       bool     `json:"truncated,omitempty"`
 	Redirects       int      `json:"redirects,omitempty"`
+	// Body is the raw response body, only with Options.KeepBody. Not redacted here.
+	Body []byte `json:"-"`
 }
 
 // Summary of a run.
@@ -99,6 +101,8 @@ type Options struct {
 	// Captured holds variables captured during the run ("capture" in request
 	// files). Memory only; resolved before Maps. Nil creates one per run.
 	Captured model.VarMap
+	// KeepBody keeps every response body (up to the httpx limit) in Result.Body (MCP).
+	KeepBody bool
 }
 
 // ErrStopped is returned by a Pace hook when a load test has ended.
@@ -274,7 +278,7 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 		}
 		st := it.Request.Settings
 		ho := httpx.Options{Timeout: o.Timeout, CheckHost: checkHost, Transport: o.Transport, UserAgent: o.UserAgent,
-			KeepBody: len(it.Request.Assertions) > 0 || len(it.Request.Captures) > 0, Jar: o.Jar, NoRedirects: st.NoRedirects, MaxRedirects: st.MaxRedirects,
+			KeepBody: o.KeepBody || len(it.Request.Assertions) > 0 || len(it.Request.Captures) > 0, Jar: o.Jar, NoRedirects: st.NoRedirects, MaxRedirects: st.MaxRedirects,
 			ClientCerts: clientCerts, RootCAs: rootCAs}
 		if st.TimeoutMs > 0 {
 			ho.Timeout = time.Duration(st.TimeoutMs) * time.Millisecond
@@ -359,6 +363,9 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 	capChecks := capture(it.Request, res, nil, o)
 	r.Status, r.Duration = res.Status, res.Duration
 	r.ContentType, r.Size, r.Truncated, r.Redirects = res.ContentType, res.Size, res.Truncated, res.Hops
+	if o.KeepBody {
+		r.Body = res.Body
+	}
 	keys := make([]string, 0, len(res.Headers))
 	for k := range res.Headers {
 		keys = append(keys, k)
@@ -471,6 +478,20 @@ func assertResponse(res *httpx.Response, sendErr error) assert.Response {
 // every http/https host is allowed (there is no interactive prompt in a CLI).
 type HostPolicy struct {
 	origins map[string]bool
+	// strict: loopback plus origins only; an empty list allows loopback only (MCP).
+	strict bool
+}
+
+// NewStrictHostPolicy is the MCP host gate, the same rule as the extension's
+// src/mcp/tools.ts: localhost, 127.0.0.1 and [::1] are always allowed, other
+// origins only when listed. An empty list never means "any host".
+func NewStrictHostPolicy(origins []string) (*HostPolicy, error) {
+	p, err := NewHostPolicy(origins)
+	if err != nil {
+		return nil, err
+	}
+	p.strict = true
+	return p, nil
 }
 
 // NewHostPolicy parses origins such as https://api.example.com or http://localhost:3000.
@@ -491,6 +512,13 @@ func (p *HostPolicy) Pinned() bool { return p != nil && len(p.origins) > 0 }
 
 // Check returns an error if u's origin is not allowed.
 func (p *HostPolicy) Check(u *url.URL) error {
+	if p != nil && p.strict {
+		h := strings.ToLower(u.Hostname())
+		if h == "localhost" || h == "127.0.0.1" || h == "::1" || p.origins[httpx.Origin(u)] {
+			return nil
+		}
+		return fmt.Errorf("host %s is not allowed for MCP (not sent). Allowed: loopback and origins in .plainwire/mcp.json \"allowedHosts\" or --allow-host; agents cannot change this list", httpx.Origin(u))
+	}
 	if !p.Pinned() || p.origins[httpx.Origin(u)] {
 		return nil
 	}
