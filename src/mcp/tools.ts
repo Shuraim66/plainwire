@@ -33,6 +33,7 @@ import type { ApiRequest } from '../model/schema';
 import { preRunLoader } from '../prerun/load';
 import { resolveInherited } from '../model/folderSettings';
 import { ProxyConfig, proxySecrets } from '../http/proxy';
+import { StreamManager, StreamLimits } from './streams';
 
 export interface McpConfig {
   root: string;
@@ -44,6 +45,8 @@ export interface McpConfig {
   proxy?: ProxyConfig;
   /** Test hook: the raw sender (default: real HTTP). */
   send?: Sender;
+  /** Streaming session limits (tests shorten them). */
+  streamLimits?: Partial<StreamLimits>;
 }
 
 const SENSITIVE_HEADER = /^(authorization|proxy-authorization|cookie|set-cookie|x-api-key|api-key|x-auth-token)$|token|secret|key|session/i;
@@ -57,11 +60,20 @@ function real(p: string): string {
 
 export class PlainwireTools {
   readonly redactor = new Redactor();
-  private tokenCache = new TokenCache();
+  readonly tokenCache = new TokenCache();
+  readonly streams: StreamManager;
   /** Cookies from Set-Cookie, kept for this server process only (memory, never written). Cookie values are registered as secrets. */
   readonly cookieJar = new CookieJar();
   constructor(private cfg: McpConfig) {
     this.redactor.add(...proxySecrets(cfg.proxy));
+    this.streams = new StreamManager({
+      redactor: this.redactor,
+      root: cfg.root,
+      timeoutMs: cfg.timeoutMs ?? 30000,
+      hostAllowed: (u) => this.hostAllowed(u),
+      gatedSender: () => this.gatedSender(),
+      tokenCache: this.tokenCache,
+    }, cfg.streamLimits);
   }
 
   // ---------- configuration ----------
@@ -198,7 +210,7 @@ export class PlainwireTools {
     let req: ApiRequest;
     try { req = resolveInherited(readRequest(file), file, this.cfg.apiDir); } catch (e) { throw new ToolError('Not a Plainwire request: ' + (e as Error).message); }
     const proto = (req as { protocol?: string }).protocol;
-    if (proto && proto !== 'http') throw new ToolError(`${proto} requests are not supported over MCP yet (HTTP and GraphQL only).`);
+    if (proto && proto !== 'http') throw new ToolError(`${proto} requests are not supported by run_request (HTTP and GraphQL only). Use open_stream, then stream_send / stream_read / stream_close.`);
     const maps = this.maps(typeof args.environment === 'string' ? args.environment : undefined);
     this.registerAuth(req, maps);
     const x = await executeRequest(req, maps, this.gatedSender(), { timeoutMs: this.cfg.timeoutMs ?? 30000, cache: this.tokenCache, redactor: this.redactor, cookieJar: this.cookieJar, onCookiesChanged: () => this.registerCookies(), preRun: { load: this.preRunLoad(maps), state: new Map() }, ntlmDispatcher: singleConnectionDispatcher });
@@ -234,6 +246,17 @@ export class PlainwireTools {
     return { written: args.write === true, report: formatReport(report), note: args.write === true ? undefined : 'Preview only. Call again with write: true to write the files into the requests folder.' };
   }
 
+  async openStream(args: { path?: unknown; environment?: unknown; waitMs?: unknown; message?: unknown }) {
+    const file = this.inApi(args.path, 'path');
+    if (path.basename(file) === ENV_FILE || !file.endsWith('.json')) throw new ToolError('path must be a request .json file.');
+    let req: ApiRequest;
+    try { req = resolveInherited(readRequest(file), file, this.cfg.apiDir); } catch (e) { throw new ToolError('Not a Plainwire request: ' + (e as Error).message); }
+    const maps = this.maps(typeof args.environment === 'string' ? args.environment : undefined);
+    this.registerAuth(req, maps);
+    const rel = path.relative(real(this.cfg.apiDir), file).split(path.sep).join('/');
+    return this.streams.open(rel, req, maps, args);
+  }
+
   /** Run a tool and return redacted text. Never throws. */
   async call(name: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
     this.registerSecrets();
@@ -246,6 +269,11 @@ export class PlainwireTools {
         case 'run_request': out = await this.runRequest(args); break;
         case 'run_collection': out = await this.runCollection(args); break;
         case 'import': out = await this.importFile(args); break;
+        case 'open_stream': out = await this.openStream(args); break;
+        case 'stream_send': out = await this.streams.send(args); break;
+        case 'stream_read': out = await this.streams.read(args); break;
+        case 'stream_close': out = await this.streams.close(args); break;
+        case 'list_streams': out = this.streams.list(); break;
         default: throw new ToolError(`Unknown tool "${name}".`);
       }
     } catch (e) {
@@ -259,7 +287,12 @@ export class PlainwireTools {
 export const TOOL_DEFS = [
   { name: 'list_requests', description: 'List saved Plainwire requests (path, name, method, protocol, URL template). Never includes secrets.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'get_environments', description: 'List environments and their variables. Secret values are masked.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
-  { name: 'run_request', description: 'Send one saved HTTP/GraphQL request and return the response (secrets masked). Only loopback and allowlisted hosts are contacted.', inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'Request file path from list_requests' }, environment: { type: 'string' } }, required: ['path'], additionalProperties: false } },
+  { name: 'run_request', description: 'Send one saved HTTP/GraphQL request (for WebSocket / SSE / Socket.IO / gRPC use open_stream) and return the response (secrets masked). Only loopback and allowlisted hosts are contacted.', inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'Request file path from list_requests' }, environment: { type: 'string' } }, required: ['path'], additionalProperties: false } },
   { name: 'run_collection', description: 'Run every request in a folder (default: all) with assertions; returns pass/fail per request.', inputSchema: { type: 'object', properties: { folder: { type: 'string', description: 'Folder relative to the requests folder' }, environment: { type: 'string' } }, additionalProperties: false } },
   { name: 'import', description: 'Import a Postman / OpenAPI / Thunder / Swagger file from inside the workspace into the requests folder. Preview by default; write: true writes. Secrets go to .env.', inputSchema: { type: 'object', properties: { path: { type: 'string' }, write: { type: 'boolean' } }, required: ['path'], additionalProperties: false } },
+  { name: 'open_stream', description: 'Open a saved WebSocket, SSE, Socket.IO or gRPC request (gRPC: unary, server-, client- or bidi-streaming) as a session. Returns a sessionId plus the first events. Only loopback and allowlisted hosts; secrets masked. Sessions expire when idle (see list_streams for limits).', inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'Request file path from list_requests (protocol websocket, sse, socketio or grpc)' }, environment: { type: 'string' }, message: { description: 'gRPC only: the first request message (JSON object); default: the saved message', type: ['object', 'string'] }, waitMs: { type: 'number', description: 'Wait up to this long for the connection to open or fail (default 5000)' } }, required: ['path'], additionalProperties: false } },
+  { name: 'stream_send', description: 'Send on an open stream session: WebSocket text message; Socket.IO event (event name, payload; json: true sends parsed JSON); gRPC client/bidi stream message (JSON object), end: true half-closes. {{vars}} are substituted. SSE is receive-only.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, message: { description: 'Text (WebSocket / Socket.IO) or JSON object (gRPC)', type: ['string', 'object'] }, event: { type: 'string', description: 'Socket.IO event name (default: the request\'s event, else "message")' }, json: { type: 'boolean', description: 'Socket.IO: send the message as parsed JSON' }, end: { type: 'boolean', description: 'gRPC: half-close the request stream' } }, required: ['sessionId'], additionalProperties: false } },
+  { name: 'stream_read', description: 'Read events (received, sent, open, close, error, info) from a stream session after a cursor (default: everything not yet read). waitMs waits for at least one new event. Secrets masked.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' }, after: { type: 'number', description: 'Return events with seq greater than this (nextCursor of a previous read)' }, waitMs: { type: 'number', description: 'Wait up to this long for a new event (max 30000)' }, max: { type: 'number', description: 'Most events to return (default 100)' } }, required: ['sessionId'], additionalProperties: false } },
+  { name: 'stream_close', description: 'Close a stream session and return any events not yet read.', inputSchema: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'], additionalProperties: false } },
+  { name: 'list_streams', description: 'List open stream sessions (state, unread events, idle expiry) and the session limits.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
 ];

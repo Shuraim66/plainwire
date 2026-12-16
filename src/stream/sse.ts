@@ -120,7 +120,8 @@ export class SseSession {
   }
 
   /** Resolves when the stream ends (closed by either side or failed). */
-  async connect(p: PreparedStream, maxRedirects = 10, followRedirects = true): Promise<void> {
+  /** `checkHop` (MCP host gate): called with every URL before it is fetched, the first included; a returned string refuses that hop. */
+  async connect(p: PreparedStream, maxRedirects = 10, followRedirects = true, checkHop?: (url: string) => string | undefined): Promise<void> {
     this.close();
     const redact = this.redactor.redact;
     const ctrl = new AbortController();
@@ -142,6 +143,8 @@ export class SseSession {
       } else if (!p.verifyTls) extra.dispatcher = await getInsecureDispatcher();
       let res: Response;
       for (let hop = 0; ; hop++) {
+        const refused = checkHop?.(url.toString());
+        if (refused) throw new Error(refused);
         res = await fetch(url, { method: 'GET', headers, redirect: 'manual', signal: ctrl.signal, ...extra } as RequestInit);
         const loc = res.headers.get('location');
         if (res.status < 300 || res.status > 399 || res.status === 304 || !loc || !followRedirects) break;

@@ -79,7 +79,7 @@ describe('MCP protocol', () => {
     inp.write(JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'nope' }) + '\nnot json\n');
     await new Promise((r) => setTimeout(r, 200));
     expect(lines[0]).toMatchObject({ id: 1, result: { protocolVersion: '2025-06-18', serverInfo: { name: 'plainwire' }, capabilities: { tools: {} } } });
-    expect(lines[1].result.tools.map((t: any) => t.name)).toEqual(['list_requests', 'get_environments', 'run_request', 'run_collection', 'import']);
+    expect(lines[1].result.tools.map((t: any) => t.name)).toEqual(['list_requests', 'get_environments', 'run_request', 'run_collection', 'import', 'open_stream', 'stream_send', 'stream_read', 'stream_close', 'list_streams']);
     expect(lines[2].result.isError).toBe(false);
     expect(lines[3].error.code).toBe(-32601);
     expect(lines[4].error.code).toBe(-32700);
@@ -97,7 +97,7 @@ describe('MCP protocol', () => {
     p.kill();
     const [a, b] = text.split('\n').filter(Boolean).map((l) => JSON.parse(l));
     expect(a.result.protocolVersion).toBe('2024-11-05');
-    expect(b.result.tools).toHaveLength(5);
+    expect(b.result.tools).toHaveLength(10);
   }, 20000);
 });
 
@@ -166,7 +166,7 @@ describe('MCP tools', () => {
     fs.unlinkSync(path.join(root, 'plainwire', 'linkdir'));
   });
   it('non-HTTP protocols are refused honestly; unknown env and unknown tool error', async () => {
-    expect((await call('run_request', { path: 'ws.json' })).json.error).toMatch(/websocket requests are not supported/);
+    expect((await call('run_request', { path: 'ws.json' })).json.error).toMatch(/websocket requests are not supported by run_request.*open_stream/);
     expect((await call('run_request', { path: 'users/get.json', environment: 'prod' })).json.error).toMatch(/Unknown environment/);
     expect((await call('nope')).isError).toBe(true);
   });

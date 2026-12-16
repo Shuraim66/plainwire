@@ -45,7 +45,7 @@ export class McpServer {
       case 'initialize': {
         const want = String(m.params?.protocolVersion ?? '');
         return reply({ protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[0], capabilities: { tools: { listChanged: false } }, serverInfo: SERVER_INFO,
-          instructions: 'Plainwire API requests in this workspace. Secrets are masked; only loopback and allowlisted hosts are contacted.' });
+          instructions: 'Plainwire API requests in this workspace. HTTP/GraphQL: run_request, run_collection. WebSocket, SSE, Socket.IO, gRPC: open_stream, then stream_send / stream_read / stream_close. Secrets are masked; only loopback and allowlisted hosts are contacted.' });
       }
       case 'ping': return reply({});
       case 'tools/list': return reply({ tools: TOOL_DEFS });
@@ -66,6 +66,9 @@ export class McpServer {
     let buf = '';
     let chain = Promise.resolve();
     input.setEncoding?.('utf8');
+    // Client went away: close every stream session so the process can exit.
+    input.on('end', () => this.tools.streams.disposeAll());
+    input.on('close', () => this.tools.streams.disposeAll());
     input.on('data', (chunk: string) => {
       buf += chunk;
       if (buf.length > 10 * 1024 * 1024) buf = '';
