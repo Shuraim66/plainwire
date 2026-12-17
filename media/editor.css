@@ -215,3 +215,5 @@ pre.script-logs { margin: 0; padding: 8px; white-space: pre-wrap; }
 .resp-tool.on { color: var(--fg); background: var(--hover); }
 .resp-body.nowrap .code-view { white-space: pre; overflow-x: auto; word-break: normal; }
 .resp-hdr-tools { margin-bottom: 4px; }
+/* Plain textarea fallbacks (no Monaco bundle) and pre-run inputs: same theme as other code fields. */
+.scripts .script-area { min-height: 160px; resize: vertical; font-family: var(--mono); font-size: var(--mfs); tab-size: 2; }

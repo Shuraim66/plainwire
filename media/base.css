@@ -43,6 +43,19 @@ body.vscode-light, body.vscode-high-contrast-light {
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: var(--fs)/1.45 var(--ui); }
 button, input, select, textarea { font: inherit; color: inherit; }
+/* Native controls follow the theme: dark scrollbars, checkboxes, date/number spinners and select popups. */
+:root { color-scheme: dark; }
+body.vscode-light, body.vscode-high-contrast-light { color-scheme: light; }
+/* Themed default for every text-like control, so none falls back to a white browser box.
+   :where() keeps specificity at zero: panel-specific rules (.t, .cell, .url, .field ...) still win. */
+:where(textarea, select, input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file], [type=button], [type=submit], [type=reset], [type=image], [type=hidden])) {
+  background: var(--input); color: var(--input-fg); border: 1px solid var(--input-border); border-radius: 2px; padding: 3px 6px;
+}
+:where(textarea, select, input):focus { border-color: var(--focus); outline: none; }
+:where(textarea, select, input):disabled { opacity: .6; cursor: not-allowed; }
+:where(input, textarea)::placeholder { color: var(--vscode-input-placeholderForeground, var(--muted)); }
+:where(select) option { background: var(--vscode-dropdown-background, var(--input)); color: var(--vscode-dropdown-foreground, var(--input-fg)); }
+:where(input[type=checkbox], input[type=radio]) { accent-color: var(--vscode-checkbox-background, var(--focus)); }
 .mono { font-family: var(--mono); font-size: var(--mfs); }
 .muted { color: var(--muted); }
 .warn { color: var(--warn); }

@@ -1,5 +1,7 @@
 # Changelog
 
+## Theme-aware form controls (unreleased)
+- Fixed: the WebSocket load **Message template** box (and any other unstyled text field, dropdown or textarea in Plainwire panels, such as plain-textarea script fallbacks and pre-run fields) showed as a white box in dark themes. All webview controls now use VS Code input/dropdown theme colors, native widgets follow the theme's light/dark color scheme, and disabled fields dim instead of turning white.
 ## WebSocket load test (unreleased)
 - **Load Test** on a WebSocket request (editor button and tree context menu): virtual users are connections, with the fixed, ramp, spike and peak profiles, a send interval, a message template (`{{vars}}`, `{{$uuid}}`, `{{$vu}}`, `{{$iteration}}`), and optional echo matching for latency.
 - Cards: connections, messages sent and received, msg/s, errors, disconnects and echo (or connect) p95. The live chart shows connections, sent and received msg/s, latency and error rate. Details list close codes and top errors. History, reopen and Compare work for WebSocket runs.

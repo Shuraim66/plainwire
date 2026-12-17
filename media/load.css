@@ -46,3 +46,6 @@ table.per-request td:not(:first-child), table.per-request th:not(:first-child) {
 .history-table tr.hist-row:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
 .history-table tr.hist-row.selected { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
 .viewing { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0; padding: 6px 10px; border-left: 3px solid var(--vscode-focusBorder); background: var(--vscode-textBlockQuote-background, rgba(128,128,128,.1)); }
+/* WebSocket message template: themed multi-line code field (no white box in dark themes). */
+.field textarea { width: 100%; box-sizing: border-box; min-height: 64px; resize: vertical; padding: 4px 6px; font-family: var(--mono); font-size: var(--mfs); tab-size: 2; background: var(--vscode-input-background, var(--input)); color: var(--vscode-input-foreground, var(--input-fg)); border: 1px solid var(--vscode-input-border, var(--input-border)); border-radius: 2px; }
+.field textarea:focus, .field input:focus, .field select:focus { border-color: var(--focus); outline: none; }
