@@ -1,5 +1,9 @@
 # Changelog
 
+## Scripts: pw.response.status is the number (unreleased)
+- `pw.response.status` is now the numeric status (`200`); the reason phrase moved to `pw.response.statusText` (`"OK"`); `pw.response.code` stays as an alias of `status`. **Breaking** for scripts that compared `pw.response.status` to a phrase: use `statusText`.
+- Postman import converts `pm.response.status` to `pw.response.statusText`; Postman export maps `pw.response.status` to `pm.response.code` and `statusText` to `pm.response.status`.
+- Clearer failures: `to.have.status` says `expected response status 500 to be 201` (not the whole response object), `to.have.header` names the header, and `equal`/`eql` note when a number is compared with the same string.
 ## Load test history reopens a run (unreleased)
 - Clicking a History row in the load test panel reopens the full result: summary cards, chart, per-request table, status counts and top failure reasons, with a Back to current run button. The newest 20 runs keep this detail in workspace storage (chart thinned to 300 points, 100 per-request rows, 50 status codes); older and previously saved runs open summary-only with a note.
 ## Load test: HTTP errors and failed checks counted apart (unreleased)

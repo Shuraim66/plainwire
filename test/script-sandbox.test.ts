@@ -29,6 +29,38 @@ describe('script sandbox: API', () => {
     expect(r.tests[5].error).toMatch(/expected 200 not to equal 200/);
     expect(r.set.id).toBe('7');
   });
+  it('pw.response.status is the number, statusText the phrase, code an alias', () => {
+    const r = runScript(`
+      pw.test('status num', () => pw.expect(pw.response.status).to.equal(200));
+      pw.test('status type', () => pw.expect(pw.response.status).to.be.a('number'));
+      pw.test('text', () => pw.expect(pw.response.statusText).to.equal('OK'));
+      pw.test('alias', () => pw.expect(pw.response.code).to.equal(pw.response.status));
+      pw.test('have.status', () => pw.response.to.have.status(200));
+      pw.test('expect().status', () => pw.expect(pw.response).to.have.status(200));`, post());
+    expect(r.tests.map((t) => [t.name, t.passed, t.error])).toEqual([
+      ['status num', true, undefined], ['status type', true, undefined], ['text', true, undefined], ['alias', true, undefined], ['have.status', true, undefined], ['expect().status', true, undefined]]);
+  });
+  it('status / header / type-mismatch failures say what they saw', () => {
+    const r = runScript(`
+      pw.test('s', () => pw.response.to.have.status(201));
+      pw.test('not s', () => pw.response.to.not.have.status(500));
+      pw.test('str', () => pw.response.to.have.status('200'));
+      pw.test('eqstr', () => pw.expect(pw.response.status).to.equal('200'));
+      pw.test('old', () => pw.expect(pw.response.status).to.equal('OK'));
+      pw.test('h', () => pw.response.to.have.header('X-Missing'));
+      pw.test('h ok', () => pw.response.to.have.header('content-type'));`, post('{}', 500));
+    const err = Object.fromEntries(r.tests.map((t) => [t.name, t.error ?? 'pass']));
+    expect(err.s).toBe('expected response status 500 to be 201');
+    expect(err['not s']).toBe('expected response status 500 not to be 500');
+    expect(err.str).toBe('expected response status 500 to be "200" (status is a number, e.g. 200)');
+    expect(err.eqstr).toBe('expected 500 to equal "200"');
+    expect(err.old).toBe('expected 500 to equal "OK"');
+    expect(err.h).toBe('expected response to have header "X-Missing"');
+    expect(err['h ok']).toBe('pass');
+    const t = runScript(`pw.test('t', () => pw.expect(pw.response.status).to.equal('200'));`, post());
+    expect(t.tests[0].error).toBe('expected 200 to equal "200" (one is a number and the other a string)');
+    expect(JSON.stringify(r.tests)).not.toContain('responseTime'); // no dump of the response object
+  });
   it('script error is reported, partial state kept', () => {
     const r = runScript(`pw.variables.set('a','1'); throw new Error('boom');`, pre());
     expect(r.ok).toBe(false);

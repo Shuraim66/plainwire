@@ -44,6 +44,7 @@ export function convertPmScript(src: string): PmConversion {
       if (!unsupported.includes(label)) unsupported.push(label);
     }
   }
-  const code = src.replace(/\bpm\.(?=[A-Za-z_$])/g, 'pw.');
+  // Postman's pm.response.status is the reason phrase ("OK"); pw.response.status is the number, statusText the phrase.
+  const code = src.replace(/\bpm\.response\.status\b/g, 'pm.response.statusText').replace(/\bpm\.(?=[A-Za-z_$])/g, 'pw.');
   return { code, unsupported };
 }

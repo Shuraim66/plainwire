@@ -75,10 +75,12 @@ const PRELUDE = String.raw`
   const show = (v) => { try { const s = typeof v === 'string' ? JSON.stringify(v) : JSON.stringify(v); return s === undefined ? String(v) : s.length > 120 ? s.slice(0, 120) + '...' : s; } catch (e) { return String(v); } };
   function expect(actual) {
     let neg = false;
+    // "expected 200 to equal "200"" reads like a bug in the checker: say the types differ.
+    const typeHint = (v) => (!neg && typeof actual !== typeof v && (typeof actual === 'number' || typeof v === 'number') && String(actual) === String(v) ? ' (one is a number and the other a string)' : '');
     const check = (cond, msg) => { if (neg ? cond : !cond) throw new Error('expected ' + show(actual) + (neg ? ' not ' : ' ') + msg); return chain; };
     const chain = {
-      equal: (v) => check(actual === v, 'to equal ' + show(v)),
-      eql: (v) => check(deepEq(actual, v), 'to deeply equal ' + show(v)),
+      equal: (v) => check(actual === v, 'to equal ' + show(v) + typeHint(v)),
+      eql: (v) => check(deepEq(actual, v), 'to deeply equal ' + show(v) + typeHint(v)),
       include: (v) => check(typeof actual === 'string' || Array.isArray(actual) ? actual.includes(v) : actual && typeof actual === 'object' && typeof v === 'object' ? Object.keys(v).every((k) => deepEq(actual[k], v[k])) : false, 'to include ' + show(v)),
       property: (...a) => check(actual !== null && actual !== undefined && Object.prototype.hasOwnProperty.call(Object(actual), a[0]) && (a.length < 2 || deepEq(actual[a[0]], a[1])), 'to have property ' + show(a[0])),
       above: (v) => check(actual > v, 'to be above ' + show(v)),
@@ -89,8 +91,17 @@ const PRELUDE = String.raw`
       lengthOf: (n) => check(actual !== null && actual !== undefined && actual.length === n, 'to have length ' + n),
       match: (re) => check(re instanceof RegExp && re.test(String(actual)), 'to match ' + String(re)),
       oneOf: (list) => check(Array.isArray(list) && list.includes(actual), 'to be one of ' + show(list)),
-      status: (code) => check(actual && actual.code === code, 'to have status ' + code),
-      header: (n) => check(actual && actual.headers && actual.headers.has(n), 'to have header ' + show(n)),
+      // Response-level checks name the status / header instead of dumping the whole response object.
+      status: (code) => {
+        const got = actual && typeof actual === 'object' ? actual.status : undefined;
+        if (neg ? got === code : got !== code) throw new Error(got === undefined ? 'expected a response to check the status of (use pw.response.to.have.status(' + show(code) + '))' : 'expected response status ' + show(got) + (neg ? ' not' : '') + ' to be ' + show(code) + (typeof code !== 'number' ? ' (status is a number, e.g. 200)' : ''));
+        return chain;
+      },
+      header: (n) => {
+        const has = !!(actual && actual.headers && actual.headers.has(n));
+        if (neg ? has : !has) throw new Error('expected response' + (neg ? ' not' : '') + ' to have header ' + show(n));
+        return chain;
+      },
     };
     chain.an = chain.a; chain.contain = chain.include; chain.eq = chain.equal; chain.deep = { equal: chain.eql }; chain.length = chain.lengthOf;
     Object.defineProperty(chain, 'not', { get() { neg = !neg; return chain; } });
@@ -121,7 +132,8 @@ const PRELUDE = String.raw`
     const r = input.response;
     let parsed; let parsedOk = false;
     pw.response = {
-      code: r.status, status: r.statusText, responseTime: r.timeMs, headers: headerList(r.headers),
+      // status is the numeric code (200); statusText the reason phrase ("OK"); code is kept as an alias of status.
+      status: r.status, statusText: r.statusText, code: r.status, responseTime: r.timeMs, headers: headerList(r.headers),
       text: () => r.body,
       json: () => { if (!parsedOk) { parsed = JSON.parse(r.body); parsedOk = true; } return parsed; },
     };

@@ -5,7 +5,16 @@ A request file can hold JavaScript in `"scripts": { "pre": "...", "post": "..." 
 ## API (`pw.*`, a subset of Postman's `pm.*`)
 - `pw.variables` / `pw.environment` / `pw.collectionVariables` / `pw.globals`: one store, with `get(name)`, `has(name)`, `set(name, value)`, `unset(name)` and `toObject()`. Reads see the merged variables: captured values, then the environment, then `.env`. Writes go to the session store, the same place as captures. They are kept in memory only and never written to environment files.
 - `pw.request`: `method`, `url`, `headers.get/has/toObject`, `body`. It is read-only. A pre-request script changes the request by setting variables that the request uses as `{{name}}`.
-- `pw.response` (post scripts only): `code`, `status`, `responseTime`, `headers.get/has/toObject`, `text()`, `json()` and `to.have.status(n)`.
+- `pw.response` (post scripts only): `status` (the numeric code, e.g. `200`), `statusText` (the reason phrase, e.g. `"OK"`), `code` (same as `status`, kept as an alias), `responseTime`, `headers.get/has/toObject`, `text()`, `json()`, `to.have.status(n)` and `to.have.header(name)`.
+
+  ```js
+  pw.test('created', () => pw.expect(pw.response.status).to.equal(201));
+  pw.test('reason', () => pw.expect(pw.response.statusText).to.equal('Created'));
+  pw.test('same check', () => pw.response.to.have.status(201));
+  ```
+
+  A failing check says what it saw: `expected response status 500 to be 201`, or `expected 200 to equal "200" (one is a number and the other a string)`.
+  Before this version `pw.response.status` was the reason phrase; scripts that compared it to `"OK"` should use `statusText`.
 - `pw.test(name, fn)`, and `pw.expect(v)` with a chai-style subset: `equal/eql/deep.equal`, `include/contain`, `property`, `a/an`, `above/below/least/most`, `lengthOf`, `match`, `oneOf`, `ok/true/false/null/undefined/exist/empty` and `not`.
 - `console.log` (also `info`, `warn`, `error`): up to 200 lines, redacted.
 
@@ -29,6 +38,6 @@ Only run scripts from collections you trust, the same way you would treat any co
 
 ## Postman import
 - Test scripts made up only of simple assertions still become declarative `expect` checks.
-- Every other pre-request or test script is converted from `pm.*` to `pw.*` and kept.
+- Every other pre-request or test script is converted from `pm.*` to `pw.*` and kept. Postman's `pm.response.status` is the reason phrase, so it becomes `pw.response.statusText`; `pm.response.code` stays `pw.response.code` (the number). Export to Postman maps them back (`pw.response.status` becomes `pm.response.code`).
 - The import report lists, for each request, every API that is not supported: `pm.sendRequest`, `pm.cookies`, `pm.iterationData`, `pm.execution`/`postman.setNextRequest`, `require()`, the sandbox libraries (CryptoJS, lodash and so on), timers, and the legacy `tests[]`/`responseBody`. Code is never dropped. Those lines fail with a clear error if they are reached.
 - Folder-level and collection-level scripts are not imported. The report says so.

@@ -83,8 +83,14 @@ function pmBody(r: ApiRequest): Record<string, unknown> | undefined {
   }
 }
 
-/** pw.* back to pm.* (pw is the pm subset under another name, see docs/SCRIPTING.md). */
-const toPm = (code: string) => code.replace(/\bpw\./g, 'pm.');
+/**
+ * pw.* back to pm.* (pw is the pm subset under another name, see docs/SCRIPTING.md).
+ * pw.response.status is the number (Postman: pm.response.code); pw.response.statusText the phrase (Postman: pm.response.status).
+ */
+export const toPm = (code: string) => code
+  .replace(/\bpw\.response\.status\b(?!Text)/g, 'pw.response.code')
+  .replace(/\bpw\.response\.statusText\b/g, 'pw.response.status')
+  .replace(/\bpw\./g, 'pm.');
 
 export function exportPostman(root: ExportFolder): ExportResult {
   const warnings: string[] = [];
