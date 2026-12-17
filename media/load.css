@@ -40,3 +40,9 @@ table.per-request td:not(:first-child), table.per-request th:not(:first-child) {
 .history { margin-top: 16px; }
 .history h3, .compare h3 { font-size: 13px; margin: 10px 0 4px; }
 .history-table td:nth-child(2), .history-table td:nth-child(3), .history-table td:nth-child(4) { text-align: left; }
+
+.history-table tr.hist-row { cursor: pointer; }
+.history-table tr.hist-row:hover, .history-table tr.hist-row:focus { background: var(--vscode-list-hoverBackground); outline: none; }
+.history-table tr.hist-row:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.history-table tr.hist-row.selected { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
+.viewing { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0; padding: 6px 10px; border-left: 3px solid var(--vscode-focusBorder); background: var(--vscode-textBlockQuote-background, rgba(128,128,128,.1)); }

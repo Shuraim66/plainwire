@@ -16,6 +16,9 @@
   let checkSeq = 0;
   let history = [];
   let compareIds = [];
+  // A History run opened in the panel: { id, entry, full }. `live` holds the current run's view meanwhile.
+  let viewing = null;
+  let live = null;
   let hoverIdx = -1;
   let geom = null;
   const saved = vscode.getState() || {};
@@ -128,6 +131,7 @@
         card('failed checks', r.failedCheckRate === undefined ? '-' : `${fmt(r.failedCheckRate * 100, 1)}%`, r.failedChecks ? 'warn' : 'ok'),
         card('p95', `${fmt(r.latencyMs.p95, 1)} ms`),
       ];
+      if (r.summaryOnly && r.thresholdPass !== undefined) out.push(card('p95 gate', r.thresholdPass ? 'PASS' : 'FAIL', r.thresholdPass ? 'ok pass' : 'bad fail'));
       if (r.threshold) out.push(card(`p95 <= ${r.threshold.p95ThresholdMs} ms`, r.threshold.pass ? 'PASS' : 'FAIL', r.threshold.pass ? 'ok pass' : 'bad fail'));
       return out;
     }
@@ -285,6 +289,9 @@
       note,
       error ? h('div', { class: 'error-box' }, error) : null,
       running ? h('p', { class: 'muted' }, `Running against ${origins.join(', ')}...`) : null,
+      viewing ? h('div', { class: 'viewing', id: 'viewing', role: 'status' },
+        h('span', null, `Saved run: ${viewing.entry.title} | ${when(viewing.entry.at)} | env ${viewing.entry.env || 'none'}`),
+        h('button', { class: 'btn2', id: 'hist-back', onclick: closeSaved }, live && (live.samples.length || live.report) ? 'Back to current run' : 'Close')) : null,
       h('div', { class: 'cards' }, summaryCards()),
       samples.length || running ? chartBox() : null,
       report ? reportDetails(report) : null,
@@ -297,6 +304,7 @@
   }
 
   function reportDetails(r) {
+    if (r.summaryOnly) return h('div', { class: 'details' }, h('p', { class: 'muted', id: 'summary-only' }, 'Only the summary was saved for this run (saved by an older version, or older than the 20 newest runs), so the chart, per-request table, status counts and top errors are not available.'));
     const status = Object.entries(r.status || {}).sort();
     const per = r.perRequest || [];
     return h('div', { class: 'details' },
@@ -326,14 +334,24 @@
     if (!history.length) return h('div', { class: 'history' }, h('h3', null, 'History'), h('p', { class: 'muted small' }, 'Finished runs are saved here (in VS Code workspace storage, not in your repo) so you can compare them.'));
     const sel = history.filter((e) => compareIds.includes(e.id));
     const toggle = (id, on) => { compareIds = on ? [...compareIds.filter((x) => x !== id), id].slice(-4) : compareIds.filter((x) => x !== id); render(); };
-    const rows = history.map((e) => h('tr', null,
+    const open = (e) => {
+      if (running) return;
+      vscode.postMessage({ type: 'openHistory', id: e.id });
+    };
+    const rows = history.map((e) => h('tr', {
+      class: 'hist-row' + (viewing && viewing.id === e.id ? ' selected' : ''), tabindex: running ? null : '0', 'data-id': e.id,
+      'aria-label': `Open run ${when(e.at)}`,
+      title: running ? 'Available when the current run ends' : e.hasDetail === false ? 'Open this run (summary only)' : 'Open this run: chart, per-request table, status counts, top errors',
+      onclick: (ev) => { if (!(ev.target instanceof HTMLInputElement)) open(e); },
+      onkeydown: (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && !(ev.target instanceof HTMLInputElement)) { ev.preventDefault(); open(e); } },
+    },
       h('td', null, h('input', { type: 'checkbox', 'aria-label': `Compare run ${when(e.at)}`, checked: compareIds.includes(e.id), onchange: (ev) => toggle(e.id, ev.target.checked) })),
       h('td', null, when(e.at)), h('td', { class: 'mono' }, e.title), h('td', null, `${profileName(e.profile)}, ${fmt(e.maxVus)} VUs, ${fmt(e.durationSeconds, 0)} s`),
       h('td', null, fmt(e.requests)), h('td', null, fmt(e.rps, 1)), h('td', null, fmt(e.latencyMs.mean, 1)), h('td', null, fmt(e.latencyMs.p95, 1)),
       h('td', { class: e.errorRate ? 'err' : '' }, pct(e.errorRate)), h('td', { class: e.failedCheckRate ? 'warn' : '' }, e.failedCheckRate === undefined ? '-' : pct(e.failedCheckRate)), h('td', null, e.thresholdPass === undefined ? '' : e.thresholdPass ? 'PASS' : 'FAIL')));
     return h('div', { class: 'history' },
       h('h3', null, 'History'),
-      h('p', { class: 'muted small' }, 'Tick up to 4 runs to compare them side by side.'),
+      h('p', { class: 'muted small' }, 'Click a run to open its chart and tables. Tick up to 4 runs to compare them side by side.'),
       h('table', { class: 'grid per-request history-table' },
         h('thead', null, h('tr', null, ['', 'When', 'Target', 'Profile', 'Requests', 'req/s', 'Avg ms', 'p95 ms', 'HTTP errors', 'Failed checks', 'p95 gate'].map((x) => h('th', null, x)))),
         h('tbody', null, rows)),
@@ -366,6 +384,35 @@
         h('tbody', null, metrics.map(([label, show, num]) => h('tr', null, h('td', null, label),
           sel.map((e, i) => h('td', null, show(e) + (i && num ? delta(num(e)[0], num(base)[0], num(e)[1]) : ''))))))));
   }
+  /** Show a saved run (or its summary) in place of the current one. */
+  function showSaved(entry, detail) {
+    if (running || !entry || typeof entry !== 'object') return;
+    if (!viewing) live = { samples, report, totalS };
+    const d = detail && typeof detail === 'object' && detail.report && Array.isArray(detail.samples) ? detail : null;
+    if (d) {
+      samples = d.samples.filter((x) => x && typeof x === 'object');
+      report = d.report;
+    } else {
+      samples = [];
+      const n = Number(entry.requests) || 0;
+      report = { summaryOnly: true, requests: n, rps: entry.rps, latencyMs: Object.assign({}, entry.latencyMs), errorRate: entry.errorRate, failedCheckRate: entry.failedCheckRate,
+        errors: Math.round((entry.errorRate || 0) * n), failedChecks: Math.round((entry.failedCheckRate || 0) * n), thresholdPass: entry.thresholdPass,
+        profile: entry.profile, maxVus: entry.maxVus, durationSeconds: entry.durationSeconds, stoppedByUser: entry.stoppedByUser };
+    }
+    totalS = samples.length ? samples[samples.length - 1].t : Number(entry.durationSeconds) || 10;
+    viewing = { id: String(entry.id), entry, full: !!d };
+    hoverIdx = -1;
+    error = '';
+    render();
+  }
+  function closeSaved() {
+    if (!viewing) return;
+    viewing = null;
+    if (live) { samples = live.samples; report = live.report; totalS = live.totalS; }
+    live = null;
+    hoverIdx = -1;
+    render();
+  }
   const profileName = (k) => (PROFILES.find((p) => p[0] === k) || ['', 'Fixed'])[1];
 
   function start() {
@@ -390,6 +437,7 @@
         paintValidation();
         break;
       case 'started':
+        viewing = null; live = null;
         running = true; samples = []; report = null; error = ''; totalS = Number(m.totalSeconds) || 10;
         origins = Array.isArray(m.origins) ? m.origins.map(String) : [];
         render();
@@ -400,7 +448,11 @@
       case 'history':
         history = Array.isArray(m.entries) ? m.entries.filter((e) => e && typeof e === 'object' && e.latencyMs) : [];
         compareIds = compareIds.filter((id) => history.some((e) => e.id === id));
+        if (viewing && !history.some((e) => e.id === viewing.id)) { closeSaved(); break; }
         render();
+        break;
+      case 'historyDetail':
+        showSaved(m.entry, m.detail);
         break;
       case 'report':
         running = false; report = m.report; render();

@@ -6,7 +6,7 @@ import * as vscode from 'vscode';
 import { LOAD_CAPS } from '../load/caps';
 import { highLoadWarning, LoadProfile, PROFILE_KINDS, ProfileKind, schedule, validateProfile } from '../load/profile';
 import { getActivityLog } from './editorPanel';
-import { LoadReport, needsConfirmation, runLoad, targetOrigins } from '../load/engine';
+import { LoadReport, LoadSample, needsConfirmation, runLoad, targetOrigins } from '../load/engine';
 import { RunItem } from '../runner/runner';
 import { sendRequest } from '../http/send';
 import { sessionRedactor } from '../security/redact';
@@ -14,7 +14,7 @@ import { isStreaming } from '../model/schema';
 import { EnvManager } from './env';
 import { uploadReader } from './uploads';
 import { nonce } from './util';
-import { historyEntry, pushHistory, validHistory } from '../load/history';
+import { historyEntry, historySummaries, pushHistory, validHistory } from '../load/history';
 
 const HISTORY_KEY = 'plainwire.loadHistory';
 import { loadCsp } from './csp';
@@ -47,6 +47,10 @@ export class LoadPanel {
       const runnable = this.items.filter((i) => i.request && !isStreaming(i.request)).length;
       this.post({ type: 'init', title: this.title, env: this.env.active ?? null, requests: runnable, skipped: this.items.length - runnable, caps: LOAD_CAPS });
       this.postHistory();
+    } else if (m.type === 'openHistory') {
+      const id = String((raw as { id?: unknown }).id ?? '');
+      const e = this.history().find((x) => x.id === id);
+      if (e) this.post({ type: 'historyDetail', id, entry: { ...e, detail: undefined }, detail: e.detail ?? null });
     } else if (m.type === 'deleteHistory') {
       const ids = Array.isArray((raw as { ids?: unknown }).ids) ? ((raw as { ids: unknown[] }).ids).map(String) : [];
       const all = (raw as { all?: unknown }).all === true;
@@ -69,7 +73,8 @@ export class LoadPanel {
   }
 
   private postHistory(): void {
-    this.post({ type: 'history', entries: this.history() });
+    // Summaries only; a run's chart and tables are sent when its row is opened.
+    this.post({ type: 'history', entries: historySummaries(this.history()) });
   }
 
   private async start(p: LoadProfile): Promise<void> {
@@ -102,13 +107,14 @@ export class LoadPanel {
     this.stopRequested = false;
     this.post({ type: 'started', totalSeconds: sched.totalSeconds, maxVus: sched.maxVus, origins: t.origins });
     let report: LoadReport;
+    const samples: LoadSample[] = [];
     try {
       report = await runLoad(this.items, {
         ...p, maps, send: sendRequest, allowedOrigins: t.origins,
         timeoutMs: vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000),
         redactor: sessionRedactor, readFile,
         shouldStop: () => this.stopRequested,
-        onSample: (s) => this.post({ type: 'sample', sample: s }),
+        onSample: (s) => { samples.push(s); this.post({ type: 'sample', sample: s }); },
       });
     } catch (e) {
       this.running = false;
@@ -118,10 +124,13 @@ export class LoadPanel {
     // One Activity entry per load run (not per request: a run can send up to 1,000,000).
     const first = this.items.find((i) => i.request && !isStreaming(i.request));
     if (first) void getActivityLog()?.add({ at: new Date().toISOString(), file: first.file, name: `Load: ${this.title} (${report.requests} requests, ${report.vus} VUs)`, method: 'LOAD', url: '', status: report.errors ? 0 : 200, timeMs: report.latencyMs.mean, error: report.errors + (report.failedChecks ?? 0) > 0, env: this.env.active ?? null, source: 'load' });
-    this.post({ type: 'report', report: { ...report, topErrors: report.topErrors.map((x) => ({ ...x, reason: sessionRedactor.redact(x.reason) })) } });
-    // Saved per workspace (VS Code workspace storage, not the repo) for History / Compare.
+    const shown: LoadReport = { ...report, topErrors: report.topErrors.map((x) => ({ ...x, reason: sessionRedactor.redact(x.reason) })) };
+    this.post({ type: 'report', report: shown });
+    // Saved per workspace (VS Code workspace storage, not the repo) for History / Compare, with the
+    // chart samples and tables (capped, newest LOAD_HISTORY_DETAIL_MAX runs) so a row can be reopened.
     if (report.requests > 0) {
-      await this.ctx.workspaceState.update(HISTORY_KEY, pushHistory(this.ctx.workspaceState.get(HISTORY_KEY), historyEntry(report, this.title, this.env.active ?? null, t.origins.map((o) => sessionRedactor.redact(o)))));
+      const entry = historyEntry(shown, this.title, this.env.active ?? null, t.origins.map((o) => sessionRedactor.redact(o)), new Date(), samples);
+      await this.ctx.workspaceState.update(HISTORY_KEY, pushHistory(this.ctx.workspaceState.get(HISTORY_KEY), entry));
       this.postHistory();
     }
   }

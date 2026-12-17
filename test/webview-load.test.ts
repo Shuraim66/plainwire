@@ -156,6 +156,48 @@ describe('load test panel webview', () => {
     expect(h.posted).toContainEqual({ type: 'deleteHistory', ids: ['a', 'b'] });
     await h.close();
   });
+  it('history: clicking a row opens the saved run (cards, chart, per-request, status, top errors); Back restores; summary-only rows degrade', async () => {
+    const h = await loadWebview('load.js');
+    await h.post({ type: 'init', title: 'o', env: null, requests: 1, skipped: 0, caps });
+    const lat = { min: 1, mean: 4, p50: 3, p90: 8, p95: 9, p99: 12, max: 20 };
+    const base = { at: '2026-12-17T10:00:00.000Z', title: 'orders', env: 'dev', origins: [], profile: 'fixed', maxVus: 2, durationSeconds: 2, requests: 100, rps: 50, errorRate: 0.1, latencyMs: lat, stoppedByUser: false };
+    await h.post({ type: 'history', entries: [{ ...base, id: 'full', hasDetail: true, failedCheckRate: 0.4 }, { ...base, id: 'old', hasDetail: false }] });
+    const rows = () => [...h.document.querySelectorAll('tr.hist-row')] as any[];
+    expect(rows().length).toBe(2);
+    rows()[0].click();
+    expect(h.posted).toContainEqual({ type: 'openHistory', id: 'full' });
+    // Ticking the checkbox does not open the row.
+    const n = h.posted.length;
+    const box = rows()[1].querySelector('input'); box.checked = true; box.dispatchEvent(new h.window.Event('change')); box.click();
+    expect(h.posted.slice(n).some((m: any) => m.type === 'openHistory')).toBe(false);
+    const report = { ...base, vus: 2, iterations: 50, targetRps: 0, errors: 10, failedChecks: 40, failedCheckRate: 0.4, status: { 200: 90, 503: 10 }, skipped: 0, stoppedAtRequestCap: false,
+      topErrors: [{ reason: 'status 503, expected 2xx', count: 10, kind: 'http' }], perRequest: [{ name: 'list', requests: 100, errors: 10, errorRate: 0.1, failedChecks: 40, failedCheckRate: 0.4, rps: 50, latencyMs: lat }] };
+    const samples = [{ t: 1, vus: 2, targetVus: 2, requests: 50, errors: 5, failedChecks: 20, rps: 50, p50: 3, p95: 9, avg: 4, min: 1, max: 12, p90: 8, p99: 11, errorRate: 0.1, failedCheckRate: 0.4 },
+      { t: 2, vus: 2, targetVus: 2, requests: 100, errors: 10, failedChecks: 40, rps: 50, p50: 3, p95: 9, avg: 4, min: 1, max: 12, p90: 8, p99: 11, errorRate: 0.1, failedCheckRate: 0.4 }];
+    await h.post({ type: 'historyDetail', id: 'full', entry: { ...base, id: 'full' }, detail: { report, samples } });
+    expect(h.document.getElementById('viewing')!.textContent).toContain('Saved run: orders');
+    const cards = [...h.document.querySelectorAll('.card')].map((c) => c.textContent);
+    expect(cards).toContain('10.0%HTTP error rate');
+    expect(cards).toContain('40.0%failed checks');
+    expect(h.document.getElementById('chart')).not.toBeNull();
+    expect(h.text()).toContain('503');
+    expect(h.text()).toContain('status 503, expected 2xx');
+    expect([...h.document.querySelectorAll('table.per-request tbody tr')][0].textContent).toContain('list');
+    expect(h.document.querySelector('tr.hist-row.selected')!.getAttribute('data-id')).toBe('full');
+    (h.document.getElementById('hist-back') as any).click();
+    expect(h.document.getElementById('viewing')).toBeNull();
+    expect(h.document.getElementById('chart')).toBeNull();
+    // Summary-only (older) row: cards from the summary, a note instead of the tables, no chart.
+    await h.post({ type: 'historyDetail', id: 'old', entry: { ...base, id: 'old', thresholdPass: false }, detail: null });
+    const c2 = [...h.document.querySelectorAll('.card')].map((c) => c.textContent);
+    expect(c2).toEqual(['100total requests', '50.0req/s', '4.0 msavg response', '10.0%HTTP error rate', '-failed checks', '9.0 msp95', 'FAILp95 gate']);
+    expect(h.document.getElementById('summary-only')!.textContent).toContain('Only the summary was saved');
+    expect(h.document.getElementById('chart')).toBeNull();
+    // Deleting the open run closes it.
+    await h.post({ type: 'history', entries: [{ ...base, id: 'full', hasDetail: true }] });
+    expect(h.document.getElementById('viewing')).toBeNull();
+    await h.close();
+  });
   it('CSP: nonce scripts only, no inline styles', () => {
     expect(loadCsp('vscode-resource:', 'N')).toBe("default-src 'none'; style-src vscode-resource:; script-src 'nonce-N'; img-src vscode-resource: data:;");
   });

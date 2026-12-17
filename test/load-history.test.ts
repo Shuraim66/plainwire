@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { historyEntry, pushHistory, validHistory } from '../src/load/history';
-import type { LoadReport } from '../src/load/engine';
+import { downsample, historyDetail, historyEntry, historySummaries, LOAD_DETAIL_MAX_SAMPLES, LOAD_HISTORY_DETAIL_MAX, pushHistory, validHistory } from '../src/load/history';
+import type { LoadReport, LoadSample } from '../src/load/engine';
 
 const report = { vus: 3, maxVus: 5, durationSeconds: 10, targetRps: 0, requests: 120, errors: 1, errorRate: 0.01, rps: 12, latencyMs: { mean: 4, min: 1, max: 9, p50: 3, p90: 7, p95: 8, p99: 9 }, status: {}, topErrors: [], skipped: 0, stoppedAtRequestCap: false, stoppedByUser: false, profile: 'ramp', iterations: 40, perRequest: [], threshold: { p95ThresholdMs: 10, p95Ms: 8, pass: true } } as unknown as LoadReport;
 
@@ -16,5 +16,42 @@ describe('load history', () => {
     const v = validHistory(list);
     expect(v.map((e) => e.title)).toEqual(['t4', 't3', 't2']);
     expect(validHistory('nope')).toEqual([]);
+  });
+  it('a run keeps its detail (report + samples) so its row can be reopened', () => {
+    const samples = Array.from({ length: 600 }, (_, i) => ({ t: i + 1, requests: (i + 1) * 10, errors: 0, failedChecks: i }) as unknown as LoadSample);
+    const full = { ...report, status: { 200: 100, 500: 20 }, perRequest: Array.from({ length: 150 }, (_, i) => ({ name: 'r' + i })), topErrors: [{ reason: 'x', count: 1, kind: 'check' }] } as unknown as LoadReport;
+    const e = historyEntry(full, 'orders', null, [], new Date(), samples);
+    expect(e.detail!.report.status).toEqual({ 200: 100, 500: 20 });
+    expect(e.detail!.report.topErrors).toEqual([{ reason: 'x', count: 1, kind: 'check' }]);
+    expect(e.detail!.report.perRequest.length).toBe(100);
+    expect(e.detail!.samples.length).toBe(LOAD_DETAIL_MAX_SAMPLES);
+    expect(e.detail!.samples[0].t).toBe(1);
+    expect(e.detail!.samples.at(-1)!.t).toBe(600); // the last (cumulative) point is kept
+    expect(JSON.stringify(e).length).toBeLessThan(200_000);
+    expect(historyEntry(report, 'o', null, []).detail).toBeUndefined();
+  });
+  it('downsample keeps short series whole and thins long ones evenly', () => {
+    expect(downsample([1, 2, 3], 5)).toEqual([1, 2, 3]);
+    expect(downsample([0, 1, 2, 3, 4, 5, 6, 7, 8], 3)).toEqual([0, 4, 8]);
+    expect(historyDetail(report, []).samples).toEqual([]);
+  });
+  it('only the newest runs keep detail; older rows become summary-only; summaries flag it', () => {
+    let list: unknown = [];
+    for (let i = 0; i < LOAD_HISTORY_DETAIL_MAX + 5; i++) list = pushHistory(list, historyEntry(report, 't' + i, null, [], new Date(), [{ t: 1 } as LoadSample]));
+    const v = validHistory(list);
+    expect(v.length).toBe(LOAD_HISTORY_DETAIL_MAX + 5);
+    expect(v.filter((e) => e.detail).length).toBe(LOAD_HISTORY_DETAIL_MAX);
+    expect(v[0].detail).toBeDefined();
+    expect(v.at(-1)!.detail).toBeUndefined();
+    const sums = historySummaries(v);
+    expect(sums[0]).toMatchObject({ hasDetail: true, title: v[0].title });
+    expect('detail' in sums[0]).toBe(false);
+    expect(sums.at(-1)!.hasDetail).toBe(false);
+  });
+  it('old summary-only rows and malformed detail stay listed without detail', () => {
+    const old = { id: 'o', at: '2026-12-01T00:00:00Z', title: 'old', latencyMs: { mean: 1 }, errorRate: 0.5 };
+    const bad = { ...old, id: 'b', detail: { report: 'nope', samples: 3 } };
+    const v = validHistory([old, bad]);
+    expect(v.map((e) => [e.id, e.detail])).toEqual([['o', undefined], ['b', undefined]]);
   });
 });
