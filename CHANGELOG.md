@@ -1,5 +1,9 @@
 # Changelog
 
+## Postman export URLs (unreleased)
+- Fixed: requests in an exported Postman collection showed no URL after importing it into Postman. The URL had only `raw`; it now also has `protocol`, `host`, `port`, `path`, `query`, `hash` and `variable`, the way Postman writes them (`{{baseUrl}}/branches` gives host `["{{baseUrl}}"]`, path `["branches"]`; `{{id}}` path params become `:id` with a variable). Query typed into the URL is listed in `query` too.
+- Postman import keeps a `#fragment` when the query is moved to the params table.
+- OpenAPI export: query typed into the URL (`{{baseUrl}}/items?page=1`) becomes a query parameter. The .http export was audited and already wrote URLs correctly.
 ## MCP stream_read cursor clamp (unreleased)
 - Fixed: `stream_read` with an `after` past the last event moved the session cursor beyond it, so the next events were skipped as already read, `unread` was wrong and `stream_close` returned no unread events. An out-of-range `after` is now clamped to the last event, reported as `cursorClamped`, and never moves the cursor. `stream_close` reports `unread` (and `unreadTruncated` if more than fit).
 ## Theme-aware form controls (unreleased)

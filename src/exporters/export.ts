@@ -42,14 +42,75 @@ function lossNotes(r: ApiRequest, target: string, warn: (m: string) => void, opt
 
 // ---------------------------------------------------------------- Postman
 
+/**
+ * Postman v2.1 URL object. Postman's importer builds the request URL from
+ * host/path (raw alone shows an empty URL), so all parts are filled:
+ *   {{baseUrl}}/branches/:id?x=1 -> host ["{{baseUrl}}"], path ["branches", ":id"], query, variable.
+ */
+/** Split on "/" except inside {{variables}}. */
+function splitOutsideVars(s: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  for (let i = 0; i < s.length; i++) {
+    if (s.startsWith('{{', i)) { const c = s.indexOf('}}', i); const end = c < 0 ? s.length : c + 2; cur += s.slice(i, end); i = end - 1; continue; }
+    if (s[i] === '/') { out.push(cur); cur = ''; } else cur += s[i];
+  }
+  out.push(cur);
+  return out;
+}
+
+export function pmUrlParts(full: string): { protocol?: string; host: string[]; port?: string; path: string[]; query: { key: string; value: string | null }[]; hash?: string } {
+  let rest = full.trim();
+  let hash: string | undefined;
+  const h = rest.indexOf('#');
+  if (h >= 0) { hash = rest.slice(h + 1); rest = rest.slice(0, h); }
+  const query: { key: string; value: string | null }[] = [];
+  const qi = rest.indexOf('?');
+  if (qi >= 0) {
+    for (const part of rest.slice(qi + 1).split('&').filter(Boolean)) {
+      const eq = part.indexOf('=');
+      query.push(eq >= 0 ? { key: part.slice(0, eq), value: part.slice(eq + 1) } : { key: part, value: null });
+    }
+    rest = rest.slice(0, qi);
+  }
+  let protocol: string | undefined;
+  const pm = /^([A-Za-z][A-Za-z0-9+.-]*):\/\//.exec(rest);
+  if (pm) { protocol = pm[1]; rest = rest.slice(pm[0].length); }
+  // Authority ends at the first "/" outside a {{variable}}.
+  let i = 0;
+  for (; i < rest.length; i++) {
+    if (rest.startsWith('{{', i)) { const c = rest.indexOf('}}', i); if (c < 0) { i = rest.length; break; } i = c + 1; continue; }
+    if (rest[i] === '/') break;
+  }
+  let authority = rest.slice(0, i);
+  const pathStr = rest.slice(i + 1);
+  let port: string | undefined;
+  const portM = /:(\d+|\{\{[^}]+\}\})$/.exec(authority);
+  if (portM && !authority.startsWith('[')) { port = portM[1]; authority = authority.slice(0, -portM[0].length); }
+  else if (/^\[.*\]:(\d+)$/.test(authority)) { port = authority.replace(/^.*\]:/, ''); authority = authority.replace(/:\d+$/, ''); }
+  // A host made only of a {{variable}} stays one element; a DNS name splits on dots like Postman does.
+  const host = !authority ? [] : /\{\{/.test(authority) || authority.startsWith('[') ? [authority] : authority.split('.');
+  const path = i < rest.length ? splitOutsideVars(pathStr) : [];
+  return { ...(protocol ? { protocol } : {}), host, ...(port ? { port } : {}), path, query, ...(hash !== undefined ? { hash } : {}) };
+}
+
 function pmUrl(r: ApiRequest): Record<string, unknown> {
   const pp = pathParamNames(r);
   // Plainwire {{id}} path params -> Postman :id path variables.
   const url = r.url.replace(/\{\{\s*([^}\s]+)\s*\}\}/g, (all, n: string) => (pp.has(n) ? `:${n}` : all));
   const q = r.params.filter((p) => p.name);
   const qs = q.filter(on).map((p) => `${p.name}${p.value !== '' ? '=' + p.value : ''}`).join('&');
-  const out: Record<string, unknown> = { raw: url + (qs ? (url.includes('?') ? '&' : '?') + qs : '') };
-  if (q.length) out.query = q.map((p) => ({ key: p.name, value: p.value, ...(on(p) ? {} : { disabled: true }) }));
+  const raw = url + (qs ? (url.includes('?') ? '&' : '?') + qs : '');
+  const parts = pmUrlParts(url);
+  const out: Record<string, unknown> = { raw };
+  if (parts.protocol) out.protocol = parts.protocol;
+  out.host = parts.host;
+  if (parts.port) out.port = parts.port;
+  out.path = parts.path;
+  // Query typed into the URL itself, then the params table.
+  const query = [...parts.query, ...q.map((p) => ({ key: p.name, value: p.value, ...(on(p) ? {} : { disabled: true }) }))];
+  if (query.length) out.query = query;
+  if (parts.hash !== undefined) out.hash = parts.hash;
   if (r.pathParams?.length) out.variable = r.pathParams.map((p) => ({ key: p.name, value: p.value }));
   return out;
 }
@@ -177,7 +238,9 @@ export function exportOpenApi(root: ExportFolder, vars: Record<string, string> =
     const params: unknown[] = [];
     const ppv = new Map((r.pathParams ?? []).map((p) => [p.name, p.value]));
     for (const n of pathParams) params.push({ name: n, in: 'path', required: true, schema: { type: 'string' }, ...(ppv.get(n) ? { example: ppv.get(n) } : {}) });
-    for (const q of r.params.filter((p) => p.name)) params.push({ name: q.name, in: 'query', required: false, schema: { type: 'string' }, ...(q.value && !q.value.includes('{{') ? { example: q.value } : {}) });
+    // Query typed into the URL itself (e.g. {{baseUrl}}/items?page=1) is a parameter too.
+    const urlQuery = (/\?([^#]*)/.exec(r.url)?.[1] ?? '').split('&').filter(Boolean).map((kv) => { const i = kv.indexOf('='); return { name: i >= 0 ? kv.slice(0, i) : kv, value: i >= 0 ? kv.slice(i + 1) : '' }; });
+    for (const q of [...urlQuery, ...r.params].filter((p, i, a) => p.name && a.findIndex((x) => x.name === p.name) === i)) params.push({ name: q.name, in: 'query', required: false, schema: { type: 'string' }, ...(q.value && !q.value.includes('{{') ? { example: q.value } : {}) });
     for (const h of r.headers.filter((x) => x.name && !/^(authorization|content-type|accept|cookie)$/i.test(x.name))) params.push({ name: h.name, in: 'header', required: false, schema: { type: 'string' } });
     const op: Record<string, unknown> = { operationId: opId, summary: r.name };
     if (trail.length) op.tags = [trail.join('/')];

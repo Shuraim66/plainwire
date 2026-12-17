@@ -164,8 +164,9 @@ function parseUrl(u: Any): { url: string; params: KeyValue[]; pathVars: KeyValue
   const pathVars = kvFromPostman(u.variable);
   let url = raw;
   if (params.length) {
+    // Drop the query (it comes from the query array) but keep a #fragment.
     const q = url.indexOf('?');
-    if (q >= 0) url = url.slice(0, q);
+    if (q >= 0) { const h = url.indexOf('#', q); url = url.slice(0, q) + (h >= 0 ? url.slice(h) : ''); }
   }
   return { url, params, pathVars };
 }
