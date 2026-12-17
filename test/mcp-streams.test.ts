@@ -254,6 +254,65 @@ describe('MCP streaming: WebSocket', () => {
   });
 });
 
+describe('MCP streaming: stream_send JSON messages', () => {
+  it('WebSocket: object / array / json param are serialized; Bets-style {"action":"subscribe"} echoes as JSON text', async () => {
+    const c = caller(mk());
+    const o = await c('open_stream', { path: 'rt/ws.json' });
+    const id = o.json.sessionId;
+    const r1 = await c('stream_send', { sessionId: id, message: { action: 'subscribe', channel: 'odds' } });
+    expect(r1.isError).toBe(false);
+    expect(r1.json.sent).toBe(true);
+    await c('stream_send', { sessionId: id, message: [1, 'two'] });
+    await c('stream_send', { sessionId: id, json: { action: 'unsubscribe', at: '{{http}}' } });
+    const all = await readUntil(c, id, (a) => /echo {"action":"unsubscribe"/.test(texts(a)));
+    const t = texts(all);
+    expect(t).toContain('echo {"action":"subscribe","channel":"odds"}');
+    expect(t).toContain('echo [1,"two"]');
+    expect(t).toContain(`echo {"action":"unsubscribe","at":"${httpBase}"}`);
+    await c('stream_close', { sessionId: id });
+  });
+
+  it('secret variables refused in object values (nested) and in the json param; bad shapes rejected', async () => {
+    const c = caller(mk());
+    const o = await c('open_stream', { path: 'rt/ws.json' });
+    const id = o.json.sessionId;
+    expect((await c('stream_send', { sessionId: id, message: { action: 'auth', token: '{{TOKEN}}' } })).json.error).toMatch(/\{\{TOKEN\}\} is a secret/);
+    expect((await c('stream_send', { sessionId: id, message: { a: { b: ['{{MSG_SECRET}}'] } } })).json.error).toMatch(/is a secret/);
+    expect((await c('stream_send', { sessionId: id, json: { p: '{{password}}' } })).json.error).toMatch(/is a secret/);
+    expect((await c('stream_send', { sessionId: id, message: 'x', json: { a: 1 } })).json.error).toMatch(/not both/);
+    expect((await c('stream_send', { sessionId: id, message: 5 })).json.error).toMatch(/string, a JSON object or a JSON array/);
+    expect((await c('stream_send', { sessionId: id, message: 'x', json: true })).json.error).toMatch(/only for Socket\.IO/);
+    expect((await c('stream_send', { sessionId: id, json: 'x' })).json.error).toMatch(/json must be/);
+    await c('stream_close', { sessionId: id });
+  });
+
+  it('Socket.IO: object message / json param sent as JSON payload; arrays too', async () => {
+    const c = caller(mk());
+    const o = await c('open_stream', { path: 'rt/sio.json', waitMs: 3000 });
+    const id = o.json.sessionId;
+    expect((await c('stream_send', { sessionId: id, event: 'ping2', message: { action: 'subscribe' } })).json.sent).toBe(true);
+    expect((await c('stream_send', { sessionId: id, event: 'ping2', json: ['a', 2] })).json.sent).toBe(true);
+    expect((await c('stream_send', { sessionId: id, event: 'ping2', json: { k: '{{TOKEN}}' } })).json.error).toMatch(/is a secret/);
+    const e = await readUntil(c, id, (a) => a.filter((x) => x.event === 'echo').length >= 2);
+    const echoes = e.filter((x) => x.event === 'echo').map((x) => x.text).join('\n');
+    expect(echoes).toMatch(/"action":\s*"subscribe"/);
+    expect(echoes).toMatch(/\[\s*"a",\s*2\s*\]/);
+    await c('stream_close', { sessionId: id });
+  });
+
+  it('gRPC: json param works as the message; arrays refused', async () => {
+    const c = caller(mk());
+    const o = await c('open_stream', { path: 'rt/g-client.json', waitMs: 3000 });
+    const id = o.json.sessionId;
+    expect((await c('stream_send', { sessionId: id, json: { to: 2 } })).json.sent).toBe(true);
+    expect((await c('stream_send', { sessionId: id, message: [1] })).json.error).toMatch(/arrays are not request messages/);
+    expect((await c('stream_send', { sessionId: id, json: { to: '{{TOKEN}}' } })).json.error).toMatch(/is a secret/);
+    await c('stream_send', { sessionId: id, message: { to: 3 }, end: true });
+    const all = await readUntil(c, id, (a) => /status OK/.test(texts(a)));
+    expect(texts(all)).toMatch(/sum 6/);
+  });
+});
+
 describe('MCP streaming: path containment', () => {
   it('refuses paths outside the requests folder, absolute paths, environments.json, symlinks out, and HTTP requests', async () => {
     const c = caller(mk());

@@ -390,7 +390,7 @@ export class StreamManager {
     if (override === undefined) raw = req.body.type === 'json' ? (req.body.content ?? '').trim() || '{}' : '{}';
     else if (typeof override === 'string') raw = override;
     else if (override && typeof override === 'object' && !Array.isArray(override)) raw = JSON.stringify(override);
-    else throw new StreamError('message must be a JSON object (or a JSON object string).');
+    else throw new StreamError('gRPC message must be a JSON object (or a JSON object string); arrays are not request messages.');
     if (Buffer.byteLength(raw) > this.limits.maxSendBytes) throw new StreamError(`message is larger than ${this.limits.maxSendBytes} bytes.`);
     if (override !== undefined) this.refuseSecretVars(raw, maps);
     const sub = substitute(raw, ...maps);
@@ -440,6 +440,18 @@ export class StreamManager {
   async send(args: { sessionId?: unknown; message?: unknown; event?: unknown; json?: unknown; end?: unknown }) {
     const s = this.get(args.sessionId);
     const before = s.seq;
+    // `json` may carry the message itself (object / array), as an alternative to `message`.
+    let jsonFlag: boolean | undefined;
+    if (args.json !== undefined && args.json !== null && typeof args.json === 'object') {
+      if (args.message !== undefined) throw new StreamError('Pass either message or a json object/array, not both.');
+      args = { ...args, message: args.json };
+      jsonFlag = true;
+    } else if (args.json !== undefined && typeof args.json !== 'boolean') {
+      throw new StreamError('json must be a boolean (Socket.IO: parse message as JSON) or the message as a JSON object/array.');
+    } else jsonFlag = args.json as boolean | undefined;
+    if (args.message !== undefined && typeof args.message !== 'string' && (args.message === null || typeof args.message !== 'object')) {
+      throw new StreamError('message must be a string, a JSON object or a JSON array.');
+    }
     if (s.protocol === 'sse') throw new StreamError('SSE streams are receive-only; nothing can be sent.');
     if (s.state !== 'open') throw new StreamError(`Not sent: the stream is ${s.state}.`);
     if (s.protocol === 'grpc') {
@@ -457,8 +469,9 @@ export class StreamManager {
     } else {
       if (args.end !== undefined) throw new StreamError('end is only for gRPC client / bidi streams.');
       let text: string;
+      const structured = args.message !== undefined && typeof args.message === 'object';
       if (typeof args.message === 'string') text = args.message;
-      else if (args.message !== undefined && s.protocol === 'socketio') text = JSON.stringify(args.message);
+      else if (structured) text = JSON.stringify(args.message);
       else if (args.message === undefined && s.protocol === 'socketio') text = '';
       else throw new StreamError('message (a string) is required.');
       if (Buffer.byteLength(text) > this.limits.maxSendBytes) throw new StreamError(`message is larger than ${this.limits.maxSendBytes} bytes.`);
@@ -472,14 +485,14 @@ export class StreamManager {
       // Secret-looking variables used in the message are masked in every event.
       registerStreamSecrets({ ...s.req, body: { type: 'text', content: text + ' ' + evName } }, s.maps, [], this.host.redactor);
       if (s.protocol === 'websocket') {
-        if (args.event !== undefined || args.json !== undefined) throw new StreamError('event / json are only for Socket.IO.');
+        if (args.event !== undefined || typeof args.json === 'boolean') throw new StreamError('event and json: true/false are only for Socket.IO (pass an object as message, or json: {...}, to send JSON text).');
         const err = s.ws!.send(r.text);
         if (err) throw new StreamError(err);
       } else {
         const { checkEventName, emitPayload } = await import('../stream/socketio');
         const bad = checkEventName(ev.text);
         if (bad) throw new StreamError(bad);
-        const json = args.json === undefined ? typeof args.message === 'object' && args.message !== null : args.json === true;
+        const json = jsonFlag === undefined ? structured : jsonFlag;
         const payload = r.text === '' && args.message === undefined ? { ok: true as const, value: undefined } : emitPayload(r.text, json);
         if (!payload.ok) throw new StreamError(payload.error);
         const err = s.sio!.emit(ev.text, payload.value);

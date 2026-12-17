@@ -1,5 +1,8 @@
 # Changelog
 
+## MCP stream_send accepts JSON (unreleased)
+- `stream_send` `message` may be a string or a JSON object/array (e.g. `{"action":"subscribe"}`); `json: {...}` works as an alias. Objects are serialized to JSON text for WebSocket, sent as a JSON payload for Socket.IO and used as the gRPC request message (arrays are refused for gRPC). Previously a WebSocket object message failed with "message (a string) is required".
+- Secret `{{variables}}` are refused in object values too (checked on the serialized form).
 ## Stream timeline shows what was received (unreleased)
 - WebSocket, SSE, Socket.IO, gRPC and GraphQL subscription timelines in your own request panel show incoming messages, SSE event names and ids, response headers, gRPC response metadata and trailers, and server close reasons as received, the same rule as the HTTP response panel.
 - Messages you send (WebSocket Send, Socket.IO Emit, gRPC Invoke and Send) are shown as typed. Only the values of secret-named `{{variables}}` they use are masked, so a value you typed yourself is no longer hidden.
