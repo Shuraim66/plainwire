@@ -21,7 +21,7 @@ import type { PreRunState } from '../prerun/prerun';
 import { preRunSummary } from '../runner/runner';
 import { authCodeOptions } from './authCodeHost';
 import { sessionTokenCache } from '../auth/oauth2';
-import { sessionRedactor } from '../security/redact';
+import { sessionRedactor, StreamDisplay } from '../security/redact';
 import { AssertionCheck } from '../assert/evaluate';
 import { EnvManager } from './env';
 import { nonce } from './util';
@@ -33,7 +33,7 @@ import { ActivityLog } from './activityView';
 import { describeVars, unresolvedLine } from '../model/varTokens';
 import { isStreaming } from '../model/schema';
 import { substitute, VarMap } from '../model/variables';
-import { prepareStream, registerStreamSecrets } from '../stream/prepare';
+import { prepareStream, registerStreamSecrets, typedMessageMask } from '../stream/prepare';
 import { StreamState, TimelineEvent, WsSession } from '../stream/websocket';
 import { GqlWsSession } from '../stream/graphqlWs';
 import { SseSession } from '../stream/sse';
@@ -42,6 +42,12 @@ import type { GrpcSession } from '../grpc/session';
 const grpcLib = () => import('../grpc/session');
 const sioLib = () => import('../stream/socketio');
 import { TLS_OFF_WARNING } from '../auth/execute';
+
+/**
+ * The user's own request panel shows incoming stream messages, response headers/metadata and close
+ * reasons as received (same rule as the HTTP response panel). MCP sessions never set this.
+ */
+const OWN_PANEL: StreamDisplay = { unmaskIncoming: true };
 
 /** Timeline entries kept per editor (memory only, oldest dropped first). */
 const MAX_TIMELINE = 2000;
@@ -550,7 +556,7 @@ export class RequestPanel {
     this.gqlWs = new GqlWsSession(sessionRedactor, {
       onEvent: (e) => this.pushEvent(e),
       onState: (st, info) => { logGql(st); this.streamState = st; if (info?.protocol) this.streamInfo.protocol = info.protocol; this.postStreamState(); },
-    });
+    }, OWN_PANEL);
     this.gqlWs.start(prep.value, { query: q.text, ...(variables ? { variables } : {}) });
   }
 
@@ -637,17 +643,17 @@ export class RequestPanel {
       this.sse?.dispose();
       this.grpc?.dispose();
       const { SioSession } = await sioLib();
-      this.sio = new SioSession(sessionRedactor, handlers);
+      this.sio = new SioSession(sessionRedactor, handlers, OWN_PANEL);
       this.sio.connect(p, req.socketio);
     } else if (kind === 'websocket') {
       this.sse?.dispose();
       this.ws?.dispose();
-      this.ws = new WsSession(sessionRedactor, handlers);
+      this.ws = new WsSession(sessionRedactor, handlers, OWN_PANEL);
       this.ws.connect(p);
     } else {
       this.ws?.dispose();
       this.sse?.dispose();
-      this.sse = new SseSession(sessionRedactor, handlers);
+      this.sse = new SseSession(sessionRedactor, handlers, OWN_PANEL);
       const st = req.settings ?? {};
       void this.sse.connect(p, st.maxRedirects ?? 10, st.followRedirects !== false);
     }
@@ -722,8 +728,8 @@ export class RequestPanel {
         if (info?.protocol) this.streamInfo.protocol = info.protocol;
         this.postStreamState();
       },
-    });
-    this.grpc.start(s.target, s.creds, m.value, message as Record<string, unknown>, s.md, p.timeoutMs, g.compression);
+    }, OWN_PANEL);
+    this.grpc.start(s.target, s.creds, m.value, message as Record<string, unknown>, s.md, p.timeoutMs, g.compression, typedMessageMask([raw], maps));
   }
 
   /** grpc.health.v1 Check against the request's target, with the same host / certificate confirmations as Invoke. */
@@ -818,7 +824,8 @@ export class RequestPanel {
       }
     })();
     if (req) registerStreamSecrets({ ...req, body: { type: 'text', content: text } }, maps, [], sessionRedactor);
-    const err = this.ws.send(r.text);
+    // The timeline shows the message as typed; only secret variables it used are masked.
+    const err = this.ws.send(r.text, typedMessageMask([text], maps));
     if (err) void this.panel.webview.postMessage({ type: 'error', message: err });
   }
 
@@ -844,7 +851,7 @@ export class RequestPanel {
       }
     })();
     if (req) registerStreamSecrets({ ...req, body: { type: 'text', content: text } }, maps, [], sessionRedactor);
-    const err = this.sio.emit(ev.text, payload.value);
+    const err = this.sio.emit(ev.text, payload.value, typedMessageMask([event, text], maps));
     if (err) fail(err);
   }
 
@@ -895,7 +902,7 @@ export class RequestPanel {
         let msg: unknown;
         try { msg = JSON.parse(sub.text); } catch (e) { fail(`Not sent: the message is not valid JSON (${(e as Error).message}).`); break; }
         if (!msg || typeof msg !== 'object' || Array.isArray(msg)) { fail('Not sent: the message must be a JSON object.'); break; }
-        const e = this.grpc.write(msg as Record<string, unknown>);
+        const e = this.grpc.write(msg as Record<string, unknown>, typedMessageMask([String(m.text ?? '')], this.grpcMaps));
         if (e) fail(e);
         break;
       }

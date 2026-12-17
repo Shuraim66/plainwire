@@ -227,3 +227,25 @@ describe('SioSession against a local socket.io server', () => {
     expect(events[0].text).toMatch(/Unsupported URL scheme/);
   });
 });
+
+describe('socket.io own panel (unmaskIncoming)', () => {
+  it('received events as received; default masks them', async () => {
+    for (const unmaskIncoming of [true, false]) {
+      const red = new Redactor();
+      red.add(SECRET);
+      const events: TimelineEvent[] = [];
+      const states: StreamState[] = [];
+      const s = new SioSession(red, { onEvent: (e) => events.push(e), onState: (st) => states.push(st) }, { unmaskIncoming });
+      s.connect(prepared(`http://127.0.0.1:${port}/?room=r1`), { path: '/rt/socket.io' });
+      await until(() => events.some((e) => e.kind === 'received' && e.event === 'welcome'));
+      const w = events.find((e) => e.event === 'welcome')!.text;
+      expect(w).toContain(unmaskIncoming ? SECRET : '<masked>');
+      // Typed literal text stays plain with the editor's mask (no secret variables used).
+      s.emit('say', `typed ${SECRET}`, (x) => x);
+      await until(() => events.some((e) => e.kind === 'sent'));
+      expect(events.find((e) => e.kind === 'sent')!.text).toBe(JSON.stringify(`typed ${SECRET}`));
+      s.close();
+      await until(() => states.at(-1) === 'closed');
+    }
+  });
+});

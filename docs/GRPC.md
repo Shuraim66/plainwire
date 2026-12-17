@@ -38,7 +38,7 @@
 - **Calls:** unary, server streaming, client streaming and bidirectional streaming. For client and bidi streaming, Invoke opens the call and sends the Message tab content as the first message. While the call is open, **Send** (or Ctrl+Enter) sends the current Message content as the next message, and **End stream** half-closes the request stream so the server can finish. Cancel aborts the call.
 - **Timeline:**
   - the request message;
-  - response headers (metadata; sensitive names masked);
+  - response headers (metadata, shown as received in your panel; masked in MCP results);
   - every response message (proto3 JSON: int64 as strings, enums by name, defaults included);
   - the final status (`status OK (0)`, or the name and code plus details), and trailers.
 - **Validation:** before the call, fields the message type does not have, invalid enum names and protobufjs verify errors are shown as warnings. They do not block the call: protobufjs ignores unknown fields when encoding.

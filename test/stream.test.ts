@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { AddressInfo } from 'node:net';
 import { WebSocketServer } from 'ws';
 import { ApiRequest, newStreamRequest, parseRequest, serializeRequest } from '../src/model/schema';
-import { prepareStream, PreparedStream } from '../src/stream/prepare';
+import { prepareStream, PreparedStream, typedMessageMask } from '../src/stream/prepare';
 import { describeClose, StreamState, TimelineEvent, WsSession } from '../src/stream/websocket';
 import { SseParser, SseSession } from '../src/stream/sse';
 import { Redactor, REDACTED } from '../src/security/redact';
@@ -267,6 +267,45 @@ describe('WebSocket session (local server)', () => {
     expect(hs).toMatch(/upgrade: websocket/i);
     expect(hs).toMatch(/Handshake 101/);
     s.dispose();
+  });
+
+  it('own panel (unmaskIncoming): incoming frames as received; typed text plain; secret variables and handshake request still masked', async () => {
+    const c = collector();
+    const red = new Redactor();
+    const maps = [{ apiToken: SECRET }];
+    const s = new WsSession(red, c.h, { unmaskIncoming: true });
+    s.connect(await prep(wsReq(`${wsBase}/private`, { auth: { type: 'bearer', token: '{{apiToken}}' } }), maps, red));
+    await c.until(() => c.states.includes('open'));
+    s.send('whoami', typedMessageMask(['whoami'], maps));
+    s.send(`I typed ${SECRET} myself`, typedMessageMask([`I typed ${SECRET} myself`], maps));
+    s.send(`var ${SECRET}`, typedMessageMask(['var {{apiToken}}'], maps));
+    await c.until(() => c.events.filter((e) => e.kind === 'received').length === 3);
+    const recv = c.events.filter((e) => e.kind === 'received').map((e) => e.text);
+    expect(recv[0]).toBe(`you sent auth Bearer ${SECRET}`);
+    expect(recv[1]).toBe(`echo:I typed ${SECRET} myself`);
+    const sent = c.events.filter((e) => e.kind === 'sent').map((e) => e.text);
+    expect(sent).toEqual(['whoami', `I typed ${SECRET} myself`, `var ${REDACTED}`]);
+    const hs = c.events.find((e) => e.kind === 'info' && /Handshake request/.test(e.text))!.text;
+    expect(hs.split('Handshake 101')[0]).not.toContain(SECRET);
+    // Errors stay masked.
+    s.send('close-me');
+    await c.until(() => c.states.at(-1) === 'closed');
+    expect(c.events.find((e) => e.kind === 'close')!.text).toContain('bye from server');
+    s.dispose();
+  });
+
+  it('SSE own panel shows event data as received; default (MCP) masks it', async () => {
+    for (const unmaskIncoming of [true, false]) {
+      const c = collector();
+      const red = new Redactor();
+      red.add(SECRET);
+      const s = new SseSession(red, c.h, { unmaskIncoming });
+      void s.connect(await prep({ ...newStreamRequest('e', 'sse', `${sseBase}/events`) }, [], red));
+      await c.until(() => c.events.some((e) => e.kind === 'event' && e.event === 'tick'));
+      const tick = c.events.find((e) => e.event === 'tick')!.text;
+      expect(tick).toBe(`{"n":2,\n"token":"${unmaskIncoming ? SECRET : REDACTED}"}`);
+      s.close();
+    }
   });
 
   it('shows a refused upgrade (401) with status, never connects', async () => {

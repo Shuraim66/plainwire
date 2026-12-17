@@ -44,3 +44,13 @@ describe('response panel is not secret-masked', () => {
     for (const p of ['mcp/tools.ts', 'mcp/streams.ts', 'runner/runner.ts', 'runner/htmlReport.ts']) expect(src(p)).not.toMatch(/keepRaw|rawResponse/);
   });
 });
+
+describe('stream timeline unmasking stays in the user panel', () => {
+  it('only the editor panel turns on unmaskIncoming; MCP stream sessions never do', () => {
+    const src = (p: string) => fs.readFileSync(path.join(__dirname, '..', 'src', p), 'utf8');
+    const ed = src('ui/editorPanel.ts');
+    expect(ed).toMatch(/const OWN_PANEL: StreamDisplay = \{ unmaskIncoming: true \}/);
+    expect(ed.match(/OWN_PANEL\)/g)?.length).toBe(5); // ws, sse, socket.io, grpc, graphql-ws
+    for (const p of ['mcp/tools.ts', 'mcp/streams.ts', 'runner/runner.ts', 'runner/htmlReport.ts']) expect(src(p)).not.toMatch(/unmaskIncoming|OWN_PANEL|typedMessageMask/);
+  });
+});

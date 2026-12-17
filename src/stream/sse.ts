@@ -9,7 +9,7 @@
  */
 import { checkScheme, friendlyNetworkError, getInsecureDispatcher, proxyConfigured, proxyDispatcher, redirectHop } from '../http/send';
 import { getProxyConfig, proxyFor } from '../http/proxy';
-import { Redactor } from '../security/redact';
+import { Redactor, StreamDisplay } from '../security/redact';
 import { PreparedStream } from './prepare';
 import { MAX_SHOWN, StreamState, TimelineEvent } from './websocket';
 
@@ -104,7 +104,10 @@ export class SseSession {
   private ctrl: AbortController | undefined;
   private state: StreamState = 'closed';
 
-  constructor(private readonly redactor: Redactor, private readonly h: SseHandlers) {}
+  constructor(private readonly redactor: Redactor, private readonly h: SseHandlers, private readonly display: StreamDisplay = {}) {}
+
+  /** Incoming text: as received in the user's panel (display.unmaskIncoming), masked otherwise. */
+  private readonly incoming = (s: string): string => (this.display.unmaskIncoming ? s : this.redactor.redact(s));
 
   get current(): StreamState {
     return this.state;
@@ -168,7 +171,7 @@ export class SseSession {
         return;
       }
       const lines: string[] = [];
-      res.headers.forEach((v, k) => lines.push(`${k}: ${redact(v)}`));
+      res.headers.forEach((v, k) => lines.push(`${k}: ${this.incoming(v)}`));
       this.emit({ kind: 'open', text: `Connected to ${redact(url.toString())} (HTTP ${res.status})\n${lines.join('\n')}` });
       this.setState('open', { status: res.status });
       const parser = new SseParser();
@@ -180,8 +183,8 @@ export class SseSession {
         for (const m of parser.feed(dec.decode(value, { stream: true }))) {
           const size = Buffer.byteLength(m.data, 'utf8');
           const truncated = m.data.length > MAX_SHOWN;
-          const e: Omit<TimelineEvent, 'at'> = { kind: 'event', dir: 'in', event: redact(m.event), text: redact(truncated ? m.data.slice(0, MAX_SHOWN) : m.data), size, truncated };
-          if (m.id !== undefined) e.id = redact(m.id);
+          const e: Omit<TimelineEvent, 'at'> = { kind: 'event', dir: 'in', event: this.incoming(m.event), text: this.incoming(truncated ? m.data.slice(0, MAX_SHOWN) : m.data), size, truncated };
+          if (m.id !== undefined) e.id = this.incoming(m.id);
           if (m.retry !== undefined) e.retry = m.retry;
           this.emit(e);
         }

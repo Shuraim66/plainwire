@@ -14,7 +14,7 @@ import * as grpc from '@grpc/grpc-js';
 import * as protobuf from 'protobufjs';
 import { GrpcReflection } from 'grpc-js-reflection-client';
 import { GrpcOptions } from '../model/schema';
-import { Redactor } from '../security/redact';
+import { Redactor, StreamDisplay } from '../security/redact';
 import { MAX_SHOWN, StreamState, TimelineEvent } from '../stream/websocket';
 
 export const MAX_GRPC_MESSAGE = 16 * 1024 * 1024;
@@ -261,16 +261,17 @@ export interface GrpcHandlers {
   onState: (s: StreamState, info?: { protocol?: string }) => void;
 }
 
-function show(text: string, red: Redactor): { text: string; truncated?: boolean } {
-  const r = red.redact(text);
+function show(text: string, mask: ((s: string) => string) | null): { text: string; truncated?: boolean } {
+  const r = mask ? mask(text) : text;
   return r.length > MAX_SHOWN ? { text: r.slice(0, MAX_SHOWN), truncated: true } : { text: r };
 }
 
-function mdText(md: grpc.Metadata, red: Redactor): string {
+/** Response metadata text; `red` null = as received (the user's own panel). */
+function mdText(md: grpc.Metadata, red: Redactor | null): string {
   const lines: string[] = [];
   for (const [k, vs] of Object.entries(md.getMap())) {
     const v = Buffer.isBuffer(vs) ? `(binary ${vs.length} bytes)` : String(vs);
-    lines.push(`${k}: ${SENSITIVE_MD.test(k) ? '<masked>' : red.redact(v)}`);
+    lines.push(`${k}: ${!red ? v : SENSITIVE_MD.test(k) ? '<masked>' : red.redact(v)}`);
   }
   return lines.join('\n');
 }
@@ -283,7 +284,12 @@ export class GrpcSession {
   private client?: grpc.Client;
   private state: StreamState = 'closed';
 
-  constructor(private red: Redactor, private h: GrpcHandlers) {}
+  constructor(private red: Redactor, private h: GrpcHandlers, private readonly display: StreamDisplay = {}) {}
+
+  /** Redactor for incoming messages and metadata: none in the user's panel (display.unmaskIncoming). */
+  private get inRed(): Redactor | null {
+    return this.display.unmaskIncoming ? null : this.red;
+  }
 
   private set(s: StreamState): void {
     this.state = s;
@@ -294,8 +300,8 @@ export class GrpcSession {
     this.h.onEvent({ at: Date.now(), ...e });
   }
 
-  /** Start a call. `message` is the parsed JSON request. */
-  start(t: GrpcTarget, creds: grpc.ChannelCredentials, m: MethodInfo, message: Record<string, unknown>, md: grpc.Metadata, deadlineMs: number, compression?: 'gzip' | 'deflate'): void {
+  /** Start a call. `message` is the parsed JSON request; `mask` replaces the redactor for the sent message in the timeline. */
+  start(t: GrpcTarget, creds: grpc.ChannelCredentials, m: MethodInfo, message: Record<string, unknown>, md: grpc.Metadata, deadlineMs: number, compression?: 'gzip' | 'deflate', mask?: (s: string) => string): void {
     const serialize = (o: Record<string, unknown>) => Buffer.from(m.requestType.encode(m.requestType.fromObject(o)).finish());
     const deserialize = (b: Buffer) => m.responseType.toObject(m.responseType.decode(b), { longs: String, enums: String, bytes: String, defaults: true, json: true });
     let size: number;
@@ -312,12 +318,12 @@ export class GrpcSession {
     this.set('connecting');
     const kind = m.clientStreaming ? (m.serverStreaming ? 'bidi-streaming' : 'client-streaming') : m.serverStreaming ? 'server-streaming' : 'unary';
     this.ev({ kind: 'open', text: `${kind} call ${m.path} on ${t.tls ? 'grpcs' : 'grpc'}://${t.address}${m.clientStreaming ? ' (the first message is sent now; send more with Send, then End stream)' : ''}` });
-    this.ev({ kind: 'sent', dir: 'out', size, ...show(body, this.red) });
+    this.ev({ kind: 'sent', dir: 'out', size, ...show(body, mask ?? this.red.redact) });
     const deadline = Date.now() + deadlineMs;
     let received = 0;
     const onStatus = (st: grpc.StatusObject) => {
       const name = STATUS_NAMES[st.code] ?? String(st.code);
-      const trailers = mdText(st.metadata, this.red);
+      const trailers = mdText(st.metadata, this.inRed);
       this.ev({ kind: st.code === grpc.status.OK ? 'close' : 'error', code: st.code, text: `status ${name} (${st.code})${st.details && st.code !== grpc.status.OK ? `: ${this.red.redact(st.details)}` : ''}${m.clientStreaming ? `, ${this.writer?.sent ?? 0} sent` : ''}${m.serverStreaming ? `, ${received} message(s)` : ''}` });
       this.writer = undefined;
       if (trailers) this.ev({ kind: 'info', text: `trailers\n${trailers}` });
@@ -328,11 +334,11 @@ export class GrpcSession {
       received++;
       if (this.state === 'connecting') this.set('open');
       const text = JSON.stringify(msg, null, 2);
-      this.ev({ kind: 'received', dir: 'in', size: Buffer.byteLength(text), ...show(text, this.red) });
+      this.ev({ kind: 'received', dir: 'in', size: Buffer.byteLength(text), ...show(text, this.inRed ? this.inRed.redact : null) });
     };
     const onMeta = (h: grpc.Metadata) => {
       if (this.state === 'connecting') this.set('open');
-      const t2 = mdText(h, this.red);
+      const t2 = mdText(h, this.inRed);
       if (t2) this.ev({ kind: 'info', text: `response headers\n${t2}` });
     };
     if (m.clientStreaming) {
@@ -371,15 +377,15 @@ export class GrpcSession {
     return !!this.writer && !this.writer.ended && this.state === 'open';
   }
 
-  /** Send one more message on an open client / bidi stream. Returns an error text or undefined. */
-  write(message: Record<string, unknown>): string | undefined {
+  /** Send one more message on an open client / bidi stream. Returns an error text or undefined. `mask` replaces the redactor for the sent message. */
+  write(message: Record<string, unknown>, mask?: (s: string) => string): string | undefined {
     const w = this.writer;
     if (!w || w.ended || this.state !== 'open') return 'No open client stream. Invoke a client- or bidi-streaming method first.';
     let size: number;
     try { size = w.method.requestType.encode(w.method.requestType.fromObject(message)).finish().length; } catch (e) { return this.red.redact(`message does not fit ${w.method.requestType.name}: ${(e as Error).message}. Not sent.`); }
     w.stream.write(message);
     w.sent++;
-    this.ev({ kind: 'sent', dir: 'out', size, ...show(JSON.stringify(message, null, 2), this.red) });
+    this.ev({ kind: 'sent', dir: 'out', size, ...show(JSON.stringify(message, null, 2), mask ?? this.red.redact) });
     return undefined;
   }
 

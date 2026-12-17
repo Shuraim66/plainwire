@@ -39,5 +39,15 @@ export class Redactor {
   }
 }
 
+/**
+ * How a stream session shows what it receives. The user's own request panel shows incoming
+ * messages, response headers/metadata and close reasons as received (like the HTTP response
+ * panel); MCP and every other consumer keep the default (masked). Errors and the request side
+ * (handshake request headers, sent messages) are masked either way.
+ */
+export interface StreamDisplay {
+  unmaskIncoming?: boolean;
+}
+
 /** Per VS Code session redactor shared by the editor and the runner. */
 export const sessionRedactor = new Redactor();

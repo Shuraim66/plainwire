@@ -1,5 +1,9 @@
 # Changelog
 
+## Stream timeline shows what was received (unreleased)
+- WebSocket, SSE, Socket.IO, gRPC and GraphQL subscription timelines in your own request panel show incoming messages, SSE event names and ids, response headers, gRPC response metadata and trailers, and server close reasons as received, the same rule as the HTTP response panel.
+- Messages you send (WebSocket Send, Socket.IO Emit, gRPC Invoke and Send) are shown as typed. Only the values of secret-named `{{variables}}` they use are masked, so a value you typed yourself is no longer hidden.
+- Still masked: errors, the handshake request headers (your auth), connect URLs, the Activity log, and every MCP stream result.
 ## Scripts: pw.response.status is the number (unreleased)
 - `pw.response.status` is now the numeric status (`200`); the reason phrase moved to `pw.response.statusText` (`"OK"`); `pw.response.code` stays as an alias of `status`. **Breaking** for scripts that compared `pw.response.status` to a phrase: use `statusText`.
 - Postman import converts `pm.response.status` to `pw.response.statusText`; Postman export maps `pw.response.status` to `pm.response.code` and `statusText` to `pm.response.status`.

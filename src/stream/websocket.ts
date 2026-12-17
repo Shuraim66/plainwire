@@ -7,7 +7,7 @@
  * goes through the redactor first. No vscode import.
  */
 import WebSocket from 'ws';
-import { Redactor } from '../security/redact';
+import { Redactor, StreamDisplay } from '../security/redact';
 import type { ClientRequest } from 'node:http';
 import { PreparedStream } from './prepare';
 
@@ -131,7 +131,10 @@ export class WsSession {
   private state: StreamState = 'closed';
   private connectTimer: NodeJS.Timeout | undefined;
 
-  constructor(private readonly redactor: Redactor, private readonly h: WsHandlers) {}
+  constructor(private readonly redactor: Redactor, private readonly h: WsHandlers, private readonly display: StreamDisplay = {}) {}
+
+  /** Incoming text: as received in the user's panel (display.unmaskIncoming), masked otherwise. */
+  private readonly incoming = (s: string): string => (this.display.unmaskIncoming ? s : this.redactor.redact(s));
 
   get current(): StreamState {
     return this.state;
@@ -190,7 +193,7 @@ export class WsSession {
     const mine = () => this.ws === ws;
     ws.on('upgrade', (res) => {
       if (!mine()) return;
-      const lines = Object.entries(res.headers).map(([k, v]) => `${k}: ${redact(Array.isArray(v) ? v.join(', ') : String(v ?? ''))}`);
+      const lines = Object.entries(res.headers).map(([k, v]) => `${k}: ${this.incoming(Array.isArray(v) ? v.join(', ') : String(v ?? ''))}`);
       this.emit({ kind: 'info', text: `${handshakeRequestText(handshakeReq, redact)}\n\nHandshake ${res.statusCode} ${res.statusMessage ?? ''}\n${lines.join('\n')}` });
     });
     ws.on('open', () => {
@@ -224,22 +227,22 @@ export class WsSession {
     ws.on('message', (data, isBinary) => {
       if (!mine()) return;
       const buf = Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as ArrayBuffer);
-      const s = shownFrame(buf, isBinary, redact);
+      const s = shownFrame(buf, isBinary, this.incoming);
       const e: Omit<TimelineEvent, 'at'> = { kind: 'received', dir: 'in', text: s.text, size: buf.length, binary: isBinary, truncated: s.truncated };
       if (s.utf8) e.utf8 = true;
       if (s.hex !== undefined) e.hex = s.hex;
       this.emit(e);
     });
     ws.on('ping', (d) => {
-      if (mine()) this.emit({ kind: 'ping', dir: 'in', text: d.length ? redact(d.toString('utf8')) : '', size: d.length });
+      if (mine()) this.emit({ kind: 'ping', dir: 'in', text: d.length ? this.incoming(d.toString('utf8')) : '', size: d.length });
     });
     ws.on('pong', (d) => {
-      if (mine()) this.emit({ kind: 'pong', dir: 'in', text: d.length ? redact(d.toString('utf8')) : '', size: d.length });
+      if (mine()) this.emit({ kind: 'pong', dir: 'in', text: d.length ? this.incoming(d.toString('utf8')) : '', size: d.length });
     });
     ws.on('close', (code, reason) => {
       if (!mine()) return;
       clearTimeout(this.connectTimer);
-      const r = redact(reason.toString('utf8'));
+      const r = this.incoming(reason.toString('utf8'));
       this.emit({ kind: 'close', code, text: describeClose(code, r) });
       this.ws = undefined;
       this.setState('closed');
@@ -255,8 +258,11 @@ export class WsSession {
     });
   }
 
-  /** Send a text message. Returns an error string when not connected. */
-  send(text: string): string | undefined {
+  /**
+   * Send a text message. Returns an error string when not connected. `mask` replaces the session
+   * redactor for the sent text in the timeline (the editor masks only the secret variables the typed text used).
+   */
+  send(text: string, mask?: (s: string) => string): string | undefined {
     const ws = this.ws;
     if (!ws || ws.readyState !== WebSocket.OPEN) return 'Not connected.';
     const size = Buffer.byteLength(text, 'utf8');
@@ -264,7 +270,7 @@ export class WsSession {
       if (e && this.ws === ws) this.err(`Send failed: ${e.message}`);
     });
     const t = size > MAX_SHOWN ? Buffer.from(text, 'utf8').subarray(0, MAX_SHOWN).toString('utf8') : text;
-    this.emit({ kind: 'sent', dir: 'out', text: this.redactor.redact(t), size, truncated: size > MAX_SHOWN });
+    this.emit({ kind: 'sent', dir: 'out', text: (mask ?? this.redactor.redact)(t), size, truncated: size > MAX_SHOWN });
     return undefined;
   }
 

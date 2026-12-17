@@ -71,6 +71,21 @@ export function registerStreamSecrets(req: ApiRequest, maps: VarMap[], headers: 
   }
 }
 
+/**
+ * Masking for a message the user typed in their own panel: only the values of the secret-looking
+ * {{variables}} the typed template uses are masked; the rest is shown as typed (not the whole
+ * session redactor, which would also hide literal text that happens to equal a known token).
+ */
+export function typedMessageMask(templates: string[], maps: VarMap[]): (s: string) => string {
+  const r = new Redactor();
+  for (const name of listVariables(templates.join('\n'))) {
+    if (!looksSecret(name)) continue;
+    const m = maps.find((x) => Object.prototype.hasOwnProperty.call(x, name));
+    if (m) r.add(m[name], JSON.stringify(m[name]).slice(1, -1));
+  }
+  return r.redact;
+}
+
 export async function prepareStream(req: ApiRequest, maps: VarMap[], opts: PrepareOptions): Promise<PrepareResult> {
   const built = buildRequest({ ...req, method: 'GET', body: { type: 'none' } }, maps);
   const missing = [...built.missingVars];

@@ -244,7 +244,7 @@ Pick **gRPC** in the method picker and use `grpc://host:port` (plaintext) or `gr
 - **Schema:** workspace `.proto` files (with imports and well-known types) or server reflection (v1, falling back to v1alpha).
 - **Headers are metadata.** Auth (basic, bearer, OAuth2 client credentials) is sent as `authorization` metadata. The Settings timeout is the deadline, and Verify TLS can be turned off (loudly warned).
 - **Validation:** fields that the message type does not have, and invalid enum names, are shown as warnings before the call.
-- **Same safety as HTTP:** host confirmation (`grpcs://host` is its own origin), unresolved-variable check, and secret masking in the timeline.
+- **Same safety as HTTP:** host confirmation (`grpcs://host` is its own origin), unresolved-variable check, and secret masking for errors and sent messages (incoming messages are shown as received in your panel).
 - The CLI and Run Collection report gRPC requests as **SKIPPED** and never connect.
 
 Built on `@grpc/grpc-js`, `protobufjs` and `grpc-js-reflection-client`. File format and details: [docs/GRPC.md](docs/GRPC.md).
@@ -397,7 +397,7 @@ A request file can set `"protocol": "websocket"` or `"protocol": "sse"` (additiv
 - **WebSocket:** headers, auth (basic, bearer, API key header, OAuth2 client credentials), environments and `.env` variables, subprotocols, connect timeout and Verify TLS (off is loudly warned). Connect / Disconnect, a Message tab (Text or JSON with the same editor, validation and Format), Send and Ping. Close code and reason are shown. Binary frames that hold UTF-8 text or JSON are shown decoded (JSON pretty-printed) with a Message / Hexdump toggle; other binary frames show a hexdump with an ASCII column. Redirects are not followed. The body is the message draft (none, text or JSON).
 - **SSE:** a GET with `Accept: text/event-stream`. Events show `event`, `id`, `data` and `retry`. No automatic reconnect.
 - **Timeline:** direction, kind, timestamp and size for each entry, a JSON pretty view, a text filter, All / Messages / Sent / Received, copy one entry or all, and clear. It is rendered as plain text (never HTML). The last 2000 entries are kept in memory and come back when the editor reloads; nothing is written to disk.
-- **Safety:** the same host confirmation gate as HTTP runs before connecting, and unresolved `{{variables}}` block the connect with a message naming them. Secrets are registered before connecting and masked in every timeline entry, status line and error.
+- **Safety:** the same host confirmation gate as HTTP runs before connecting, and unresolved `{{variables}}` block the connect with a message naming them. Secrets are registered before connecting. Incoming messages, response headers and metadata, and server close reasons are shown in your own request panel as received, the same as the HTTP response panel. Messages you send are shown as typed, with the values of secret-named variables they use masked. Errors and the handshake request (your auth header) stay masked, and MCP stream results are always masked.
 - **Not yet:** assertions on messages, Socket.IO, and the CLI. `plainwire run` and Run Collection report WebSocket and SSE requests as **SKIPPED** (table, JSON and JUnit) and never connect. Copy as cURL works for SSE (adds `-N`); WebSocket has no snippet export.
 
 ## Importing existing collections

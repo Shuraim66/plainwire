@@ -5,6 +5,7 @@ import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { ReflectionService } from '@grpc/reflection';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { typedMessageMask } from '../src/stream/prepare';
 import { buildMetadata, credentialsFor, findMethod, GrpcSession, listMethods, loadProtoFiles, parseGrpcUrl, reflect, validateMessage } from '../src/grpc/session';
 import { Redactor } from '../src/security/redact';
 import { TimelineEvent } from '../src/stream/websocket';
@@ -182,6 +183,24 @@ describe('gRPC calls (local server)', () => {
     expect(got).toEqual({ message: 'Hello Ann', echoAuth: 'Bearer <masked>', big: '9007199254740993', mood: 'HAPPY' });
     expect(ev[4].text).toBe('status OK (0)');
     expect(JSON.stringify(ev)).not.toContain('TOKEN-ABC');
+  });
+
+  it('own panel (unmaskIncoming): received message and response metadata as received; sent message keeps secret variables masked', async () => {
+    const root = setup();
+    const m = findMethod(root, 'demo.Greeter', 'SayHello');
+    if (!m.ok) throw new Error();
+    const red = new Redactor();
+    red.add('TOKEN-ABC');
+    const t = { address: `127.0.0.1:${port}`, tls: false };
+    const md = buildMetadata([['authorization', 'Bearer TOKEN-ABC']], () => undefined);
+    const maps = [{ secretName: 'Ann-SECRET-1' }];
+    const ev = await run((h) => new GrpcSession(red, h, { unmaskIncoming: true }), (s) => s.start(t, credentialsFor(t, true), m.value, { person: { firstName: 'Ann-SECRET-1' } }, md, 3000, undefined, typedMessageMask(['{"person":{"firstName":"{{secretName}}"}}'], maps)));
+    const recv = JSON.parse(ev.find((e) => e.kind === 'received')!.text);
+    expect(recv.echoAuth).toBe('Bearer TOKEN-ABC');
+    expect(recv.message).toBe('Hello Ann-SECRET-1');
+    const sent = ev.find((e) => e.kind === 'sent')!.text;
+    expect(sent).toContain('<masked>');
+    expect(sent).not.toContain('Ann-SECRET-1');
   });
 
   it('error status with details; sensitive trailers masked', async () => {

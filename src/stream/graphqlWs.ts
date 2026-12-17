@@ -6,7 +6,7 @@
  * Not supported: the legacy subscriptions-transport-ws protocol
  * (subprotocol "graphql-ws", Apollo's old transport).
  */
-import type { Redactor } from '../security/redact';
+import type { Redactor, StreamDisplay } from '../security/redact';
 import type { PreparedStream } from './prepare';
 import { WsSession, WsHandlers, TimelineEvent } from './websocket';
 
@@ -20,7 +20,7 @@ export class GqlWsSession {
   private op: GqlOperation | undefined;
   private acked = false;
 
-  constructor(redactor: Redactor, private readonly h: WsHandlers) {
+  constructor(redactor: Redactor, private readonly h: WsHandlers, display: StreamDisplay = {}) {
     this.ws = new WsSession(redactor, {
       onEvent: (e) => this.onInner(e),
       onState: (s, info) => {
@@ -28,7 +28,7 @@ export class GqlWsSession {
         if (s === 'closed') this.acked = false;
         this.h.onState(s, info);
       },
-    });
+    }, display);
   }
 
   get current() { return this.ws.current; }

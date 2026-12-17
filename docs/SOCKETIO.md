@@ -37,7 +37,7 @@ The TS and Go parsers give the same validation messages (test/fixtures/parity/pr
 - The Settings timeout is the connect timeout. Verify TLS is on by default. Turning it off is saved in the file and warned about in the editor and the timeline.
 - Every event from the server appears in the timeline with its name and arguments as JSON. Binary arguments are shown as `[binary N bytes]`. Large payloads are truncated for display, and incoming messages are capped at 16 MB.
 - Emitted events appear as sent entries with their name.
-- `{{VARS}}` in the event name and draft are substituted on Emit. Unresolved variables block the emit. Secret-looking values are masked everywhere in the timeline.
+- `{{VARS}}` in the event name and draft are substituted on Emit. Unresolved variables block the emit. The timeline shows what you typed, with the values of secret-named variables masked. Received events are shown as received (your own panel only; MCP results stay masked).
 - Host confirmation applies to the literal URL origin. `ws://h` and `http://h` are different origins, as for plain WebSocket requests.
 - Server middleware errors (`next(new Error(...))`), a wrong path or an unreachable host show as `Socket.IO connect failed: ...`.
 

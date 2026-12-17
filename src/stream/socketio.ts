@@ -6,7 +6,7 @@
  * Every string emitted goes through the redactor first. No vscode import.
  */
 import { io, Socket } from 'socket.io-client';
-import { Redactor } from '../security/redact';
+import { Redactor, StreamDisplay } from '../security/redact';
 import { PreparedStream } from './prepare';
 import { MAX_PAYLOAD, MAX_SHOWN, StreamState, TimelineEvent, WsHandlers } from './websocket';
 import { SIO_RESERVED_EVENTS, SocketIoOptions } from '../model/schema';
@@ -86,7 +86,10 @@ export class SioSession {
   private state: StreamState = 'closed';
   private timer: NodeJS.Timeout | undefined;
 
-  constructor(private readonly redactor: Redactor, private readonly h: WsHandlers) {}
+  constructor(private readonly redactor: Redactor, private readonly h: WsHandlers, private readonly display: StreamDisplay = {}) {}
+
+  /** Incoming text: as received in the user's panel (display.unmaskIncoming), masked otherwise. */
+  private readonly incoming = (s: string): string => (this.display.unmaskIncoming ? s : this.redactor.redact(s));
 
   get current(): StreamState {
     return this.state;
@@ -172,27 +175,31 @@ export class SioSession {
     sock.on('disconnect', (reason: string) => {
       if (!mine()) return;
       clearTimeout(this.timer);
-      this.ev({ kind: 'close', text: `Disconnected: ${redact(reason)}` });
+      this.ev({ kind: 'close', text: `Disconnected: ${this.incoming(reason)}` });
       this.sock = undefined;
       this.setState('closed');
     });
     sock.onAny((event: string, ...args: unknown[]) => {
       if (!mine()) return;
-      const s = showArgs(args, redact);
-      this.ev({ kind: 'received', dir: 'in', event: redact(String(event)), text: s.text, size: s.size, truncated: s.truncated, binary: s.binary });
+      const s = showArgs(args, this.incoming);
+      this.ev({ kind: 'received', dir: 'in', event: this.incoming(String(event)), text: s.text, size: s.size, truncated: s.truncated, binary: s.binary });
     });
   }
 
-  /** Emit an event. Returns an error string when it could not be sent. */
-  emit(event: string, payload: unknown): string | undefined {
+  /**
+   * Emit an event. Returns an error string when it could not be sent. `mask` replaces the session
+   * redactor for the sent event in the timeline (the editor masks only the secret variables the typed text used).
+   */
+  emit(event: string, payload: unknown, mask?: (s: string) => string): string | undefined {
     const sock = this.sock;
     if (!sock || !sock.connected) return 'Not connected.';
     const bad = checkEventName(event);
     if (bad) return bad;
     if (payload === undefined) sock.emit(event);
     else sock.emit(event, payload);
-    const s = showArgs(payload === undefined ? [] : [payload], this.redactor.redact);
-    this.ev({ kind: 'sent', dir: 'out', event: this.redactor.redact(event), text: s.text, size: s.size, truncated: s.truncated });
+    const m = mask ?? this.redactor.redact;
+    const s = showArgs(payload === undefined ? [] : [payload], m);
+    this.ev({ kind: 'sent', dir: 'out', event: m(event), text: s.text, size: s.size, truncated: s.truncated });
     return undefined;
   }
 
