@@ -1,5 +1,7 @@
 # Changelog
 
+## MCP stream_read cursor clamp (unreleased)
+- Fixed: `stream_read` with an `after` past the last event moved the session cursor beyond it, so the next events were skipped as already read, `unread` was wrong and `stream_close` returned no unread events. An out-of-range `after` is now clamped to the last event, reported as `cursorClamped`, and never moves the cursor. `stream_close` reports `unread` (and `unreadTruncated` if more than fit).
 ## Theme-aware form controls (unreleased)
 - Fixed: the WebSocket load **Message template** box (and any other unstyled text field, dropdown or textarea in Plainwire panels, such as plain-textarea script fallbacks and pre-run fields) showed as a white box in dark themes. All webview controls now use VS Code input/dropdown theme colors, native widgets follow the theme's light/dark color scheme, and disabled fields dim instead of turning white.
 ## WebSocket load test (unreleased)

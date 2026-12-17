@@ -263,17 +263,22 @@ export class StreamManager {
   }
 
   private take(s: Session, after: number | undefined, max: number) {
-    const from = after ?? s.cursor;
+    // A cursor past the last event (stale or made up) is clamped to the last
+    // event, and never moves the session cursor: unread events are not skipped.
+    const requested = after ?? s.cursor;
+    const outOfRange = requested > s.seq;
+    const from = Math.min(requested, s.seq);
     const oldest = s.events.length ? s.events[0].seq : s.seq + 1;
     const out = s.events.filter((e) => e.seq > from).slice(0, max);
-    const next = out.length ? out[out.length - 1].seq : Math.max(from, Math.min(s.seq, from));
-    if (next > s.cursor) s.cursor = next;
+    const next = out.length ? out[out.length - 1].seq : from;
+    if (next > s.cursor && !outOfRange) s.cursor = next;
     return {
       events: out,
       nextCursor: next,
       more: s.events.some((e) => e.seq > next),
       // Events between the requested cursor and the oldest one still kept were dropped (cap).
       missed: Math.max(0, oldest - from - 1),
+      ...(outOfRange ? { cursorClamped: { requested, lastSeq: s.seq, unread: Math.max(0, s.seq - s.cursor), hint: `after ${requested} is past the last event (${s.seq}); read without "after" for unread events.` } } : {}),
     };
   }
 
@@ -505,7 +510,8 @@ export class StreamManager {
   async read(args: { sessionId?: unknown; after?: unknown; waitMs?: unknown; max?: unknown }) {
     const s = this.get(args.sessionId);
     const after = args.after === undefined ? undefined : clampInt(args.after, 0, Number.MAX_SAFE_INTEGER, 0);
-    const from = after ?? s.cursor;
+    // Out-of-range cursor: wait for anything newer than the last event, not for seq to reach it.
+    const from = Math.min(after ?? s.cursor, s.seq);
     const waitMs = clampInt(args.waitMs, 0, this.limits.maxWaitMs, 0);
     await this.waitFor(s, waitMs, () => s.seq > from || s.state === 'closed');
     s.lastUsed = Date.now();
@@ -519,9 +525,10 @@ export class StreamManager {
     this.stop(s);
     // Give a graceful close a moment to report its close event.
     if (wasOpen) await this.waitFor(s, 500, () => s.state === 'closed');
+    const unread = Math.max(0, s.seq - s.cursor);
     const rest = this.take(s, undefined, this.limits.maxEvents);
     this.sessions.delete(s.id);
     this.wake(s);
-    return { sessionId: s.id, closed: true, wasOpen, unreadEvents: rest.events, dropped: s.dropped };
+    return { sessionId: s.id, closed: true, wasOpen, unread, unreadEvents: rest.events, ...(rest.more ? { unreadTruncated: unread - rest.events.length } : {}), dropped: s.dropped };
   }
 }

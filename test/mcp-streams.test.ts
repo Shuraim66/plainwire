@@ -220,6 +220,34 @@ describe('MCP streaming: WebSocket', () => {
     expect(t.streams.size).toBe(0);
   });
 
+  it('stream_read cursor past the last event is clamped: nothing unread is skipped, counts stay right, close returns the unread', async () => {
+    const t = mk(); const c = caller(t);
+    const o = await c('open_stream', { path: 'rt/ws.json' });
+    const id = o.json.sessionId;
+    await readUntil(c, id, (a) => /welcome/.test(texts([...o.json.events, ...a])));
+    const last = (await c('list_streams')).json.sessions[0].events;
+    // Far past the end, with a wait: returns no events, reports the clamp, does not move the cursor.
+    const far = await c('stream_read', { sessionId: id, after: last + 1000, waitMs: 50 });
+    expect(far.json.events).toEqual([]);
+    expect(far.json.nextCursor).toBe(last);
+    expect(far.json.cursorClamped).toMatchObject({ requested: last + 1000, lastSeq: last });
+    expect(far.json.missed).toBe(0);
+    // New events after the bogus read are still unread and readable without "after".
+    expect((await c('stream_send', { sessionId: id, message: 'after-clamp' })).json.sent).toBe(true);
+    const unreadNow = async () => (await c('list_streams')).json.sessions[0].unread;
+    for (let i = 0; i < 40 && (await c('list_streams')).json.sessions[0].events < last + 2; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(await unreadNow()).toBeGreaterThan(0);
+    // An explicit far cursor again must not swallow them either.
+    await c('stream_read', { sessionId: id, after: 1e12 });
+    const n = await unreadNow();
+    expect(n).toBeGreaterThan(0);
+    // Close returns exactly the unread events.
+    const cl = await c('stream_close', { sessionId: id });
+    expect(cl.json.unread).toBeGreaterThanOrEqual(n);
+    expect(texts(cl.json.unreadEvents)).toContain('echo after-clamp');
+    expect(cl.json.unreadEvents.length).toBe(cl.json.unread);
+  });
+
   it('host gate: a non-allowlisted host is refused before any connection; nothing echoes the URL secret', async () => {
     const c = caller(mk());
     const before = wsConnections;
