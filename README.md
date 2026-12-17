@@ -74,7 +74,9 @@ Tip: type `POST Create user` as the request name to pre-select the method.
 | Copy as cURL (request context menu) | - |
 | Copy as Code Snippet: cURL, JavaScript fetch, Python requests, Go net/http (request context menu, editor **Code** button) | - |
 
-Right-click items in the tree to rename, delete, add folders, or run a folder. Everything else (load test, mock server, export, run report, captured variables, cookies, OAuth2 tokens, trusted hosts, proxy, license status) is in the **...** menu of the Requests view, so nothing needs the Command Palette.
+Right-click items in the tree to rename, delete, add folders, or run a folder.
+
+**Drag and drop to move.** Drag one or more requests or folders onto a folder in the Requests view to move the files there (drop on a request to move into its folder, or on empty space for the top level). A folder cannot be dropped into itself or one of its subfolders. If the target already has an item with the same name, Plainwire asks before replacing it (the replaced item goes to the trash when possible) or lets you skip the clashes. Open request tabs follow the move, and folder settings (`_folder.json` headers and auth) from the new location apply on the next send. Everything else (load test, mock server, export, run report, captured variables, cookies, OAuth2 tokens, trusted hosts, proxy, license status) is in the **...** menu of the Requests view, so nothing needs the Command Palette.
 
 ## File format (version 1)
 
@@ -636,7 +638,7 @@ Tools: `list_requests`, `run_request` (HTTP and GraphQL), `run_collection`, `get
 
 Safety rules enforced by the server (not by the agent):
 - Only loopback hosts are contacted, plus origins you list in `.plainwire/mcp.json` as `"allowedHosts": ["https://api.example.com"]`. Every hop is checked: redirects, OAuth2 token URLs and URLs built from captured values. No tool can change the list.
-- Secret values (`.env` values, secret-named environment variables, auth tokens and credentials) are masked as `<masked>` in every result, errors included. Sensitive response headers (Authorization, Cookie, Set-Cookie, token/key/secret names) are masked by name.
+- Secret values (`.env` values, secret-named environment variables, auth tokens and credentials) are masked as `<masked>` in every result, errors included. Sensitive response headers (Authorization, Cookie, Set-Cookie, token/key/secret names) are masked by name. Tokens the server mints in a response or stream message (login and refresh responses, a token sent over a WebSocket) are masked by shape: any JWT, and the values of token-named fields such as `access_token`, `refresh_token`, `id_token`, `token`, `apiKey`, `client_secret` and `password`, in JSON or form-encoded text (`token_type`, `expires_in` and similar stay readable). This applies to MCP results only; the request panel shows responses as received.
 - Paths stay inside the requests folder (symlinks resolved); imports read only files inside the workspace.
 - Cookies: the extension's MCP server keeps `Set-Cookie` cookies in memory for the life of the server process. Cookie values are masked in results and are never written to disk. A request's `preRun.clearCookies` empties the jar.
 - Streams: the connect URL is gated (ws/wss, grpc/grpcs and http/https are separate origins, so list `wss://api.example.com` to allow it). SSE redirects are gated hop by hop. WebSocket and Socket.IO never follow redirects. Every event, error and handshake line is masked. A message written by the agent cannot use secret variables (`.env` values or secret-named variables); saved requests can. mTLS certificate and `.proto` files are read only from inside the workspace.

@@ -20,7 +20,7 @@ import { readRequest, scanFolder, flattenRequests, FolderNode } from '../model/s
 import { ENV_FILE, parseEnvironments, resolveVarMaps, EnvironmentsFile } from '../model/environments';
 import { DYNAMIC_VARS, parseDotenv, looksSecret, substitute, VarMap } from '../model/variables';
 import { isInside } from '../model/safefs';
-import { Redactor, REDACTED } from '../security/redact';
+import { maskTokenShapes, Redactor, REDACTED } from '../security/redact';
 import { extractOrigin, isBuiltinTrusted } from '../security/hostTrust';
 import { sendRequest, redirectHop, Sender, ResponseData, singleConnectionDispatcher } from '../http/send';
 import { executeRequest, errorResponse } from '../auth/execute';
@@ -280,7 +280,8 @@ export class PlainwireTools {
       isError = true;
       out = { error: e instanceof Error ? e.message : String(e) };
     }
-    return { text: this.redactor.redact(JSON.stringify(out, null, 2)), isError };
+    // Known secrets by value, then fresh tokens (JWTs, token-shaped fields) by shape.
+    return { text: this.redactor.redact(JSON.stringify(maskTokenShapes(out), null, 2)), isError };
   }
 }
 

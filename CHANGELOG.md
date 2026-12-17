@@ -1,5 +1,9 @@
 # Changelog
 
+## Drag to move in the Requests tree (unreleased)
+- Drag requests and folders onto a folder (or the top level) to move their files. Folders cannot go into themselves or their subfolders; a name clash asks before replacing (the replaced item goes to the trash when possible) or skips it. Open request tabs follow the move and pick up the new folder's inherited headers and auth. Multi-select is on in the Requests view.
+## MCP fresh-token masking (unreleased)
+- MCP results (run_request, run_collection, open_stream, stream_read, stream_close, ...) now also mask tokens Plainwire did not know about: JWTs anywhere and the values of token-named JSON or form fields (`access_token`, `refresh_token`, `id_token`, `token`, `apiKey`, `client_secret`, `password`, ...). Descriptive fields (`token_type`, `expires_in`, `sessionId`) are kept. The request panel is unchanged and still shows responses as received.
 ## Postman export URLs (unreleased)
 - Fixed: requests in an exported Postman collection showed no URL after importing it into Postman. The URL had only `raw`; it now also has `protocol`, `host`, `port`, `path`, `query`, `hash` and `variable`, the way Postman writes them (`{{baseUrl}}/branches` gives host `["{{baseUrl}}"]`, path `["branches"]`; `{{id}}` path params become `:id` with a variable). Query typed into the URL is listed in `query` too.
 - Postman import keeps a `#fragment` when the query is moved to the params table.
