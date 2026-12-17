@@ -24,6 +24,7 @@ const vscodeStub = {
     createOutputChannel: () => ({ appendLine: noop, show: noop, dispose: noop }),
     createStatusBarItem: () => ({ show: noop, dispose: noop }),
     createTreeView: () => ({ selection: [], dispose: noop }),
+    registerWebviewPanelSerializer: () => ({ dispose: noop }),
     showInformationMessage: async () => undefined,
     showWarningMessage: async () => undefined,
     showErrorMessage: async () => undefined,

@@ -36,7 +36,8 @@ import { authCodeOptions, refreshTokenStore } from './ui/authCodeHost';
 import { BUILTIN_TRUSTED_HOSTNAMES, collectUntrusted } from './security/hostTrust';
 import { EnvManager } from './ui/env';
 import { isVariableSource } from './model/environments';
-import { RequestPanel, setActivityLog, getActivityLog } from './ui/editorPanel';
+import { RequestPanel, REQUEST_VIEW_TYPE, setActivityLog, getActivityLog } from './ui/editorPanel';
+import { restoreTarget } from './ui/restore';
 import { assertSafeTarget, isInside } from './model/safefs';
 import { CurlParseError, parseCurl, scrubCurlSecrets } from './curl';
 import { looksSecret, parseDotenv, VarMap } from './model/variables';
@@ -119,6 +120,13 @@ export function activate(ctx: vscode.ExtensionContext): void {
   const tree = new RequestTree(() => paths()?.apiDir, ctx.extensionUri);
   const view = vscode.window.createTreeView('plainwire.requests', { treeDataProvider: tree, showCollapseAll: true });
   ctx.subscriptions.push(out, env, view);
+  // Request tabs open before a window reload come back, attached to their files.
+  ctx.subscriptions.push(vscode.window.registerWebviewPanelSerializer(REQUEST_VIEW_TYPE, {
+    deserializeWebviewPanel: async (panel, state) => {
+      const p = paths();
+      RequestPanel.restore(ctx, env, panel, restoreTarget(state, p?.root, p?.apiDir));
+    },
+  }));
   initProxy(ctx, out);
   const cookies = initCookieStore(ctx.secrets);
   ctx.subscriptions.push({ dispose: () => void cookies.flushAll() });

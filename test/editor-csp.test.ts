@@ -30,7 +30,7 @@ describe('request editor webview (Monaco body editor)', () => {
   // resource root, so the webview never loaded it and fell back to a textarea.
   it('dist/ is a webview resource root and the bundle files ship in the VSIX', () => {
     const panel = fs.readFileSync(path.join(root, 'src/ui/editorPanel.ts'), 'utf8');
-    expect(panel).toMatch(/localResourceRoots: \[[^\]]*'media'\)[^\]]*'dist'\)/);
+    expect(panel).toMatch(/localResourceRoots(?::| =) \[[^\]]*'media'\)[^\]]*'dist'\)/);
     const ignore = fs.readFileSync(path.join(root, '.vscodeignore'), 'utf8').split('\n');
     for (const f of ['!dist/bodyEditor.js', '!dist/bodyEditor.css', '!dist/editorWorker.js']) expect(ignore).toContain(f);
   });

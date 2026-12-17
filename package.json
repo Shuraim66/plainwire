@@ -55,7 +55,8 @@
   "main": "./dist/extension.js",
   "activationEvents": [
     "workspaceContains:plainwire/**/*.json",
-    "workspaceContains:api/**/*.json"
+    "workspaceContains:api/**/*.json",
+    "onWebviewPanel:plainwire.request"
   ],
   "contributes": {
     "viewsContainers": {

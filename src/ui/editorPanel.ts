@@ -77,6 +77,9 @@ let activityLog: ActivityLog | undefined;
 export function setActivityLog(log: ActivityLog | undefined): void { activityLog = log; }
 export function getActivityLog(): ActivityLog | undefined { return activityLog; }
 
+/** Webview type of request tabs (also the serializer key in extension.ts). */
+export const REQUEST_VIEW_TYPE = 'plainwire.request';
+
 export class RequestPanel {
   private static panels = new Map<string, RequestPanel>();
   private static lastActive: RequestPanel | undefined;
@@ -109,6 +112,20 @@ export class RequestPanel {
     return p;
   }
 
+  /**
+   * Window reload: VS Code hands back the request tabs that were open. Each is
+   * reattached to its file (see restoreTarget); a tab whose file is gone or is
+   * outside the requests folder is closed.
+   */
+  static restore(ctx: vscode.ExtensionContext, env: EnvManager, panel: vscode.WebviewPanel, file: string | undefined): void {
+    if (!file || RequestPanel.panels.has(file)) {
+      if (file) RequestPanel.panels.get(file)?.panel.reveal();
+      panel.dispose();
+      return;
+    }
+    RequestPanel.panels.set(file, new RequestPanel(ctx, env, file, panel));
+  }
+
   static active(): RequestPanel | undefined {
     for (const p of RequestPanel.panels.values()) if (p.panel.active) return p;
     return RequestPanel.lastActive;
@@ -138,13 +155,20 @@ export class RequestPanel {
 
   private readonly panel: vscode.WebviewPanel;
 
-  private constructor(private ctx: vscode.ExtensionContext, private env: EnvManager, private file: string) {
-    this.panel = vscode.window.createWebviewPanel('plainwire.request', path.basename(file, '.json'), vscode.ViewColumn.Active, {
-      enableScripts: true,
-      retainContextWhenHidden: true,
-      // dist/ holds the bundled Monaco body editor (bodyEditor.js/.css, editorWorker.js).
-      localResourceRoots: [vscode.Uri.joinPath(ctx.extensionUri, 'media'), vscode.Uri.joinPath(ctx.extensionUri, 'dist')],
-    });
+  private constructor(private ctx: vscode.ExtensionContext, private env: EnvManager, private file: string, restored?: vscode.WebviewPanel) {
+    // dist/ holds the bundled Monaco body editor (bodyEditor.js/.css, editorWorker.js).
+    const localResourceRoots = [vscode.Uri.joinPath(ctx.extensionUri, 'media'), vscode.Uri.joinPath(ctx.extensionUri, 'dist')];
+    if (restored) {
+      this.panel = restored;
+      this.panel.webview.options = { enableScripts: true, localResourceRoots };
+      this.panel.title = path.basename(file, '.json');
+    } else {
+      this.panel = vscode.window.createWebviewPanel(REQUEST_VIEW_TYPE, path.basename(file, '.json'), vscode.ViewColumn.Active, {
+        enableScripts: true,
+        retainContextWhenHidden: true,
+        localResourceRoots,
+      });
+    }
     this.panel.iconPath = vscode.Uri.joinPath(ctx.extensionUri, 'media', 'icon.png');
     this.panel.webview.html = this.html();
     this.panel.onDidDispose(() => this.dispose(), null, this.disposables);

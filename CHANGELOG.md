@@ -1,6 +1,9 @@
 # Changelog
 
 
+## Request tabs survive reload (unreleased)
+- Request tabs open before a window reload (Developer: Reload Window, extension update, restart with restored editors) come back attached to their files, with the same Params/Headers/Body and response tab. A tab whose file was deleted or is outside the requests folder is closed. The last response is not restored (it is never written to disk).
+
 ## Unmasked response panel (unreleased)
 - The response panel no longer masks secrets: Pretty, Raw, Headers, Copy, Save, Find and the in-panel history show the body, headers (including `Set-Cookie`) and final URL exactly as received. Masking stays where values leave the panel: MCP results, HTML/JUnit reports, runner and CLI output, logs, the Activity view, errors and snippets.
 

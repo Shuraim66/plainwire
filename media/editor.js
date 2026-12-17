@@ -30,6 +30,8 @@
     respMode: saved.respMode || 'pretty',
     respWrap: saved.respWrap !== false,
     autoOpen: saved.autoOpen === true,
+    // Workspace-relative request file: lets the extension reopen this tab after a window reload.
+    file: typeof saved.file === 'string' ? saved.file : undefined,
   };
   function persist() { vscode.setState(ui); }
 
@@ -2145,6 +2147,7 @@
         if (!req || req.url !== m.request.url || fileChanged) Object.assign(gql, { asked: false, schema: null, status: '', state: 'none', nav: null, search: '' });
         if (Array.isArray(m.preRunTargets)) preRunTargets = m.preRunTargets.map(String);
         inherited = m.inherited && typeof m.inherited === 'object' ? { headers: Array.isArray(m.inherited.headers) ? m.inherited.headers : [], auth: m.inherited.auth, error: m.inherited.error } : { headers: [] };
+        if (ui.file !== m.file) { ui.file = m.file; persist(); }
         req = m.request; file = m.file; drafts = null; prDrafts = null; capDrafts = null; autoRows = null;
         if (fileChanged) { grpcList = null; grpcLoading = false; grpcAutoKey = ''; }
         if (isDuplex() && !saved.activeTab) ui.activeTab = 'message';
