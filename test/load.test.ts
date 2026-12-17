@@ -109,6 +109,21 @@ describe('load engine: profiles, iterations, think time, per-request stats, p95 
     expect(rep.requests).toBeGreaterThanOrEqual(3);
     expect(rep.requests).toBeLessThanOrEqual(5);
   });
+  it('a 200 with a failing script test or assertion is a failed check, not an HTTP error', async () => {
+    const script: RunItem = { ...item('/ok'), label: 'script' };
+    script.request = { ...script.request!, scripts: { post: "pw.test('always fails', () => { throw new Error('nope'); });" } };
+    const assertion: RunItem = { ...item('/ok'), label: 'assertion' };
+    assertion.request = { ...assertion.request!, expect: { status: 200, assertions: [{ source: 'body', op: 'contains', value: 'missing-text' }] } };
+    const samples: LoadSample[] = [];
+    const rep = await runLoad([script, assertion, item('/fail')], { maps: [{ base }], send: sendRequest, allowedOrigins: [base], vus: 1, durationSeconds: 30, rps: 0, iterations: 4, onSample: (x) => samples.push(x) });
+    expect(rep.requests).toBe(12);
+    expect([rep.errors, rep.failedChecks, rep.errorRate, rep.failedCheckRate]).toEqual([4, 8, 0.3333, 0.6667]);
+    expect(rep.perRequest.map((r) => [r.name, r.errorRate, r.failedCheckRate])).toEqual([['script', 0, 1], ['assertion', 0, 1], ['/fail', 1, 0]]);
+    expect(rep.topErrors.find((e) => e.reason.includes('always fails'))?.kind).toBe('check');
+    expect(rep.topErrors.find((e) => e.kind === 'http')?.count).toBe(4);
+    const last = samples[samples.length - 1];
+    expect([last.errors, last.failedChecks]).toEqual([4, 8]);
+  });
   it('per-request table and the p95 threshold verdict', async () => {
     const pass = await runLoad([item('/ok'), item('/fail')], { maps: [{ base }], send: sendRequest, allowedOrigins: [base], vus: 1, durationSeconds: 30, rps: 0, iterations: 5, p95ThresholdMs: 60000 });
     expect(pass.perRequest.map((r) => [r.name, r.requests, r.errors, r.errorRate])).toEqual([['/ok', 5, 0, 0], ['/fail', 5, 5, 1]]);

@@ -30,7 +30,8 @@
     ['vus', 'VUs', '--vscode-charts-purple', 'left'],
     ['rps', 'req/s', '--vscode-charts-blue', 'rps'],
     [metric, metricLabel() + ' ms', '--vscode-charts-orange', 'right'],
-    ['errorRate', 'error %', '--vscode-charts-red', 'pct'],
+    ['errorRate', 'HTTP error %', '--vscode-charts-red', 'pct'],
+    ['failedCheckRate', 'failed check %', '--vscode-charts-yellow', 'pct'],
   ];
 
   function h(tag, attrs, ...children) {
@@ -123,7 +124,8 @@
         card('total requests', fmt(r.requests)),
         card('req/s', fmt(r.rps, 1)),
         card('avg response', `${fmt(r.latencyMs.mean, 1)} ms`),
-        card('error rate', `${fmt(r.errorRate * 100, 1)}%`, r.errors ? 'bad' : 'ok'),
+        card('HTTP error rate', `${fmt(r.errorRate * 100, 1)}%`, r.errors ? 'bad' : 'ok'),
+        card('failed checks', r.failedCheckRate === undefined ? '-' : `${fmt(r.failedCheckRate * 100, 1)}%`, r.failedChecks ? 'warn' : 'ok'),
         card('p95', `${fmt(r.latencyMs.p95, 1)} ms`),
       ];
       if (r.threshold) out.push(card(`p95 <= ${r.threshold.p95ThresholdMs} ms`, r.threshold.pass ? 'PASS' : 'FAIL', r.threshold.pass ? 'ok pass' : 'bad fail'));
@@ -139,7 +141,8 @@
       card('total requests', fmt(last.requests)),
       card('req/s', fmt(last.requests / elapsed, 1)),
       card('avg response', n ? `${fmt(wsum / n, 1)} ms` : '-'),
-      card('error rate', last.requests ? `${fmt((last.errors / last.requests) * 100, 1)}%` : '0.0%', last.errors ? 'bad' : 'ok'),
+      card('HTTP error rate', last.requests ? `${fmt((last.errors / last.requests) * 100, 1)}%` : '0.0%', last.errors ? 'bad' : 'ok'),
+      card('failed checks', last.requests ? `${fmt(((last.failedChecks || 0) / last.requests) * 100, 1)}%` : '0.0%', last.failedChecks ? 'warn' : 'ok'),
       card('VUs', `${fmt(last.vus)} / ${fmt(last.targetVus)}`),
     ];
   }
@@ -193,7 +196,7 @@
       const max = axis === 'left' ? leftMax : axis === 'right' ? rightMax : axis === 'rps' ? rpsMax : 1;
       ctx.strokeStyle = cssVar(color, '#888');
       ctx.lineWidth = 1.6;
-      if (axis === 'pct') ctx.setLineDash([4, 3]); else ctx.setLineDash([]);
+      if (axis === 'pct') ctx.setLineDash(key === 'failedCheckRate' ? [1, 3] : [4, 3]); else ctx.setLineDash([]);
       ctx.beginPath();
       samples.forEach((s, i) => {
         const y = pad.t + ph - ph * Math.min(1, (s[key] || 0) / max);
@@ -220,7 +223,7 @@
   /** Values of the hovered second, shown in a text-only tooltip next to the cursor line. */
   function tipLines(s) {
     return [`t = ${fmt(s.t, 0)} s`, `VUs ${fmt(s.vus)}${s.targetVus !== undefined ? ' / ' + fmt(s.targetVus) : ''}`, `req/s ${fmt(s.rps, 1)}`,
-      `${metricLabel()} ${fmt(s[metric], 1)} ms`, `errors ${fmt((s.errorRate || 0) * 100, 1)}%`, `total ${fmt(s.requests)}`];
+      `${metricLabel()} ${fmt(s[metric], 1)} ms`, `HTTP errors ${fmt((s.errorRate || 0) * 100, 1)}%`, `failed checks ${fmt((s.failedCheckRate || 0) * 100, 1)}%`, `total ${fmt(s.requests)}`];
   }
   function paintTip() {
     const tip = document.getElementById('chart-tip');
@@ -257,7 +260,7 @@
         h('i', { class: 'sw', 'data-color': color }), label)));
     return h('div', { class: 'chart-box' }, legend,
       h('div', { class: 'chart-wrap' },
-        h('canvas', { id: 'chart', role: 'img', 'aria-label': `VUs, requests per second, ${metricLabel()} latency and error rate over time`, onmousemove: onChartMove, onmouseleave: () => { hoverIdx = -1; drawChart(); } }),
+        h('canvas', { id: 'chart', role: 'img', 'aria-label': `VUs, requests per second, ${metricLabel()} latency, HTTP error rate and failed-check rate over time`, onmousemove: onChartMove, onmouseleave: () => { hoverIdx = -1; drawChart(); } }),
         h('div', { id: 'chart-tip', class: 'chart-tip', role: 'status', hidden: true })),
       h('div', { class: 'muted small' }, 'Hover the chart for the values of each second.'));
   }
@@ -304,16 +307,18 @@
         : `FAIL: p95 ${fmt(r.threshold.p95Ms, 1)} ms > ${r.threshold.p95ThresholdMs} ms${r.requests ? '' : ' (no requests completed)'}`) : null,
       per.length ? h('div', null, h('h3', null, 'Per request'),
         h('table', { class: 'grid per-request' },
-          h('thead', null, h('tr', null, ['Request', 'Total', 'req/s', 'Avg ms', 'Min ms', 'Max ms', '90th ms', 'Error %'].map((x) => h('th', null, x)))),
+          h('thead', null, h('tr', null, ['Request', 'Total', 'req/s', 'Avg ms', 'Min ms', 'Max ms', '90th ms', 'HTTP error %', 'Failed check %'].map((x) => h('th', null, x)))),
           h('tbody', null, per.map((p) => h('tr', null,
             h('td', { class: 'mono' }, p.name), h('td', null, fmt(p.requests)), h('td', null, fmt(p.rps, 1)),
             h('td', null, fmt(p.latencyMs.mean, 1)), h('td', null, fmt(p.latencyMs.min, 1)), h('td', null, fmt(p.latencyMs.max, 1)),
-            h('td', null, fmt(p.latencyMs.p90, 1)), h('td', { class: p.errors ? 'err' : '' }, fmt(p.errorRate * 100, 1))))))) : null,
+            h('td', null, fmt(p.latencyMs.p90, 1)), h('td', { class: p.errors ? 'err' : '' }, fmt(p.errorRate * 100, 1)),
+            h('td', { class: p.failedChecks ? 'warn' : '' }, p.failedCheckRate === undefined ? '-' : fmt(p.failedCheckRate * 100, 1))))))) : null,
       status.length ? h('table', { class: 'grid' }, h('thead', null, h('tr', null, h('th', null, 'Status'), h('th', null, 'Count'))),
         h('tbody', null, status.map(([k, n]) => h('tr', null, h('td', { class: 'mono' }, k), h('td', null, String(n)))))) : null,
       r.topErrors && r.topErrors.length ? h('div', null, h('h3', null, 'Top errors'),
-        h('table', { class: 'grid' }, h('tbody', null, r.topErrors.map((e) => h('tr', null, h('td', null, String(e.count)), h('td', { class: 'mono' }, e.reason)))))) : null,
-      h('p', { class: 'muted small' }, 'A request counts as an error when it would fail in a collection run: network error, unexpected status, or a failed assertion.'));
+        h('table', { class: 'grid' }, h('tbody', null, r.topErrors.map((e) => h('tr', null, h('td', null, String(e.count)),
+          h('td', null, e.kind === 'check' ? 'failed check' : e.kind === 'http' ? 'HTTP error' : ''), h('td', { class: 'mono' }, e.reason)))))) : null,
+      h('p', { class: 'muted small' }, 'HTTP error: network error, not sent, or an unexpected status (expect.status, else 2xx). Failed check: the status was fine but an assertion, capture or script test failed. Both would fail in a collection run; they are counted apart.'));
   }
   const pct = (n) => `${fmt(n * 100, 1)}%`;
   const when = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleString(); };
@@ -325,12 +330,12 @@
       h('td', null, h('input', { type: 'checkbox', 'aria-label': `Compare run ${when(e.at)}`, checked: compareIds.includes(e.id), onchange: (ev) => toggle(e.id, ev.target.checked) })),
       h('td', null, when(e.at)), h('td', { class: 'mono' }, e.title), h('td', null, `${profileName(e.profile)}, ${fmt(e.maxVus)} VUs, ${fmt(e.durationSeconds, 0)} s`),
       h('td', null, fmt(e.requests)), h('td', null, fmt(e.rps, 1)), h('td', null, fmt(e.latencyMs.mean, 1)), h('td', null, fmt(e.latencyMs.p95, 1)),
-      h('td', { class: e.errorRate ? 'err' : '' }, pct(e.errorRate)), h('td', null, e.thresholdPass === undefined ? '' : e.thresholdPass ? 'PASS' : 'FAIL')));
+      h('td', { class: e.errorRate ? 'err' : '' }, pct(e.errorRate)), h('td', { class: e.failedCheckRate ? 'warn' : '' }, e.failedCheckRate === undefined ? '-' : pct(e.failedCheckRate)), h('td', null, e.thresholdPass === undefined ? '' : e.thresholdPass ? 'PASS' : 'FAIL')));
     return h('div', { class: 'history' },
       h('h3', null, 'History'),
       h('p', { class: 'muted small' }, 'Tick up to 4 runs to compare them side by side.'),
       h('table', { class: 'grid per-request history-table' },
-        h('thead', null, h('tr', null, ['', 'When', 'Target', 'Profile', 'Requests', 'req/s', 'Avg ms', 'p95 ms', 'Errors', 'p95 gate'].map((x) => h('th', null, x)))),
+        h('thead', null, h('tr', null, ['', 'When', 'Target', 'Profile', 'Requests', 'req/s', 'Avg ms', 'p95 ms', 'HTTP errors', 'Failed checks', 'p95 gate'].map((x) => h('th', null, x)))),
         h('tbody', null, rows)),
       h('div', { class: 'actions' },
         h('button', { class: 'btn2', id: 'hist-delete', disabled: !compareIds.length, onclick: () => { vscode.postMessage({ type: 'deleteHistory', ids: compareIds }); compareIds = []; } }, 'Delete selected'),
@@ -352,7 +357,8 @@
       ['p95 ms', (e) => fmt(e.latencyMs.p95, 1), (e) => [e.latencyMs.p95, true]],
       ['p99 ms', (e) => fmt(e.latencyMs.p99, 1), (e) => [e.latencyMs.p99, true]],
       ['Max ms', (e) => fmt(e.latencyMs.max, 1), (e) => [e.latencyMs.max, true]],
-      ['Errors', (e) => pct(e.errorRate), (e) => [e.errorRate, true]],
+      ['HTTP errors', (e) => pct(e.errorRate), (e) => [e.errorRate, true]],
+      ['Failed checks', (e) => (e.failedCheckRate === undefined ? '-' : pct(e.failedCheckRate)), (e) => [e.failedCheckRate, true]],
     ];
     return h('div', { class: 'compare' }, h('h3', null, 'Compare'),
       h('table', { class: 'grid per-request', id: 'compare' },

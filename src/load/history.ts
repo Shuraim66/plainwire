@@ -12,7 +12,10 @@ export interface LoadHistoryEntry {
   durationSeconds: number;
   requests: number;
   rps: number;
+  /** HTTP / network error rate (runs saved before the split: every failure). */
   errorRate: number;
+  /** Failed-check rate (good status, failing assertion / script); absent on runs saved before the split. */
+  failedCheckRate?: number;
   latencyMs: { mean: number; p90: number; p95: number; p99: number; max: number };
   thresholdPass?: boolean;
   stoppedByUser: boolean;
@@ -26,7 +29,7 @@ export function historyEntry(r: LoadReport, title: string, env: string | null, o
     id: `${at.getTime().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     at: at.toISOString(), title, env, origins: [...origins],
     profile: r.profile, maxVus: r.maxVus || r.vus, durationSeconds: r.durationSeconds,
-    requests: r.requests, rps: r.rps, errorRate: r.errorRate,
+    requests: r.requests, rps: r.rps, errorRate: r.errorRate, failedCheckRate: r.failedCheckRate,
     latencyMs: { mean: l.mean, p90: l.p90, p95: l.p95, p99: l.p99, max: l.max },
     thresholdPass: r.threshold ? r.threshold.pass : undefined,
     stoppedByUser: r.stoppedByUser,

@@ -85,7 +85,7 @@ describe('load test panel webview', () => {
     await h.post({ type: 'sample', sample: { t: 2, vus: 2, targetVus: 2, requests: 100, errors: 5, rps: 50, p50: 3, p95: 9, avg: 6, min: 1, max: 12, p90: 8, p99: 11, errorRate: 0 } });
     expect(h.document.querySelector('canvas#chart')).not.toBeNull();
     const cards = [...h.document.querySelectorAll('.card')].map((c) => c.textContent);
-    expect(cards).toEqual(['100total requests', '50.0req/s', '5.0 msavg response', '5.0%error rate', '2 / 2VUs']);
+    expect(cards).toEqual(['100total requests', '50.0req/s', '5.0 msavg response', '5.0%HTTP error rate', '0.0%failed checks', '2 / 2VUs']);
     const metric = h.document.getElementById('metric') as any;
     expect([...metric.options].map((o: any) => o.textContent)).toEqual(['Avg', 'Min', 'Max', '99th', '95th', '90th']);
     metric.value = 'p99';
@@ -101,18 +101,21 @@ describe('load test panel webview', () => {
     await h.post({ type: 'init', title: 'orders', env: null, requests: 2, skipped: 0, caps });
     await h.post({ type: 'started', totalSeconds: 5, maxVus: 2, origins: [] });
     const lat = { min: 1, mean: 4, p50: 3, p90: 8, p95: 9, p99: 12.5, max: 20 };
-    await h.post({ type: 'report', report: { vus: 2, maxVus: 2, profile: 'ramp', iterations: 125, durationSeconds: 5, targetRps: 0, requests: 250, errors: 25, errorRate: 0.1, rps: 50, latencyMs: lat, status: { 200: 225, 500: 25 }, topErrors: [{ reason: 'status 500, expected 2xx', count: 25 }], skipped: 0, stoppedAtRequestCap: false, stoppedByUser: true,
-      perRequest: [{ name: 'list', requests: 125, errors: 0, errorRate: 0, rps: 25, latencyMs: lat }, { name: 'create', requests: 125, errors: 25, errorRate: 0.2, rps: 25, latencyMs: lat }],
+    await h.post({ type: 'report', report: { vus: 2, maxVus: 2, profile: 'ramp', iterations: 125, durationSeconds: 5, targetRps: 0, requests: 250, errors: 25, errorRate: 0.1, failedChecks: 125, failedCheckRate: 0.5, rps: 50, latencyMs: lat, status: { 200: 225, 500: 25 }, topErrors: [{ reason: 'assertion $.ok equals true', count: 125, kind: 'check' }, { reason: 'status 500, expected 2xx', count: 25, kind: 'http' }], skipped: 0, stoppedAtRequestCap: false, stoppedByUser: true,
+      perRequest: [{ name: 'list', requests: 125, errors: 0, errorRate: 0, failedChecks: 125, failedCheckRate: 1, rps: 25, latencyMs: lat }, { name: 'create', requests: 125, errors: 25, errorRate: 0.2, failedChecks: 0, failedCheckRate: 0, rps: 25, latencyMs: lat }],
       threshold: { p95ThresholdMs: 5, p95Ms: 9, pass: false } } });
     const cards = [...h.document.querySelectorAll('.card')].map((c) => c.textContent);
-    expect(cards).toEqual(['250total requests', '50.0req/s', '4.0 msavg response', '10.0%error rate', '9.0 msp95', 'FAILp95 <= 5 ms']);
+    expect(cards).toEqual(['250total requests', '50.0req/s', '4.0 msavg response', '10.0%HTTP error rate', '50.0%failed checks', '9.0 msp95', 'FAILp95 <= 5 ms']);
     expect(h.document.querySelector('.threshold.fail')!.textContent).toBe('FAIL: p95 9.0 ms > 5 ms');
     const rows = [...h.document.querySelectorAll('table.per-request tr')].map((r) => [...r.children].map((c) => c.textContent));
     expect(rows).toEqual([
-      ['Request', 'Total', 'req/s', 'Avg ms', 'Min ms', 'Max ms', '90th ms', 'Error %'],
-      ['list', '125', '25.0', '4.0', '1.0', '20.0', '8.0', '0.0'],
-      ['create', '125', '25.0', '4.0', '1.0', '20.0', '8.0', '20.0'],
+      ['Request', 'Total', 'req/s', 'Avg ms', 'Min ms', 'Max ms', '90th ms', 'HTTP error %', 'Failed check %'],
+      // All 200s with a failing assertion: 0% HTTP errors, 100% failed checks (not a 100% error rate).
+      ['list', '125', '25.0', '4.0', '1.0', '20.0', '8.0', '0.0', '100.0'],
+      ['create', '125', '25.0', '4.0', '1.0', '20.0', '8.0', '20.0', '0.0'],
     ]);
+    expect(h.text()).toContain('failed checkassertion $.ok equals true');
+    expect(h.text()).toContain('HTTP errorstatus 500, expected 2xx');
     expect(h.text()).toContain('Ramp up, up to 2 VUs');
     expect(h.text()).toContain('Stopped early.');
     expect(h.document.getElementById('start')).not.toBeNull();

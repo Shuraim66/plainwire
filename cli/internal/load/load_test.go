@@ -94,3 +94,34 @@ func TestHostPolicyBlocksOtherOrigins(t *testing.T) {
 		t.Fatalf("%+v", rep)
 	}
 }
+
+// A 200 whose assertion fails is a failed check, not an HTTP error; a 500 is an HTTP error.
+func TestFailedChecksAreSeparateFromHTTPErrors(t *testing.T) {
+	var hits atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1)%4 == 0 {
+			w.WriteHeader(500)
+		}
+		_, _ = w.Write([]byte(`{"ok":false}`))
+	}))
+	defer srv.Close()
+	r, err := model.ParseRequest([]byte(`{"kind":"request","name":"r","method":"GET","url":"` + srv.URL + `/x","expect":{"assertions":[{"source":"json","path":"$.ok","op":"equals","value":true}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	it := discover.Item{Label: "r", Name: "r", File: "r.json", Request: r}
+	rep, err := Run(context.Background(), []discover.Item{it}, runner.Options{Timeout: 2 * time.Second}, Config{VUs: 1, Duration: time.Second, RPS: 40})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Requests < 8 || rep.Errors != rep.Status["500"] || rep.FailedChecks != rep.Status["200"] || rep.Errors+rep.FailedChecks != rep.Requests {
+		t.Fatalf("split: %+v", rep)
+	}
+	if rep.ErrorRate >= 0.5 || rep.FailedCheckRate <= 0.5 {
+		t.Fatalf("rates: %+v", rep)
+	}
+	pr := rep.PerRequest[0]
+	if pr.Errors != rep.Errors || pr.FailedChecks != rep.FailedChecks || pr.FailedCheckRate != rep.FailedCheckRate {
+		t.Fatalf("per request: %+v", pr)
+	}
+}

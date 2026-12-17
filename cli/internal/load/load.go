@@ -62,15 +62,19 @@ func (c Config) Validate() error {
 
 // Report summarises a load test. Latencies are in milliseconds.
 type Report struct {
-	Profile          string           `json:"profile"`
-	MaxVUs           int              `json:"maxVus"`
-	Iterations       int              `json:"iterations"`
-	VUs              int              `json:"vus"`
-	DurationSeconds  float64          `json:"durationSeconds"`
-	TargetRPS        int              `json:"targetRps,omitempty"`
-	Requests         int              `json:"requests"`
-	Errors           int              `json:"errors"`
-	ErrorRate        float64          `json:"errorRate"`
+	Profile         string  `json:"profile"`
+	MaxVUs          int     `json:"maxVus"`
+	Iterations      int     `json:"iterations"`
+	VUs             int     `json:"vus"`
+	DurationSeconds float64 `json:"durationSeconds"`
+	TargetRPS       int     `json:"targetRps,omitempty"`
+	Requests        int     `json:"requests"`
+	// Errors are HTTP / network errors: not sent, or an unexpected status.
+	Errors    int     `json:"errors"`
+	ErrorRate float64 `json:"errorRate"`
+	// FailedChecks: the status was as expected but an assertion (or capture) failed.
+	FailedChecks     int              `json:"failedChecks"`
+	FailedCheckRate  float64          `json:"failedCheckRate"`
 	RPS              float64          `json:"rps"`
 	LatencyMs        Latency          `json:"latencyMs"`
 	Status           map[string]int   `json:"status"`
@@ -83,12 +87,14 @@ type Report struct {
 
 // RequestStats are the numbers of one request (item) of the collection.
 type RequestStats struct {
-	Name      string  `json:"name"`
-	Requests  int     `json:"requests"`
-	Errors    int     `json:"errors"`
-	ErrorRate float64 `json:"errorRate"`
-	RPS       float64 `json:"rps"`
-	LatencyMs Latency `json:"latencyMs"`
+	Name            string  `json:"name"`
+	Requests        int     `json:"requests"`
+	Errors          int     `json:"errors"`
+	ErrorRate       float64 `json:"errorRate"`
+	FailedChecks    int     `json:"failedChecks"`
+	FailedCheckRate float64 `json:"failedCheckRate"`
+	RPS             float64 `json:"rps"`
+	LatencyMs       Latency `json:"latencyMs"`
 }
 
 // Latency percentiles over every completed request (sent or not).
@@ -154,11 +160,12 @@ func Run(ctx context.Context, items []discover.Item, o runner.Options, c Config)
 	var samples []float64
 	status := map[string]int{}
 	reasons := map[string]int{}
-	var nReq, nErr int64
+	var nReq, nErr, nChk int64
 	skipped := 0
 	type perItem struct {
 		samples []float64
 		errors  int
+		checks  int
 	}
 	per := make([]perItem, len(items))
 	// record adds one iteration's results; it reports whether every request ran to the end (none cut off by the stop).
@@ -187,9 +194,18 @@ func Run(ctx context.Context, items []discover.Item, o runner.Options, c Config)
 			}
 			status[key]++
 			if !r.Passed {
-				atomic.AddInt64(&nErr, 1)
-				if i < len(per) {
-					per[i].errors++
+				// HTTP / network error (not sent, unexpected status) vs a failed
+				// assertion on an otherwise good response: counted apart.
+				if r.Sent && r.StatusPassed {
+					atomic.AddInt64(&nChk, 1)
+					if i < len(per) {
+						per[i].checks++
+					}
+				} else {
+					atomic.AddInt64(&nErr, 1)
+					if i < len(per) {
+						per[i].errors++
+					}
 				}
 				reason := r.Reason
 				if reason == "" {
@@ -277,18 +293,20 @@ func Run(ctx context.Context, items []discover.Item, o runner.Options, c Config)
 		return Report{}, ctx.Err()
 	}
 
-	rep := Report{Profile: p.Kind, MaxVUs: sched.MaxVUs, VUs: sched.MaxVUs, Iterations: int(completed.Load()), DurationSeconds: round(elapsed.Seconds(), 3), TargetRPS: p.RPS, Requests: len(samples), Errors: int(nErr), Status: status, Skipped: skipped,
+	rep := Report{Profile: p.Kind, MaxVUs: sched.MaxVUs, VUs: sched.MaxVUs, Iterations: int(completed.Load()), DurationSeconds: round(elapsed.Seconds(), 3), TargetRPS: p.RPS, Requests: len(samples), Errors: int(nErr), FailedChecks: int(nChk), Status: status, Skipped: skipped,
 		StoppedAtRequest: started.Load() > MaxRequests}
 	if rep.Requests > 0 {
 		rep.ErrorRate = round(float64(rep.Errors)/float64(rep.Requests), 4)
+		rep.FailedCheckRate = round(float64(rep.FailedChecks)/float64(rep.Requests), 4)
 		rep.RPS = round(float64(rep.Requests)/elapsed.Seconds(), 2)
 		rep.LatencyMs = summarize(samples)
 	}
 	rep.PerRequest = make([]RequestStats, len(items))
 	for i, it := range items {
-		rs := RequestStats{Name: it.Label, Requests: len(per[i].samples), Errors: per[i].errors}
+		rs := RequestStats{Name: it.Label, Requests: len(per[i].samples), Errors: per[i].errors, FailedChecks: per[i].checks}
 		if rs.Requests > 0 {
 			rs.ErrorRate = round(float64(rs.Errors)/float64(rs.Requests), 4)
+			rs.FailedCheckRate = round(float64(rs.FailedChecks)/float64(rs.Requests), 4)
 			rs.RPS = round(float64(rs.Requests)/elapsed.Seconds(), 2)
 			rs.LatencyMs = summarize(per[i].samples)
 		}

@@ -2,7 +2,9 @@
  * Extension load test engine (no vscode import). Same model as the Go CLI's
  * `plainwire load` (cli/internal/load): VUs loop over the requests for a fixed
  * time, an optional total rate cap (token bucket, burst 1), a hard request cap,
- * nearest-rank latency percentiles, "error" = would fail in a collection run.
+ * nearest-rank latency percentiles. A request that would fail in a collection run
+ * is either an "error" (HTTP / network: not sent or an unexpected status) or a
+ * "failed check" (good status, failing assertion / capture / script test).
  * Caps and helpers come from ./caps, which is parity-tested against the CLI.
  *
  * Differences from the CLI (documented in docs/LOAD.md): requests go through
@@ -26,7 +28,10 @@ export interface LoadSample {
   t: number;
   vus: number;
   requests: number;
+  /** Cumulative HTTP / network errors (not sent, or an unexpected status). */
   errors: number;
+  /** Cumulative failed checks: good status, but an assertion or script test failed. */
+  failedChecks: number;
   /** Requests completed in this bucket per second. */
   rps: number;
   p50: number;
@@ -37,7 +42,10 @@ export interface LoadSample {
   max: number;
   p90: number;
   p99: number;
+  /** HTTP / network error share of this bucket (0..1). */
   errorRate: number;
+  /** Failed-check share of this bucket (0..1). */
+  failedCheckRate: number;
   /** Target VUs of the profile at this time. */
   targetVus: number;
 }
@@ -47,6 +55,8 @@ export interface RequestStats {
   requests: number;
   errors: number;
   errorRate: number;
+  failedChecks: number;
+  failedCheckRate: number;
   rps: number;
   latencyMs: Latency;
 }
@@ -56,12 +66,17 @@ export interface LoadReport {
   durationSeconds: number;
   targetRps: number;
   requests: number;
+  /** HTTP / network errors: not sent, or a status other than expected (expect.status, else 2xx). */
   errors: number;
   errorRate: number;
+  /** The status was as expected, but an assertion, capture or script test failed. */
+  failedChecks: number;
+  failedCheckRate: number;
   rps: number;
   latencyMs: Latency;
   status: Record<string, number>;
-  topErrors: { reason: string; count: number }[];
+  /** Most frequent failure reasons; kind "http" is an HTTP / network error, "check" a failed check. */
+  topErrors: { reason: string; count: number; kind?: 'http' | 'check' }[];
   skipped: number;
   stoppedAtRequestCap: boolean;
   /** Stopped with the Stop button before the duration ended. */
@@ -173,21 +188,21 @@ export async function runLoad(items: RunItem[], o: LoadOptions): Promise<LoadRep
 
   const samples: number[] = [];
   const status: Record<string, number> = {};
-  const reasons = new Map<string, number>();
+  const reasons = new Map<string, { count: number; kind: 'http' | 'check' }>();
   let nReq = 0;
   let nErr = 0;
+  let nChk = 0;
   let skipped = 0;
   let activeVus = 0;
-  let bucket: { lat: number[]; req: number; err: number } = { lat: [], req: 0, err: 0 };
-  const perReq = new Map<string, { lat: number[]; errors: number }>();
-  for (const it of items) if (it.request && !isStreaming(it.request) && !perReq.has(it.label)) perReq.set(it.label, { lat: [], errors: 0 });
+  let bucket = { lat: [] as number[], req: 0, err: 0, chk: 0 };
+  const perReq = new Map<string, { lat: number[]; errors: number; checks: number }>();
+  for (const it of items) if (it.request && !isStreaming(it.request) && !perReq.has(it.label)) perReq.set(it.label, { lat: [], errors: 0, checks: 0 });
   let iterationsDone = 0;
   const record = (r: RunResult) => {
     if (r.message === STOPPED) return;
     if (r.skipped) { skipped++; return; }
-    const pr = perReq.get(r.label) ?? perReq.set(r.label, { lat: [], errors: 0 }).get(r.label)!;
+    const pr = perReq.get(r.label) ?? perReq.set(r.label, { lat: [], errors: 0, checks: 0 }).get(r.label)!;
     pr.lat.push(r.timeMs);
-    if (!r.passed) pr.errors++;
     samples.push(r.timeMs);
     nReq++;
     bucket.req++;
@@ -195,10 +210,12 @@ export async function runLoad(items: RunItem[], o: LoadOptions): Promise<LoadRep
     const key = r.status ? String(r.status) : 'error';
     status[key] = (status[key] ?? 0) + 1;
     if (!r.passed) {
-      nErr++;
-      bucket.err++;
+      // A good status with a failing assertion / script is a failed check, not an HTTP error.
+      const kind = r.statusPassed ? 'check' : 'http';
+      if (kind === 'check') { nChk++; bucket.chk++; pr.checks++; } else { nErr++; bucket.err++; pr.errors++; }
       const reason = r.message || (r.status ? `status ${r.status}, expected ${r.expected}` : 'failed');
-      reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+      const cur = reasons.get(reason);
+      if (cur) cur.count++; else reasons.set(reason, { count: 1, kind });
     }
   };
 
@@ -214,6 +231,7 @@ export async function runLoad(items: RunItem[], o: LoadOptions): Promise<LoadRep
       vus: activeVus,
       requests: nReq,
       errors: nErr,
+      failedChecks: nChk,
       rps: Math.round((bucket.req / dt) * 10) / 10,
       p50: percentile(sorted, 50),
       p95: percentile(sorted, 95),
@@ -223,9 +241,10 @@ export async function runLoad(items: RunItem[], o: LoadOptions): Promise<LoadRep
       p90: percentile(sorted, 90),
       p99: percentile(sorted, 99),
       errorRate: bucket.req ? Math.round((bucket.err / bucket.req) * 1000) / 1000 : 0,
+      failedCheckRate: bucket.req ? Math.round((bucket.chk / bucket.req) * 1000) / 1000 : 0,
       targetVus: Math.min(targetNow(), sched.maxVus),
     });
-    bucket = { lat: [], req: 0, err: 0 };
+    bucket = { lat: [], req: 0, err: 0, chk: 0 };
   };
   const timer = setInterval(tick, 1000);
 
@@ -285,9 +304,10 @@ export async function runLoad(items: RunItem[], o: LoadOptions): Promise<LoadRep
   tick();
   const elapsed = (now() - begin) / 1000;
   const r3 = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
-  const topErrors = [...reasons.entries()].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason)).slice(0, 5);
+  const topErrors = [...reasons.entries()].map(([reason, v]) => ({ reason, count: v.count, kind: v.kind })).sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason)).slice(0, 5);
   const perRequest: RequestStats[] = [...perReq.entries()].filter(([, v]) => v.lat.length).map(([name, v]) => ({
     name, requests: v.lat.length, errors: v.errors, errorRate: r3(v.errors / v.lat.length, 4),
+    failedChecks: v.checks, failedCheckRate: r3(v.checks / v.lat.length, 4),
     rps: r3(v.lat.length / Math.max(elapsed, 0.001), 2), latencyMs: summarizeLatency(v.lat),
   }));
   const latencyMs = summarizeLatency(samples);
@@ -298,6 +318,8 @@ export async function runLoad(items: RunItem[], o: LoadOptions): Promise<LoadRep
     requests: nReq,
     errors: nErr,
     errorRate: nReq ? r3(nErr / nReq, 4) : 0,
+    failedChecks: nChk,
+    failedCheckRate: nReq ? r3(nChk / nReq, 4) : 0,
     rps: nReq ? r3(nReq / Math.max(elapsed, 0.001), 2) : 0,
     latencyMs,
     status,

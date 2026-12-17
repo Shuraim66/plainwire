@@ -117,7 +117,7 @@ export class LoadPanel {
     this.running = false;
     // One Activity entry per load run (not per request: a run can send up to 1,000,000).
     const first = this.items.find((i) => i.request && !isStreaming(i.request));
-    if (first) void getActivityLog()?.add({ at: new Date().toISOString(), file: first.file, name: `Load: ${this.title} (${report.requests} requests, ${report.vus} VUs)`, method: 'LOAD', url: '', status: report.errors ? 0 : 200, timeMs: report.latencyMs.mean, error: report.errors > 0, env: this.env.active ?? null, source: 'load' });
+    if (first) void getActivityLog()?.add({ at: new Date().toISOString(), file: first.file, name: `Load: ${this.title} (${report.requests} requests, ${report.vus} VUs)`, method: 'LOAD', url: '', status: report.errors ? 0 : 200, timeMs: report.latencyMs.mean, error: report.errors + (report.failedChecks ?? 0) > 0, env: this.env.active ?? null, source: 'load' });
     this.post({ type: 'report', report: { ...report, topErrors: report.topErrors.map((x) => ({ ...x, reason: sessionRedactor.redact(x.reason) })) } });
     // Saved per workspace (VS Code workspace storage, not the repo) for History / Compare.
     if (report.requests > 0) {

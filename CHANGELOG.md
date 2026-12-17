@@ -1,5 +1,8 @@
 # Changelog
 
+## Load test: HTTP errors and failed checks counted apart (unreleased)
+- A load-test request that fails is now either an HTTP error (network error, not sent, unexpected status) or a failed check (expected status, but an assertion, capture or script test failed). Summary cards, the per-request table, the chart (separate dotted line), the hover tooltip, top failure reasons, History and Compare show both. 200 responses with a failing script test no longer show a 100% error rate.
+- CLI `plainwire load`: `failedChecks` / `failedCheckRate` in the JSON report (report and per request), a "failed checks" line and a "check %" column in the table. `errors` / `errorRate` now count HTTP errors only. Exit code is unchanged: 1 on either.
 
 ## Request tabs survive reload (unreleased)
 - Request tabs open before a window reload (Developer: Reload Window, extension update, restart with restored editors) come back attached to their files, with the same Params/Headers/Body and response tab. A tab whose file was deleted or is outside the requests folder is closed. The last response is not restored (it is never written to disk).

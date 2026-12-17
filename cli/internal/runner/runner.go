@@ -42,6 +42,9 @@ type Result struct {
 	Expected string `json:"expected"`
 	Passed   bool   `json:"passed"`
 	Sent     bool   `json:"sent"`
+	// StatusPassed: sent and the status matched (expect.status or 2xx). False when
+	// Passed is false only because of assertions / scripts it stays true.
+	StatusPassed bool `json:"-"`
 	// Skipped is true for websocket/sse requests (not run by the CLI yet). Neither passed nor failed.
 	Skipped bool `json:"skipped,omitempty"`
 	// Stopped: the request was not sent because a load test ended (Options.Pace).
@@ -383,6 +386,7 @@ func runOne(ctx context.Context, it discover.Item, o Options) Result {
 	statusPassed, _ := CheckStatus(it.Request, res.Status, false)
 	r.Assertions = append(evaluate(it.Request, res, nil, o), capChecks...)
 	r.Passed = statusPassed
+	r.StatusPassed = statusPassed
 	for _, c := range r.Assertions {
 		r.Passed = r.Passed && c.Passed
 	}

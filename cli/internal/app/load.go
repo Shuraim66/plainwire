@@ -198,7 +198,7 @@ func loadCmd(args []string, env Env) int {
 		fmt.Fprintf(env.Stderr, "plainwire load: writing report: %v\n", err)
 		return ExitUsage
 	}
-	if rep.Requests == 0 || rep.Errors > 0 || (rep.Threshold != nil && !rep.Threshold.Pass) {
+	if rep.Requests == 0 || rep.Errors > 0 || rep.FailedChecks > 0 || (rep.Threshold != nil && !rep.Threshold.Pass) {
 		return ExitFailed
 	}
 	return ExitOK
@@ -260,7 +260,8 @@ func writeLoadTable(w io.Writer, r load.Report) error {
 		fmt.Fprintf(&b, "target rate    %d req/s\n", r.TargetRPS)
 	}
 	fmt.Fprintf(&b, "requests       %d (%.2f req/s)\n", r.Requests, r.RPS)
-	fmt.Fprintf(&b, "errors         %d (%.2f%%)\n", r.Errors, r.ErrorRate*100)
+	fmt.Fprintf(&b, "errors         %d (%.2f%%) HTTP / network\n", r.Errors, r.ErrorRate*100)
+	fmt.Fprintf(&b, "failed checks  %d (%.2f%%) assertions on a good status\n", r.FailedChecks, r.FailedCheckRate*100)
 	l := r.LatencyMs
 	fmt.Fprintf(&b, "latency (ms)   min %.2f  mean %.2f  p50 %.2f  p90 %.2f  p95 %.2f  p99 %.2f  max %.2f\n", l.Min, l.Mean, l.P50, l.P90, l.P95, l.P99, l.Max)
 	if t := r.Threshold; t != nil {
@@ -274,9 +275,9 @@ func writeLoadTable(w io.Writer, r load.Report) error {
 		fmt.Fprintf(&b, "threshold      p95 %.2f ms %s %.2f ms: %s\n", t.P95Ms, op, t.P95ThresholdMs, verdict)
 	}
 	if len(r.PerRequest) > 0 {
-		fmt.Fprintf(&b, "\n%-30s %9s %9s %9s %9s %9s %9s %8s\n", "request", "requests", "req/s", "avg ms", "min ms", "max ms", "p90 ms", "error %")
+		fmt.Fprintf(&b, "\n%-30s %9s %9s %9s %9s %9s %9s %8s %8s\n", "request", "requests", "req/s", "avg ms", "min ms", "max ms", "p90 ms", "error %", "check %")
 		for _, q := range r.PerRequest {
-			fmt.Fprintf(&b, "%-30s %9d %9.2f %9.2f %9.2f %9.2f %9.2f %8.2f\n", q.Name, q.Requests, q.RPS, q.LatencyMs.Mean, q.LatencyMs.Min, q.LatencyMs.Max, q.LatencyMs.P90, q.ErrorRate*100)
+			fmt.Fprintf(&b, "%-30s %9d %9.2f %9.2f %9.2f %9.2f %9.2f %8.2f %8.2f\n", q.Name, q.Requests, q.RPS, q.LatencyMs.Mean, q.LatencyMs.Min, q.LatencyMs.Max, q.LatencyMs.P90, q.ErrorRate*100, q.FailedCheckRate*100)
 		}
 		b.WriteString("\n")
 	}

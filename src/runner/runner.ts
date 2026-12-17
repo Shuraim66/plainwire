@@ -34,6 +34,8 @@ export interface RunResult {
   status: number;
   expected: string;
   passed: boolean;
+  /** Sent and the status matched (expect.status or 2xx). When passed is false but this is true, only assertions / scripts failed. */
+  statusPassed?: boolean;
   timeMs: number;
   message?: string;
   /** Loud warning shown on the row whatever the outcome (TLS verification off). */
@@ -154,6 +156,7 @@ export async function runCollection(
         status: res.status,
         expected: check.expected,
         passed: x.expect.passed,
+        statusPassed: !res.error && !x.notSent && x.expect.statusPassed,
         timeMs: res.timeMs,
         message: redactor.redact(msgs.join('; ')) || undefined,
       };

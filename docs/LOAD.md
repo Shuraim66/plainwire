@@ -20,14 +20,17 @@ plainwire load api/orders --env staging --allow-host https://staging.example.com
 The table on stdout (or `--reporter json`, `--output file`) shows:
 - VUs, duration and target rate;
 - request count and achieved req/s;
-- errors and error rate;
+- HTTP errors and their rate (`errors`, `errorRate`);
+- failed checks and their rate (`failedChecks`, `failedCheckRate`);
 - latency in ms: min, mean, p50, p95, p99 and max (nearest-rank over every request, exact, not sampled);
 - the status-code distribution;
 - the five most frequent failure reasons (masked like `run` output).
 
-A request counts as an error when it would fail in `plainwire run`: a network error, an unexpected status, or a failed assertion.
+A request that would fail in `plainwire run` is counted in exactly one of two buckets:
+- **HTTP error**: a network error, a request that was not sent, or a status other than expected (`expect.status`, else 2xx).
+- **Failed check**: the status was as expected, but an assertion, capture or script test failed. A run where every response is a 200 but a script test fails shows 0% HTTP errors and 100% failed checks, not a 100% error rate.
 
-Progress goes to stderr every 5 seconds. Exit code 0 means no errors, 1 means errors or no requests, 2 means a usage error or a refused target.
+The per-request table has both rates, and each top failure reason says which kind it is (extension panel). Progress goes to stderr every 5 seconds. Exit code 0 means no HTTP errors and no failed checks, 1 means either of them or no requests, 2 means a usage error or a refused target.
 
 ## Safety
 
@@ -79,8 +82,8 @@ Right-click a folder or request in the Requests view, **Load Test...** (or run *
 
 - Form: **Virtual users**, **Duration (s)**, **Rate cap (req/s)**, with the same limits as the CLI. Invalid values are shown and Start is disabled.
 - **Host gate:** loopback origins run directly. Any other origin needs a modal confirmation that lists the origins, VUs, duration and rate ("I own or may load-test these hosts"). It is the same rule as the CLI's interactive prompt. The confirmation is asked for on every run and never stored. The run is then pinned to exactly those origins.
-- **Live chart** (a canvas, no chart library), one point per second: VUs, req/s (left axis), latency p50 and p95 in ms (right axis), and error rate (dashed, 0 to 100%).
-- **Summary cards:** total requests, errors %, p50, p95, p99 and average req/s. Below them are the status-code counts and the top 5 error reasons (masked).
+- **Live chart** (a canvas, no chart library), one point per second: VUs, req/s (left axis), latency p50 and p95 in ms (right axis), HTTP error rate (dashed, 0 to 100%) and failed-check rate (dotted, 0 to 100%).
+- **Summary cards:** total requests, req/s, average response, HTTP error rate, failed-check rate and p95. Below them are the per-request table (HTTP error % and failed check % per request), the status-code counts and the top 5 failure reasons with their kind (masked).
 - **Stop** ends the test early. Requests in flight finish and are counted. Closing the panel also stops it.
 - It uses the active environment's variables (`.env.<env>`, `environments.json`, `.env`). Captured values chain within one loop, and every loop starts fresh.
 
