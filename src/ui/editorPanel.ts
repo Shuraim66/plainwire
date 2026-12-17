@@ -16,6 +16,7 @@ import { introspectionRequest, parseIntrospectionResponse, SchemaCache } from '.
 export const graphqlSchemaCache = new SchemaCache();
 import { executeRequest } from '../auth/execute';
 import { preRunLoader } from '../prerun/load';
+import { movedPath } from '../model/move';
 import { resolveInherited, folderChain, inheritedSummary } from '../model/folderSettings';
 import type { PreRunState } from '../prerun/prerun';
 import { preRunSummary } from '../runner/runner';
@@ -153,6 +154,19 @@ export class RequestPanel {
     p.file = newFile;
     RequestPanel.panels.set(newFile, p);
     p.reloadFromDisk(true);
+  }
+
+  /** A request file or folder moved (tree drag and drop): re-point every open tab under it, then reload so inherited folder settings follow. */
+  static onPathMoved(from: string, to: string): void {
+    for (const file of [...RequestPanel.panels.keys()]) {
+      const next = movedPath(file, from, to);
+      if (next) RequestPanel.onFileRenamed(file, next);
+    }
+  }
+
+  /** A request file or folder was replaced or removed: close tabs under it. */
+  static onPathRemoved(target: string): void {
+    for (const file of [...RequestPanel.panels.keys()]) if (movedPath(file, target, target)) RequestPanel.panels.get(file)?.panel.dispose();
   }
 
   static disposeAll(): void {

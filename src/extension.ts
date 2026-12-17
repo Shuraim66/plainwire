@@ -46,6 +46,7 @@ import { RunnerPanel } from './ui/runnerPanel';
 import { initProxy } from './ui/proxySettings';
 import { initCookieStore, jarFor, manageCookies } from './ui/cookieStore';
 import { Node, RequestTree } from './ui/tree';
+import { RequestTreeDnd } from './ui/treeDnd';
 import { addVariable, createEnvironment, deleteEnvironment, deleteVariable, editVariable, EnvNode, EnvTree, moveVariable } from './ui/envView';
 
 let warnedFolder = false;
@@ -118,7 +119,12 @@ export function activate(ctx: vscode.ExtensionContext): void {
   const out = vscode.window.createOutputChannel('Plainwire');
   const env = new EnvManager(ctx, paths);
   const tree = new RequestTree(() => paths()?.apiDir, ctx.extensionUri);
-  const view = vscode.window.createTreeView('plainwire.requests', { treeDataProvider: tree, showCollapseAll: true });
+  const view = vscode.window.createTreeView('plainwire.requests', {
+    treeDataProvider: tree,
+    showCollapseAll: true,
+    canSelectMany: true,
+    dragAndDropController: new RequestTreeDnd(() => paths()?.apiDir, () => tree.refresh()),
+  });
   ctx.subscriptions.push(out, env, view);
   // Request tabs open before a window reload come back, attached to their files.
   ctx.subscriptions.push(vscode.window.registerWebviewPanelSerializer(REQUEST_VIEW_TYPE, {
