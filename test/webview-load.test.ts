@@ -198,6 +198,70 @@ describe('load test panel webview', () => {
     expect(h.document.getElementById('viewing')).toBeNull();
     await h.close();
   });
+  it('WebSocket mode: connection fields, message template prefilled, echo toggle; check / start carry ws settings', async () => {
+    const h = await loadWebview('load.js');
+    await h.post({ type: 'init', mode: 'websocket', title: 'bets', env: 'dev', requests: 1, skipped: 0, caps, defaultMessage: '{"action":"subscribe","id":"{{$uuid}}"}' });
+    const labels = () => [...h.document.querySelectorAll('.controls .field > span:first-child')].map((e) => e.textContent);
+    expect(labels()).toEqual(['Profile', 'Connections', 'Duration (s)', 'Send interval (ms)', 'Message rate cap (msg/s)', 'p95 threshold (ms)', 'Message template', 'Expect echo']);
+    expect(h.text()).toContain('virtual users are connections');
+    expect(h.text()).toContain('Socket.IO and gRPC load tests are not supported');
+    expect((h.document.getElementById('ws-message') as any).value).toBe('{"action":"subscribe","id":"{{$uuid}}"}');
+    setVal(h, 'Connections', '20');
+    setVal(h, 'Send interval (ms)', '250');
+    const c = h.posted.filter((m) => m.type === 'check').pop() as any;
+    expect(c.profile).toEqual({ kind: 'fixed', vus: 20, durationSeconds: 10, rps: 0 });
+    expect(c.ws).toEqual({ message: '{"action":"subscribe","id":"{{$uuid}}"}', sendIntervalMs: 250, expectEcho: false, echoTimeoutMs: 5000 });
+    const echo = h.document.getElementById('ws-echo') as any;
+    echo.checked = true; echo.dispatchEvent(new h.window.Event('change'));
+    expect(labels()).toContain('Echo timeout (ms)');
+    setVal(h, 'Profile', 'ramp');
+    expect(labels().slice(0, 5)).toEqual(['Profile', 'Target connections', 'Ramp-up (s)', 'Hold (s)', 'Ramp-down (s)']);
+    setVal(h, 'Profile', 'spike');
+    expect(labels().slice(0, 3)).toEqual(['Profile', 'Peak connections', 'Base connections']);
+    setVal(h, 'Profile', 'fixed');
+    await h.post({ type: 'checked', seq: lastCheck(h).seq, error: '', warning: '', totalSeconds: 10 });
+    (h.document.getElementById('start') as unknown as Inp).click();
+    const st = h.posted.filter((m) => m.type === 'start').pop() as any;
+    expect(st.ws.expectEcho).toBe(true);
+    expect(st.profile.iterations).toBeUndefined();
+    expect(st.profile.thinkTimeMs).toBeUndefined();
+    await h.close();
+  });
+
+  it('WebSocket mode: live cards, chart series, report details, history row and compare', async () => {
+    const h = await loadWebview('load.js');
+    await h.post({ type: 'init', mode: 'websocket', title: 'bets', env: null, requests: 1, skipped: 0, caps, defaultMessage: 'x' });
+    await h.post({ type: 'started', totalSeconds: 10, maxVus: 3, origins: ['ws://127.0.0.1:9'] });
+    await h.post({ type: 'sample', sample: { t: 1, vus: 3, targetVus: 3, requests: 30, errors: 1, failedChecks: 0, rps: 30, p50: 2, p95: 4, avg: 2, min: 1, max: 5, p90: 3, p99: 5, errorRate: 0.03, failedCheckRate: 0, received: 29, recvRate: 29, disconnects: 1 } });
+    let t = h.text();
+    for (const x of ['connections', 'messages sent', 'received', 'msg/s sent / recv', 'errors', 'disconnects']) expect(t).toContain(x);
+    expect(t).toContain('sent msg/s');
+    expect(t).toContain('received msg/s');
+    const lat = { min: 1, mean: 2, p50: 2, p90: 3, p95: 4, p99: 5, max: 6 };
+    const report = { kind: 'websocket', vus: 3, maxVus: 3, profile: 'fixed', iterations: 3, durationSeconds: 10, targetRps: 0, requests: 300, errors: 2, errorRate: 0.006, failedChecks: 0, failedCheckRate: 0, rps: 30, latencyMs: lat,
+      status: { 'close 1000': 3, 'close 4001': 1 }, topErrors: [{ reason: 'disconnected: 4001 go away', count: 1, kind: 'http' }], skipped: 0, stoppedAtRequestCap: false, stoppedByUser: true, perRequest: [],
+      ws: { connectionsOpened: 4, connectFailures: 0, peakConnections: 3, sent: 300, received: 297, sentPerSecond: 30, receivedPerSecond: 29.7, errors: 2, disconnects: 1, connectMs: lat, expectEcho: true, echoMatched: 297, echoTimeouts: 2, echoMs: lat, sendIntervalMs: 100, rateSkipped: 0 } };
+    await h.post({ type: 'report', report });
+    t = h.text();
+    expect(t).toContain('4 opened, peak 3');
+    expect(t).toContain('30.0 / 29.7');
+    expect(t).toContain('echo p95');
+    expect(t).toContain('Echo latency (297 matched, 2 timed out)');
+    expect(t).toContain('close 4001');
+    expect(t).toContain('disconnected: 4001 go away');
+    expect(t).toContain('Stopped early.');
+    const base = { at: '2026-12-18T10:00:00Z', title: 'bets', env: null, origins: ['ws://127.0.0.1:9'], profile: 'fixed', maxVus: 3, durationSeconds: 10, requests: 300, rps: 30, errorRate: 0.006, failedCheckRate: 0, latencyMs: lat, stoppedByUser: false, kind: 'websocket', ws: { connections: 4, received: 297, disconnects: 1, expectEcho: true }, hasDetail: false };
+    await h.post({ type: 'history', entries: [{ ...base, id: 'a' }, { ...base, id: 'b', ws: { ...base.ws, disconnects: 2 } }] });
+    expect(h.text()).toContain('WebSocket: Fixed, 3 connections, 10 s');
+    for (const cb of [...h.document.querySelectorAll('.history-table input[type=checkbox]')] as any[]) { cb.checked = true; cb.dispatchEvent(new h.window.Event('change')); }
+    const cmp = h.document.getElementById('compare')!.textContent!;
+    expect(cmp).toContain('Disconnects (WebSocket)');
+    expect(cmp).toContain('WebSocket');
+    await h.post({ type: 'historyDetail', id: 'a', entry: { ...base, id: 'a' }, detail: null });
+    expect(h.text()).toContain('4 opened');
+    await h.close();
+  });
+
   it('CSP: nonce scripts only, no inline styles', () => {
     expect(loadCsp('vscode-resource:', 'N')).toBe("default-src 'none'; style-src vscode-resource:; script-src 'nonce-N'; img-src vscode-resource: data:;");
   });

@@ -21,3 +21,35 @@ describe('load panel: webview profile coercion and messages', () => {
     expect(loadTitle('', [], '')).toBe('request');
   });
 });
+
+import { defaultWsMessage, toWsSettings, wsLoadTarget, wsLoadWarning } from '../src/ui/loadPanel';
+import { newRequest } from '../src/model/schema';
+
+describe('load panel: WebSocket mode', () => {
+  it('a single WebSocket request is a WebSocket load run; folders and other protocols are not', () => {
+    const ws = { ...newRequest('w'), protocol: 'websocket' as const, url: 'ws://localhost:1' };
+    expect(wsLoadTarget([{ file: 'a', label: 'a', request: ws }])).toBe(ws);
+    expect(wsLoadTarget([{ file: 'a', label: 'a', request: ws }, { file: 'b', label: 'b', request: ws }])).toBeUndefined();
+    expect(wsLoadTarget([{ file: 'a', label: 'a', request: { ...ws, protocol: 'socketio' as const } }])).toBeUndefined();
+    expect(wsLoadTarget([{ file: 'a', label: 'a', request: newRequest('h') }])).toBeUndefined();
+  });
+  it('default message: the saved message, else a JSON ping with {{$uuid}}', () => {
+    const ws = { ...newRequest('w'), protocol: 'websocket' as const };
+    expect(defaultWsMessage({ ...ws, body: { type: 'json', content: ' {"action":"subscribe"} ' } })).toBe('{"action":"subscribe"}');
+    expect(defaultWsMessage({ ...ws, body: { type: 'none' } })).toBe('{"type":"ping","id":"{{$uuid}}"}');
+  });
+  it('settings coercion and connection wording', () => {
+    expect(toWsSettings({ message: 'x', sendIntervalMs: 100, expectEcho: true, echoTimeoutMs: 900 })).toEqual({ message: 'x', sendIntervalMs: 100, expectEcho: true, echoTimeoutMs: 900 });
+    expect(toWsSettings({ message: 1, sendIntervalMs: 100 })).toBeUndefined();
+    expect(toWsSettings(null)).toBeUndefined();
+    expect(uiMessage('--vus must be 1 to 1000', true)).toBe('Connections must be 1 to 1000');
+    expect(uiMessage('--base-vus must be 0 to --vus', true)).toBe('Base connections must be 0 to connections');
+    expect(uiMessage('--rps must be 0 (no limit) to 1000', true)).toBe('Message rate cap must be 0 (no limit) to 1000');
+  });
+  it('warnings: more than 100 connections; planned rate above the cap', () => {
+    expect(wsLoadWarning({ kind: 'fixed', vus: 50, durationSeconds: 10, rps: 0 }, { message: 'x', sendIntervalMs: 1000, expectEcho: false })).toBeUndefined();
+    expect(wsLoadWarning({ kind: 'fixed', vus: 101, durationSeconds: 10, rps: 0 }, { message: 'x', sendIntervalMs: 1000, expectEcho: false })).toMatch(/High load: 101 connections/);
+    expect(wsLoadWarning({ kind: 'fixed', vus: 50, durationSeconds: 10, rps: 100 }, { message: 'x', sendIntervalMs: 100, expectEcho: false })).toMatch(/ask for 500 msg\/s; the total is capped at 100 msg\/s/);
+    expect(wsLoadWarning({ kind: 'fixed', vus: 1000, durationSeconds: 10, rps: 0 }, { message: '', sendIntervalMs: 10, expectEcho: false })).not.toMatch(/msg\/s/);
+  });
+});

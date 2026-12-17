@@ -655,7 +655,7 @@
         },
         {
           "command": "plainwire.loadTest",
-          "when": "view == plainwire.requests && viewItem == request",
+          "when": "view == plainwire.requests && viewItem =~ /^request(\\.ws)?$/",
           "group": "2_run"
         }
       ],

@@ -88,6 +88,22 @@ Right-click a folder or request in the Requests view, **Load Test...** (or run *
 - **Stop** ends the test early. Requests in flight finish and are counted. Closing the panel also stops it.
 - It uses the active environment's variables (`.env.<env>`, `environments.json`, `.env`). Captured values chain within one loop, and every loop starts fresh.
 
+### WebSocket load test
+
+Open a single **WebSocket** request and click **Load Test** (or right-click it in the Requests view). Virtual users are **connections**:
+
+- **Profiles:** the same fixed, ramp up, spike and peak profiles, worded as connections. A connection is opened while the profile's target is above its number and closed with code 1000 when the target drops below it. Connections are opened at most 100 a second.
+- **Send interval (ms):** each open connection sends the **message template** every interval (10 to 60000 ms). The template is prefilled with the request's saved message (else `{"type":"ping","id":"{{$uuid}}"}`) and supports environment `{{vars}}`, `{{$uuid}}`, `{{$timestamp}}`, `{{$randomInt}}`, `{{$vu}}` (connection number) and `{{$iteration}}` (message number on that connection), fresh per message. An empty template connects only. Templates are at most 64 KB.
+- **Expect echo (optional):** a received message that equals or contains a message this connection sent (and is still waiting) is its echo. Latency is the time from send to echo, and a message with no echo within the echo timeout (default 5000 ms) is an error. With echo off, latency is the connect (handshake) time.
+- **Cards:** connections (opened, peak), messages sent, messages received, msg/s sent / received, errors (failed connects, failed sends, echo timeouts), disconnects (closed by the server or network, not by the test), and echo or connect p95. The p95 threshold gates on the same latency.
+- **Chart:** connections, sent msg/s, received msg/s, the latency metric you pick, and the error rate. Hover for values.
+- **Details:** connect-time and echo-latency percentiles, counts of close codes and failed connects, and the top 5 error reasons (masked).
+- **History and Compare** work the same way. WebSocket rows say "WebSocket" and Compare adds kind, received and disconnects. Requests and req/s there are messages sent and msg/s.
+- **Host gate and caps:** loopback runs directly; any other host needs the modal confirmation, and more than 100 connections always asks. Caps: 1000 connections, 10 minutes, 1000 msg/s in total (the **Message rate cap** can set lower; sends over the cap are skipped and counted), 1,000,000 messages. The confirmation warns when connections times the interval would exceed the cap.
+- **Stop** (or closing the panel) closes every connection cleanly with code 1000.
+- Auth, headers and subprotocols come from the request (same preparation as Connect). Client certificates are not supported for WebSocket load. Redirects are not followed.
+- **Not supported:** Socket.IO, SSE and gRPC load tests. A folder load test runs only its HTTP requests and skips streaming requests.
+
 ### Shared with the CLI, and what differs
 
 The caps, config validation and its messages, the loopback rule and the nearest-rank percentile are the same. Both sides are tested against the same golden cases in `test/fixtures/parity/load.json` (`test/load.test.ts` and `cli/internal/load/parity_test.go`). The caps are `src/load/caps.ts` in the extension and `cli/internal/load` in the CLI.

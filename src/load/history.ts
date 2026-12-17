@@ -25,6 +25,9 @@ export interface LoadHistoryEntry {
   latencyMs: { mean: number; p90: number; p95: number; p99: number; max: number };
   thresholdPass?: boolean;
   stoppedByUser: boolean;
+  /** WebSocket load runs: requests = messages sent, rps = messages sent per second, latency = echo (or connect) latency. */
+  kind?: 'websocket';
+  ws?: { connections: number; received: number; disconnects: number; expectEcho: boolean };
   /** Only on the newest LOAD_HISTORY_DETAIL_MAX runs; older runs (and runs saved by older versions) are summary-only. */
   detail?: LoadHistoryDetail;
 }
@@ -71,8 +74,15 @@ export function historyEntry(r: LoadReport, title: string, env: string | null, o
     latencyMs: { mean: l.mean, p90: l.p90, p95: l.p95, p99: l.p99, max: l.max },
     thresholdPass: r.threshold ? r.threshold.pass : undefined,
     stoppedByUser: r.stoppedByUser,
+    ...(wsOf(r) ? { kind: 'websocket' as const, ws: wsOf(r) } : {}),
     ...(samples ? { detail: historyDetail(r, samples) } : {}),
   };
+}
+
+function wsOf(r: LoadReport): LoadHistoryEntry['ws'] {
+  const x = r as LoadReport & { kind?: string; ws?: { connectionsOpened: number; received: number; disconnects: number; expectEcho: boolean } };
+  if (x.kind !== 'websocket' || !x.ws) return undefined;
+  return { connections: x.ws.connectionsOpened, received: x.ws.received, disconnects: x.ws.disconnects, expectEcho: x.ws.expectEcho };
 }
 
 /** Newest first, capped. Drops malformed stored entries; only the newest detailMax keep their detail. */

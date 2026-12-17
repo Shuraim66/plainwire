@@ -38,6 +38,25 @@ describe('toCurl per protocol', () => {
   });
 });
 
+describe('where Load Test is offered', () => {
+  it.each([
+    ['http', true], ['graphql', true], ['websocket', true], ['sse', false], ['socketio', false], ['grpc', false],
+  ])('editor actions, %s: Load Test shown = %s', async (protocol, shown) => {
+    const h = await loadWebview();
+    await h.post({ type: 'load', request: httpRequest({ protocol, ...(protocol === 'grpc' ? { grpc: { service: '', method: '' } } : {}) }), file: 'a.json' });
+    const labels = Array.from(h.document.querySelectorAll('.actionbar .act, .more-menu .more-item') as ArrayLike<any>).map((b) => b.textContent);
+    expect(labels.includes('Load Test')).toBe(shown);
+    await h.close();
+  });
+  it('tree menu: Load Test for HTTP and WebSocket requests and folders', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+    const items = pkg.contributes.menus['view/item/context'] as { command: string; when: string }[];
+    const w = items.filter((i) => i.command === 'plainwire.loadTest').map((i) => i.when).find((x) => /viewItem =~/.test(x))!;
+    const r = new RegExp(w.match(/viewItem =~ \/(.*)\/$/)![1]);
+    expect(['request', 'request.ws', 'request.sse', 'request.sio', 'request.grpc'].map((v) => r.test(v))).toEqual([true, true, false, false, false]);
+  });
+});
+
 describe('where Copy as cURL is offered', () => {
   it('tree context value per protocol', () => {
     expect(['GET', 'POST', 'SSE', 'WS', 'SIO', 'GRPC'].map(requestContextValue)).toEqual(['request', 'request', 'request.sse', 'request.ws', 'request.sio', 'request.grpc']);

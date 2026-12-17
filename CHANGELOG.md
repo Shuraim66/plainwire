@@ -1,5 +1,10 @@
 # Changelog
 
+## WebSocket load test (unreleased)
+- **Load Test** on a WebSocket request (editor button and tree context menu): virtual users are connections, with the fixed, ramp, spike and peak profiles, a send interval, a message template (`{{vars}}`, `{{$uuid}}`, `{{$vu}}`, `{{$iteration}}`), and optional echo matching for latency.
+- Cards: connections, messages sent and received, msg/s, errors, disconnects and echo (or connect) p95. The live chart shows connections, sent and received msg/s, latency and error rate. Details list close codes and top errors. History, reopen and Compare work for WebSocket runs.
+- The host gate and caps are the same as HTTP load: loopback runs directly, other hosts are confirmed, more than 100 connections always asks, at most 1000 connections, 1000 msg/s in total, 100 new connections a second and 10 minutes. Stop closes every connection with code 1000.
+- Socket.IO, SSE and gRPC load tests are not supported. Folder load tests still skip streaming requests.
 ## MCP stream_send accepts JSON (unreleased)
 - `stream_send` `message` may be a string or a JSON object/array (e.g. `{"action":"subscribe"}`); `json: {...}` works as an alias. Objects are serialized to JSON text for WebSocket, sent as a JSON payload for Socket.IO and used as the gRPC request message (arrays are refused for gRPC). Previously a WebSocket object message failed with "message (a string) is required".
 - Secret `{{variables}}` are refused in object values too (checked on the serialized form).

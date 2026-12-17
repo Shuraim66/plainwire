@@ -6,6 +6,9 @@
   const vscode = acquireVsCodeApi();
   let caps = { maxVus: 1000, warnVus: 100, maxDurationSeconds: 600, maxRps: 1000, maxRequests: 1000000 };
   let info = { title: '', env: null, requests: 0, skipped: 0 };
+  // 'websocket': a single WebSocket request; virtual users are connections (src/load/wsEngine.ts).
+  let mode = 'http';
+  let wsCaps = { minSendIntervalMs: 10, maxSendIntervalMs: 60000, maxConnectsPerSecond: 100, maxMessageBytes: 65536, defaultEchoTimeoutMs: 5000 };
   let running = false;
   let samples = [];
   let report = null;
@@ -22,14 +25,22 @@
   let hoverIdx = -1;
   let geom = null;
   const saved = vscode.getState() || {};
-  const form = Object.assign({ kind: 'fixed', mode: 'duration', vus: 1, duration: 10, iterations: 100, rampUp: 10, hold: 20, rampDown: 10, baseVus: '', thinkMs: 0, rps: 0, p95: '' }, saved.form || {});
+  const form = Object.assign({ kind: 'fixed', mode: 'duration', vus: 1, duration: 10, iterations: 100, rampUp: 10, hold: 20, rampDown: 10, baseVus: '', thinkMs: 0, rps: 0, p95: '', wsMessage: null, wsInterval: 1000, wsEcho: false, wsEchoTimeout: 5000 }, saved.form || {});
+  const isWs = () => mode === 'websocket';
+  const isWsReport = (r) => !!r && r.kind === 'websocket';
   let metric = saved.metric || 'p95';
   const PROFILES = [['fixed', 'Fixed'], ['ramp', 'Ramp up'], ['spike', 'Spike'], ['peak', 'Peak']];
   const METRICS = [['avg', 'Avg'], ['min', 'Min'], ['max', 'Max'], ['p99', '99th'], ['p95', '95th'], ['p90', '90th']];
   const metricLabel = () => (METRICS.find((m) => m[0] === metric) || METRICS[4])[1];
   // Series drawn on the chart: [key, label, css var for the color, axis]
   // VUs own the left axis; req/s is drawn on its own scale (its peak at the top) so neither flattens the other.
-  const series = () => [
+  const series = () => (isWs() || (report && isWsReport(report)) || (samples.length && samples[0].received !== undefined)) ? [
+    ['vus', 'connections', '--vscode-charts-purple', 'left'],
+    ['rps', 'sent msg/s', '--vscode-charts-blue', 'rps'],
+    ['recvRate', 'received msg/s', '--vscode-charts-green', 'rps'],
+    [metric, metricLabel() + ' ms', '--vscode-charts-orange', 'right'],
+    ['errorRate', 'error %', '--vscode-charts-red', 'pct'],
+  ] : [
     ['vus', 'VUs', '--vscode-charts-purple', 'left'],
     ['rps', 'req/s', '--vscode-charts-blue', 'rps'],
     [metric, metricLabel() + ' ms', '--vscode-charts-orange', 'right'],
@@ -59,13 +70,18 @@
     else p.durationSeconds = Number(form.duration);
     if ((form.kind === 'spike' || form.kind === 'peak') && String(form.baseVus).trim() !== '') p.baseVus = Number(form.baseVus);
     if (form.kind === 'fixed' && form.mode === 'iterations') { p.iterations = Number(form.iterations); p.durationSeconds = caps.maxDurationSeconds; }
-    if (Number(form.thinkMs)) p.thinkTimeMs = Number(form.thinkMs);
+    if (isWs()) { delete p.iterations; if (form.kind === 'fixed') p.durationSeconds = Number(form.duration); }
+    else if (Number(form.thinkMs)) p.thinkTimeMs = Number(form.thinkMs);
     if (String(form.p95).trim() !== '') p.p95ThresholdMs = Number(form.p95);
     return p;
   }
+  /** WebSocket settings sent to the extension (WsLoadSettings in src/load/wsEngine.ts). */
+  function wsSettings() {
+    return { message: String(form.wsMessage === null ? '' : form.wsMessage), sendIntervalMs: Number(form.wsInterval), expectEcho: !!form.wsEcho, echoTimeoutMs: Number(form.wsEchoTimeout) };
+  }
   function requestCheck() {
     check = Object.assign({}, check, { pending: true });
-    vscode.postMessage({ type: 'check', seq: ++checkSeq, profile: profile() });
+    vscode.postMessage(isWs() ? { type: 'check', seq: ++checkSeq, profile: profile(), ws: wsSettings() } : { type: 'check', seq: ++checkSeq, profile: profile() });
     paintValidation();
   }
 
@@ -89,10 +105,43 @@
     const btn = document.getElementById('start');
     if (btn) btn.disabled = check.pending || !!check.error || running || !info.requests;
     const t = document.getElementById('total');
-    if (t) t.textContent = check.error || check.pending ? '' : form.kind === 'fixed' && form.mode === 'iterations' ? `Ends after ${form.iterations} iterations (at most ${caps.maxDurationSeconds / 60} minutes).` : `Runs for ${fmt(check.totalSeconds, 0)} s in total.`;
+    if (t) t.textContent = check.error || check.pending ? '' : form.kind === 'fixed' && form.mode === 'iterations' && !isWs() ? `Ends after ${form.iterations} iterations (at most ${caps.maxDurationSeconds / 60} minutes).` : `Runs for ${fmt(check.totalSeconds, 0)} s in total.`;
+  }
+
+  function wsProfileFields() {
+    const help = `1 to ${caps.maxVus}; above ${caps.warnVus} asks for confirmation`;
+    const out = [selectField('Profile', form.kind, PROFILES, (v) => { form.kind = v; persist(); render(); requestCheck(); }, 'profile')];
+    if (form.kind === 'fixed') {
+      out.push(numField('vus', 'Connections', help, { min: '1', max: String(caps.maxVus) }),
+        numField('duration', 'Duration (s)', `1 to ${caps.maxDurationSeconds}`, { min: '1', max: String(caps.maxDurationSeconds) }));
+    } else if (form.kind === 'ramp') {
+      out.push(numField('vus', 'Target connections', help, { min: '1', max: String(caps.maxVus) }),
+        numField('rampUp', 'Ramp-up (s)', '0 connections to target', { min: '0' }),
+        numField('hold', 'Hold (s)', 'at target', { min: '0' }),
+        numField('rampDown', 'Ramp-down (s)', 'target to 0 (clean close)', { min: '0' }));
+    } else {
+      out.push(numField('vus', 'Peak connections', help, { min: '1', max: String(caps.maxVus) }),
+        numField('baseVus', 'Base connections', 'empty = 10% of peak', { min: '0' }),
+        numField('duration', 'Duration (s)', form.kind === 'spike' ? 'base, sudden spike, base' : 'climb, hold at peak, back', { min: '1', max: String(caps.maxDurationSeconds) }));
+    }
+    out.push(numField('wsInterval', 'Send interval (ms)', `per connection, ${wsCaps.minSendIntervalMs} to ${wsCaps.maxSendIntervalMs}`, { min: String(wsCaps.minSendIntervalMs), max: String(wsCaps.maxSendIntervalMs) }),
+      numField('rps', 'Message rate cap (msg/s)', `total; 0 = ${caps.maxRps} (the hard cap)`, { min: '0', max: String(caps.maxRps) }),
+      numField('p95', 'p95 threshold (ms)', form.wsEcho ? 'echo latency; empty = no gate' : 'connect time; empty = no gate', { min: '0', step: 'any', placeholder: 'none' }));
+    const msg = h('label', { class: 'field wide' }, h('span', null, 'Message template'),
+      h('textarea', { id: 'ws-message', rows: '3', class: 'mono', disabled: running, 'aria-label': 'Message template', spellcheck: 'false',
+        oninput: (e) => { form.wsMessage = e.target.value; persist(); requestCheck(); } }, String(form.wsMessage === null ? '' : form.wsMessage)),
+      h('small', { class: 'muted' }, 'Sent every interval on each connection. {{vars}} from the environment, {{$uuid}}, {{$timestamp}}, {{$randomInt}}, {{$vu}} (connection number), {{$iteration}} (message number on that connection). Empty = connect only.'));
+    const echo = h('label', { class: 'field' }, h('span', null, 'Expect echo'),
+      h('span', null, h('input', { type: 'checkbox', id: 'ws-echo', checked: !!form.wsEcho, disabled: running, 'aria-label': 'Expect echo',
+        onchange: (e) => { form.wsEcho = e.target.checked; persist(); render(); requestCheck(); } }), ' match replies'),
+      h('small', { class: 'muted' }, 'A received message equal to (or containing) a sent one is its echo; latency = send to echo.'));
+    out.push(msg, echo);
+    if (form.wsEcho) out.push(numField('wsEchoTimeout', 'Echo timeout (ms)', 'no echo by then = error', { min: '100', max: '60000' }));
+    return out;
   }
 
   function profileFields() {
+    if (isWs()) return wsProfileFields();
     const vusHelp = `1 to ${caps.maxVus}; above ${caps.warnVus} asks for confirmation`;
     const out = [selectField('Profile', form.kind, PROFILES, (v) => { form.kind = v; persist(); render(); requestCheck(); }, 'profile')];
     if (form.kind === 'fixed') {
@@ -120,7 +169,38 @@
   function card(label, value, cls) {
     return h('div', { class: 'card ' + (cls || '') }, h('div', { class: 'card-v' }, value), h('div', { class: 'card-l muted' }, label));
   }
+  function wsCards() {
+    if (report) {
+      const r = report, w = r.ws || {};
+      const out = [
+        card('connections', w.peakConnections !== undefined ? `${fmt(w.connectionsOpened)} opened, peak ${fmt(w.peakConnections)}` : w.connectionsOpened !== undefined ? `${fmt(w.connectionsOpened)} opened` : fmt(r.maxVus)),
+        card('messages sent', fmt(w.sent !== undefined ? w.sent : r.requests)),
+        card('received', w.received === undefined ? '-' : fmt(w.received)),
+        card('msg/s sent / recv', w.sentPerSecond === undefined ? fmt(r.rps, 1) : `${fmt(w.sentPerSecond, 1)} / ${fmt(w.receivedPerSecond, 1)}`),
+        card('errors', fmt(r.errors), r.errors ? 'bad' : 'ok'),
+        card('disconnects', w.disconnects === undefined ? '-' : fmt(w.disconnects), w.disconnects ? 'warn' : 'ok'),
+        card(w.expectEcho ? 'echo p95' : 'connect p95', `${fmt(r.latencyMs.p95, 1)} ms`),
+      ];
+      if (r.summaryOnly && r.thresholdPass !== undefined) out.push(card('p95 gate', r.thresholdPass ? 'PASS' : 'FAIL', r.thresholdPass ? 'ok pass' : 'bad fail'));
+      if (r.threshold) out.push(card(`p95 <= ${r.threshold.p95ThresholdMs} ms`, r.threshold.pass ? 'PASS' : 'FAIL', r.threshold.pass ? 'ok pass' : 'bad fail'));
+      return out;
+    }
+    if (!samples.length) return [];
+    const last = samples[samples.length - 1];
+    const elapsed = Math.max(last.t, 0.001);
+    const p95s = samples.map((x) => x.p95).filter((x) => x > 0);
+    return [
+      card('connections', `${fmt(last.vus)} / ${fmt(last.targetVus)}`),
+      card('messages sent', fmt(last.requests)),
+      card('received', fmt(last.received)),
+      card('msg/s sent / recv', `${fmt(last.requests / elapsed, 1)} / ${fmt((last.received || 0) / elapsed, 1)}`),
+      card('errors', fmt(last.errors), last.errors ? 'bad' : 'ok'),
+      card('disconnects', fmt(last.disconnects || 0), last.disconnects ? 'warn' : 'ok'),
+      card(form.wsEcho ? 'echo p95 (last s)' : 'echo p95', p95s.length ? `${fmt(p95s[p95s.length - 1], 1)} ms` : '-'),
+    ];
+  }
   function summaryCards() {
+    if ((report && isWsReport(report)) || (!report && isWs())) return wsCards();
     if (report) {
       const r = report;
       const out = [
@@ -176,7 +256,7 @@
     const grid = cssVar('--vscode-editorWidget-border', 'rgba(128,128,128,0.35)');
     const maxOf = (keys) => Math.max(1, ...samples.flatMap((s) => keys.map((k) => s[k] || 0)));
     const leftMax = niceMax(Math.max(maxOf(['vus']), ...samples.map((s) => s.targetVus || 0)));
-    const rpsMax = niceMax(maxOf(['rps']));
+    const rpsMax = niceMax(maxOf(['rps', 'recvRate']));
     const rightMax = niceMax(maxOf([metric]));
     ctx.font = '10px ' + cssVar('--vscode-font-family', 'sans-serif');
     ctx.strokeStyle = grid;
@@ -226,6 +306,8 @@
   }
   /** Values of the hovered second, shown in a text-only tooltip next to the cursor line. */
   function tipLines(s) {
+    if (s.received !== undefined) return [`t = ${fmt(s.t, 0)} s`, `connections ${fmt(s.vus)} / ${fmt(s.targetVus)}`, `sent ${fmt(s.rps, 1)} msg/s`, `received ${fmt(s.recvRate, 1)} msg/s`,
+      `${metricLabel()} ${fmt(s[metric], 1)} ms`, `errors ${fmt((s.errorRate || 0) * 100, 1)}%`, `total sent ${fmt(s.requests)}, received ${fmt(s.received)}`, `disconnects ${fmt(s.disconnects || 0)}`];
     return [`t = ${fmt(s.t, 0)} s`, `VUs ${fmt(s.vus)}${s.targetVus !== undefined ? ' / ' + fmt(s.targetVus) : ''}`, `req/s ${fmt(s.rps, 1)}`,
       `${metricLabel()} ${fmt(s[metric], 1)} ms`, `HTTP errors ${fmt((s.errorRate || 0) * 100, 1)}%`, `failed checks ${fmt((s.failedCheckRate || 0) * 100, 1)}%`, `total ${fmt(s.requests)}`];
   }
@@ -264,7 +346,7 @@
         h('i', { class: 'sw', 'data-color': color }), label)));
     return h('div', { class: 'chart-box' }, legend,
       h('div', { class: 'chart-wrap' },
-        h('canvas', { id: 'chart', role: 'img', 'aria-label': `VUs, requests per second, ${metricLabel()} latency, HTTP error rate and failed-check rate over time`, onmousemove: onChartMove, onmouseleave: () => { hoverIdx = -1; drawChart(); } }),
+        h('canvas', { id: 'chart', role: 'img', 'aria-label': isWs() ? `Connections, sent and received messages per second, ${metricLabel()} latency and error rate over time` : `VUs, requests per second, ${metricLabel()} latency, HTTP error rate and failed-check rate over time`, onmousemove: onChartMove, onmouseleave: () => { hoverIdx = -1; drawChart(); } }),
         h('div', { id: 'chart-tip', class: 'chart-tip', role: 'status', hidden: true })),
       h('div', { class: 'muted small' }, 'Hover the chart for the values of each second.'));
   }
@@ -273,14 +355,16 @@
     const app = document.getElementById('app');
     const head = h('div', { class: 'head' },
       h('h2', null, 'Load test: ', info.title),
-      h('div', { class: 'muted' }, `${info.requests} HTTP request${info.requests === 1 ? '' : 's'}${info.skipped ? `, ${info.skipped} skipped (streaming or unreadable)` : ''} | env ${info.env || 'none'}`));
+      isWs() ? h('div', { class: 'muted' }, `WebSocket request: virtual users are connections | env ${info.env || 'none'}`) : h('div', { class: 'muted' }, `${info.requests} HTTP request${info.requests === 1 ? '' : 's'}${info.skipped ? `, ${info.skipped} skipped (streaming or unreadable)` : ''} | env ${info.env || 'none'}`));
     const controls = h('div', { class: 'controls' }, profileFields());
     const actions = h('div', { class: 'actions' },
       running
         ? h('button', { class: 'btn stop', id: 'stop', onclick: () => vscode.postMessage({ type: 'stop' }) }, 'Stop')
         : h('button', { class: 'btn', id: 'start', disabled: true, onclick: start }, samples.length ? 'Run again' : 'Start'),
       h('span', { id: 'total', class: 'muted small' }));
-    const note = h('p', { class: 'muted small' },
+    const note = isWs() ? h('p', { class: 'muted small' },
+      `Each connection sends the message template every interval; the profile sets how many connections are open over time (opened at most ${wsCaps.maxConnectsPerSecond} a second, closed with code 1000 when the profile drops or the run ends; Stop closes them all cleanly). Loopback hosts run directly; any other host asks for confirmation that you own it or may load-test it, and more than ${caps.warnVus} connections always asks. Caps: ${caps.maxVus} connections, 10 minutes, ${caps.maxRps} msg/s in total, 1,000,000 messages. Socket.IO and gRPC load tests are not supported.`)
+      : h('p', { class: 'muted small' },
       `Each VU runs the requests in order, in a loop; the profile sets how many VUs run over time. Live numbers update every second. Loopback hosts run directly; any other host asks for confirmation that you own it or may load-test it, and more than ${caps.warnVus} VUs always asks. Same caps as the CLI (plainwire load): ${caps.maxVus} VUs, 10 minutes, ${caps.maxRps} req/s, 1,000,000 requests. The run is pinned to the confirmed hosts and redirects are not followed.`);
     const parts = [head, controls,
       h('div', { id: 'val', class: 'err', hidden: true }),
@@ -303,7 +387,27 @@
     drawChart();
   }
 
+  function wsDetails(r) {
+    const w = r.ws || {};
+    const c = w.connectMs, e = w.echoMs;
+    const status = Object.entries(r.status || {}).sort();
+    const lat = (l) => `min ${fmt(l.min, 1)} / avg ${fmt(l.mean, 1)} / p90 ${fmt(l.p90, 1)} / p95 ${fmt(l.p95, 1)} / p99 ${fmt(l.p99, 1)} / max ${fmt(l.max, 1)} ms`;
+    return h('div', { class: 'details', id: 'ws-details' },
+      h('p', { class: 'muted' }, `${profileName(r.profile)}, up to ${r.maxVus || r.vus} connections for ${fmt(r.durationSeconds, 1)} s, one message every ${fmt(w.sendIntervalMs)} ms per connection${r.targetRps ? `, cap ${r.targetRps} msg/s` : ''}.`,
+        r.stoppedByUser ? ' Stopped early.' : '', r.stoppedAtRequestCap ? ' Stopped at the 1,000,000 message cap.' : '', w.rateSkipped ? ` ${fmt(w.rateSkipped)} sends skipped by the rate cap.` : '', w.connectFailures ? ` ${fmt(w.connectFailures)} connection attempts failed.` : ''),
+      c ? h('p', { class: 'muted' }, 'Connect time: ' + lat(c)) : null,
+      e ? h('p', { class: 'muted' }, `Echo latency (${fmt(w.echoMatched)} matched, ${fmt(w.echoTimeouts)} timed out): ` + lat(e)) : h('p', { class: 'muted small' }, 'Echo matching was off: latency is the connect time.'),
+      r.threshold ? h('p', { class: 'threshold ' + (r.threshold.pass ? 'pass' : 'fail') }, r.threshold.pass
+        ? `PASS: p95 ${fmt(r.threshold.p95Ms, 1)} ms <= ${r.threshold.p95ThresholdMs} ms`
+        : `FAIL: p95 ${fmt(r.threshold.p95Ms, 1)} ms > ${r.threshold.p95ThresholdMs} ms`) : null,
+      status.length ? h('table', { class: 'grid' }, h('thead', null, h('tr', null, h('th', null, 'Close / failure'), h('th', null, 'Count'))),
+        h('tbody', null, status.map(([k, n]) => h('tr', null, h('td', { class: 'mono' }, k), h('td', null, String(n)))))) : null,
+      r.topErrors && r.topErrors.length ? h('div', null, h('h3', null, 'Top errors'),
+        h('table', { class: 'grid' }, h('tbody', null, r.topErrors.map((x) => h('tr', null, h('td', null, String(x.count)), h('td', { class: 'mono' }, x.reason)))))) : null,
+      h('p', { class: 'muted small' }, 'Errors: failed connections, failed sends and echo timeouts. Disconnects: connections closed by the server or the network (not by this test).'));
+  }
   function reportDetails(r) {
+    if (!r.summaryOnly && isWsReport(r)) return wsDetails(r);
     if (r.summaryOnly) return h('div', { class: 'details' }, h('p', { class: 'muted', id: 'summary-only' }, 'Only the summary was saved for this run (saved by an older version, or older than the 20 newest runs), so the chart, per-request table, status counts and top errors are not available.'));
     const status = Object.entries(r.status || {}).sort();
     const per = r.perRequest || [];
@@ -346,14 +450,14 @@
       onkeydown: (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && !(ev.target instanceof HTMLInputElement)) { ev.preventDefault(); open(e); } },
     },
       h('td', null, h('input', { type: 'checkbox', 'aria-label': `Compare run ${when(e.at)}`, checked: compareIds.includes(e.id), onchange: (ev) => toggle(e.id, ev.target.checked) })),
-      h('td', null, when(e.at)), h('td', { class: 'mono' }, e.title), h('td', null, `${profileName(e.profile)}, ${fmt(e.maxVus)} VUs, ${fmt(e.durationSeconds, 0)} s`),
+      h('td', null, when(e.at)), h('td', { class: 'mono' }, e.title), h('td', null, e.kind === 'websocket' ? `WebSocket: ${profileName(e.profile)}, ${fmt(e.maxVus)} connections, ${fmt(e.durationSeconds, 0)} s` : `${profileName(e.profile)}, ${fmt(e.maxVus)} VUs, ${fmt(e.durationSeconds, 0)} s`),
       h('td', null, fmt(e.requests)), h('td', null, fmt(e.rps, 1)), h('td', null, fmt(e.latencyMs.mean, 1)), h('td', null, fmt(e.latencyMs.p95, 1)),
       h('td', { class: e.errorRate ? 'err' : '' }, pct(e.errorRate)), h('td', { class: e.failedCheckRate ? 'warn' : '' }, e.failedCheckRate === undefined ? '-' : pct(e.failedCheckRate)), h('td', null, e.thresholdPass === undefined ? '' : e.thresholdPass ? 'PASS' : 'FAIL')));
     return h('div', { class: 'history' },
       h('h3', null, 'History'),
       h('p', { class: 'muted small' }, 'Click a run to open its chart and tables. Tick up to 4 runs to compare them side by side.'),
       h('table', { class: 'grid per-request history-table' },
-        h('thead', null, h('tr', null, ['', 'When', 'Target', 'Profile', 'Requests', 'req/s', 'Avg ms', 'p95 ms', 'HTTP errors', 'Failed checks', 'p95 gate'].map((x) => h('th', null, x)))),
+        h('thead', null, h('tr', null, ['', 'When', 'Target', 'Profile', 'Requests / msgs', 'req/s, msg/s', 'Avg ms', 'p95 ms', 'HTTP errors', 'Failed checks', 'p95 gate'].map((x) => h('th', null, x)))),
         h('tbody', null, rows)),
       h('div', { class: 'actions' },
         h('button', { class: 'btn2', id: 'hist-delete', disabled: !compareIds.length, onclick: () => { vscode.postMessage({ type: 'deleteHistory', ids: compareIds }); compareIds = []; } }, 'Delete selected'),
@@ -368,8 +472,11 @@
       return ` (${d > 0 ? '+' : ''}${fmt(d, 0)}%${(d < 0) === lowerIsBetter ? ' better' : ' worse'})`;
     };
     const metrics = [
-      ['Requests', (e) => fmt(e.requests), null],
-      ['req/s', (e) => fmt(e.rps, 1), (e) => [e.rps, false]],
+      ['Kind', (e) => (e.kind === 'websocket' ? 'WebSocket' : 'HTTP'), null],
+      ['Requests / messages sent', (e) => fmt(e.requests), null],
+      ['Received (WebSocket)', (e) => (e.ws ? fmt(e.ws.received) : '-'), null],
+      ['Disconnects (WebSocket)', (e) => (e.ws ? fmt(e.ws.disconnects) : '-'), (e) => [e.ws ? e.ws.disconnects : NaN, true]],
+      ['req/s or msg/s', (e) => fmt(e.rps, 1), (e) => [e.rps, false]],
       ['Avg ms', (e) => fmt(e.latencyMs.mean, 1), (e) => [e.latencyMs.mean, true]],
       ['p90 ms', (e) => fmt(e.latencyMs.p90, 1), (e) => [e.latencyMs.p90, true]],
       ['p95 ms', (e) => fmt(e.latencyMs.p95, 1), (e) => [e.latencyMs.p95, true]],
@@ -398,6 +505,7 @@
       report = { summaryOnly: true, requests: n, rps: entry.rps, latencyMs: Object.assign({}, entry.latencyMs), errorRate: entry.errorRate, failedCheckRate: entry.failedCheckRate,
         errors: Math.round((entry.errorRate || 0) * n), failedChecks: Math.round((entry.failedCheckRate || 0) * n), thresholdPass: entry.thresholdPass,
         profile: entry.profile, maxVus: entry.maxVus, durationSeconds: entry.durationSeconds, stoppedByUser: entry.stoppedByUser };
+      if (entry.kind === 'websocket') { report.kind = 'websocket'; const w = entry.ws || {}; report.ws = { connectionsOpened: w.connections, received: w.received, disconnects: w.disconnects, expectEcho: w.expectEcho, sent: n }; }
     }
     totalS = samples.length ? samples[samples.length - 1].t : Number(entry.durationSeconds) || 10;
     viewing = { id: String(entry.id), entry, full: !!d };
@@ -418,7 +526,7 @@
   function start() {
     if (check.pending || check.error || running) return;
     error = '';
-    vscode.postMessage({ type: 'start', profile: profile() });
+    vscode.postMessage(isWs() ? { type: 'start', profile: profile(), ws: wsSettings() } : { type: 'start', profile: profile() });
   }
 
   window.addEventListener('message', (ev) => {
@@ -428,6 +536,9 @@
       case 'init':
         info = { title: String(m.title || ''), env: m.env, requests: m.requests | 0, skipped: m.skipped | 0 };
         if (m.caps) caps = Object.assign({}, caps, m.caps);
+        mode = m.mode === 'websocket' ? 'websocket' : 'http';
+        if (m.wsCaps) wsCaps = Object.assign({}, wsCaps, m.wsCaps);
+        if (isWs() && form.wsMessage === null) form.wsMessage = String(m.defaultMessage || '');
         render();
         requestCheck();
         break;

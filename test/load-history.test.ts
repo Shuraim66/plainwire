@@ -55,3 +55,19 @@ describe('load history', () => {
     expect(v.map((e) => [e.id, e.detail])).toEqual([['o', undefined], ['b', undefined]]);
   });
 });
+
+describe('load history: WebSocket runs', () => {
+  it('a WebSocket report saves kind and connection counts; HTTP reports do not', async () => {
+    const { historyEntry: he, validHistory: vh, pushHistory: ph } = await import('../src/load/history');
+    const lat = { min: 1, mean: 2, p50: 2, p90: 3, p95: 4, p99: 5, max: 6 };
+    const base = { vus: 2, durationSeconds: 1, targetRps: 0, requests: 10, errors: 0, errorRate: 0, failedChecks: 0, failedCheckRate: 0, rps: 10, latencyMs: lat, status: {}, topErrors: [], skipped: 0, stoppedAtRequestCap: false, stoppedByUser: false, profile: 'fixed' as const, maxVus: 2, iterations: 2, perRequest: [] };
+    const ws = { ...base, kind: 'websocket', ws: { connectionsOpened: 2, received: 9, disconnects: 1, expectEcho: true } };
+    const e = he(ws as never, 'bets', null, ['ws://127.0.0.1:1'], new Date(), []);
+    expect(e.kind).toBe('websocket');
+    expect(e.ws).toEqual({ connections: 2, received: 9, disconnects: 1, expectEcho: true });
+    expect(vh(ph([], e))[0].ws?.received).toBe(9);
+    const h = he(base, 'x', null, []);
+    expect(h.kind).toBeUndefined();
+    expect(h.ws).toBeUndefined();
+  });
+});

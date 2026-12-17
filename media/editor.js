@@ -1820,6 +1820,7 @@
     }
     if (isGrpc()) out.push({ id: 'grpcurl', label: 'Copy as grpcurl', title: 'Copy this call as a grpcurl command ({{VARS}} stay unresolved, so secrets never reach the clipboard)', opt: 2, run: () => vscode.postMessage({ type: 'copyGrpcurl', request: req }) });
     if (!isStream() && !isGrpc()) out.push({ id: 'load', label: 'Load Test', title: 'Open the load test panel for this request', opt: 1, run: () => vscode.postMessage({ type: 'loadTest', request: req }) });
+    else if (isWs()) out.push({ id: 'load', label: 'Load Test', title: 'WebSocket load test: many connections sending this message on an interval (connections, messages, echo latency)', opt: 1, run: () => vscode.postMessage({ type: 'loadTest', request: req }) });
     if (!isStream()) out.push({ id: 'cookies', label: 'Cookies', title: 'View, edit or clear stored cookies for the active environment', menuOnly: true, run: () => vscode.postMessage({ type: 'cookies' }) });
     out.push({ id: 'open', label: 'Open request file', title: 'Open the request JSON file', menuOnly: true, run: () => vscode.postMessage({ type: 'openFile' }) });
     return out;
