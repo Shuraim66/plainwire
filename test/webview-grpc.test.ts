@@ -35,7 +35,9 @@ describe('gRPC editor', () => {
     const groups = Array.from(sel.querySelectorAll('optgroup') as ArrayLike<any>).map((g) => g.getAttribute('label'));
     expect(groups).toEqual(['helloworld.Greeter', 'other.Svc']);
     const chat = Array.from(sel.querySelectorAll('option') as ArrayLike<any>).find((o) => o.value === 'helloworld.Greeter/Chat');
-    expect(chat.disabled).toBe(true);
+    expect(chat.disabled).toBe(false);
+    expect(chat.getAttribute('title')).toBe('bidi-streaming');
+    expect(sel.innerHTML).not.toMatch(/not supported/i);
     sel.value = 'helloworld.Greeter/SayHello';
     sel.dispatchEvent(new h.window.Event('change'));
     const saved = h.posted.filter((m) => m.type === 'save').pop() as any;
@@ -144,6 +146,34 @@ describe('gRPC auto-load after switching protocol', () => {
 });
 
 describe('gRPC client / bidi streaming controls', () => {
+  it('client- and bidi-streaming methods are selectable; Invoke connects, then Send / End stream drive the open call', async () => {
+    const h = await open({ body: { type: 'json', content: '{"text":"hi"}' } });
+    await sleep(AUTO);
+    const methods = [...METHODS, { service: 'helloworld.Greeter', method: 'Upload', kind: 'client-streaming' }];
+    await h.post({ type: 'grpcMethods', seq: 1, methods, source: 'server reflection' });
+    const sel = () => h.document.querySelector('#grpc-method') as any;
+    for (const name of ['Chat', 'Upload']) {
+      const opt = Array.from(sel().querySelectorAll('option') as ArrayLike<any>).find((o) => o.value === `helloworld.Greeter/${name}`);
+      expect(opt.disabled, name).toBe(false);
+      expect(opt.getAttribute('title') || '', name).not.toMatch(/not supported/i);
+    }
+    sel().value = 'helloworld.Greeter/Chat';
+    sel().dispatchEvent(new h.window.Event('change'));
+    expect((h.posted.filter((m: any) => m.type === 'save').pop() as any).request.grpc).toMatchObject({ service: 'helloworld.Greeter', method: 'Chat' });
+    expect(sel().value).toBe('helloworld.Greeter/Chat');
+    const invoke = [...h.document.querySelectorAll('button')].find((b) => b.textContent === 'Invoke') as any;
+    invoke.click();
+    const conn = h.posted.filter((m: any) => m.type === 'connect').pop() as any;
+    expect(conn.request.grpc).toMatchObject({ service: 'helloworld.Greeter', method: 'Chat' });
+    await h.post({ type: 'streamState', state: 'open', connecting: false, info: { kind: 'grpc', clientStreaming: true } });
+    (h.document.querySelector('[data-grpc="write"]') as any).click();
+    (h.document.querySelector('[data-grpc="write"]') as any).click();
+    (h.document.querySelector('[data-grpc="end"]') as any).click();
+    expect(h.posted.filter((m: any) => m.type === 'grpcWrite')).toHaveLength(2);
+    expect(h.posted.filter((m: any) => m.type === 'grpcEnd')).toHaveLength(1);
+    await h.close();
+  });
+
   it('open client stream: Send posts grpcWrite with the Message, End stream posts grpcEnd; unary call shows only Cancel', async () => {
     const h = await open({ grpc: { service: 'helloworld.Greeter', method: 'Chat' }, body: { type: 'json', content: '{"to":5}' } });
     await h.post({ type: 'streamState', state: 'open', connecting: false, info: { kind: 'grpc', clientStreaming: true } });

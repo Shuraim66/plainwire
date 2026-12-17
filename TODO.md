@@ -11,7 +11,8 @@
 - [x] Variable chaining / capture (post-launch 1).
 - [ ] Capture: regex/body-text source; persisting captured values to an environment on request (explicit, never secrets); capture from WebSocket/SSE messages.
 - [x] gRPC phase 1: unary + server streaming, proto files + reflection (post-launch 3).
-- [ ] gRPC phase 2: client and bidirectional streaming, CLI runner support (google.golang.org/grpc), assertions on responses, mTLS client certs, `grpc-web`, dedupe the protobufjs v7 copy pulled in by @grpc/proto-loader (~108 KB).
+- [x] gRPC client and bidirectional streaming (engine Window 4; GUI method picker enabled 2026-12-18).
+- [ ] gRPC phase 2: CLI runner support (google.golang.org/grpc), assertions on responses, mTLS client certs, `grpc-web`, dedupe the protobufjs v7 copy pulled in by @grpc/proto-loader (~108 KB).
 - [x] Socket.IO on WebSocket (post-launch 4).
 - [ ] Socket.IO / gRPC: auto-generated headers list (engine.io handshake headers and query, HTTP/2 + gRPC headers); Socket.IO binary arguments as decoded text / hexdump like WebSocket.
 - [ ] Socket.IO: emit with acknowledgement, `auth` handshake payload, multiple/binary arguments, CLI execution.

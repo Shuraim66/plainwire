@@ -19,7 +19,7 @@ Dated: 2026-12-15. Competitor products change often. The Plainwire column comes 
 ## Where Plainwire is weaker today (honest gaps)
 
 - No scripting, so complex pre-request logic from Postman/Thunder/Bruno scripts must be redone with captures and assertions.
-- gRPC client/bidirectional streaming, NTLM auth, and CLI support for WebSocket/SSE/gRPC are not done yet (see TODO.md).
+- NTLM auth, and CLI support for WebSocket/SSE/gRPC are not done yet (see TODO.md).
 - New and unproven: no public user base yet, GUI flows have been tested by code but not yet clicked through by a person on every platform.
 - VS Code only (no standalone app).
 

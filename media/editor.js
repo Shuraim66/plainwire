@@ -1503,8 +1503,7 @@
     for (const m of methods) { if (!bySvc.has(m.service)) bySvc.set(m.service, []); bySvc.get(m.service).push(m); }
     for (const [svc, list] of bySvc) {
       opts.push(h('optgroup', { label: svc }, list.map((m) => {
-        const unsupported = /client|bidi/.test(m.kind);
-        return h('option', { value: m.service + '/' + m.method, disabled: unsupported, title: unsupported ? 'Client and bidirectional streaming are not supported yet' : m.kind }, m.method + (m.kind && m.kind !== 'unary' ? ` (${m.kind})` : ''));
+        return h('option', { value: m.service + '/' + m.method, title: m.kind || '' }, m.method + (m.kind && m.kind !== 'unary' ? ` (${m.kind})` : ''));
       })));
     }
     if (cur && !methods.some((m) => m.service + '/' + m.method === cur)) opts.push(h('option', { value: cur }, cur));

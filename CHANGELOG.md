@@ -1,5 +1,9 @@
 # Changelog
 
+## gRPC client and bidi streaming in the GUI (unreleased)
+
+The gRPC method dropdown no longer disables client-streaming and bidirectional methods (the stale "not supported yet" hover is gone). Pick e.g. `Chat (bidi-streaming)`, Invoke sends the first message, Send sends more, End stream half-closes. COMPARISON.md and TODO.md no longer list it as missing.
+
 ## Drag to move in the Requests tree (unreleased)
 - Drag requests and folders onto a folder (or the top level) to move their files. Folders cannot go into themselves or their subfolders; a name clash asks before replacing (the replaced item goes to the trash when possible) or skips it. Open request tabs follow the move and pick up the new folder's inherited headers and auth. Multi-select is on in the Requests view.
 ## MCP fresh-token masking (unreleased)
