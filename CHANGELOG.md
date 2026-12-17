@@ -1,6 +1,9 @@
 # Changelog
 
 
+## Unmasked response panel (unreleased)
+- The response panel no longer masks secrets: Pretty, Raw, Headers, Copy, Save, Find and the in-panel history show the body, headers (including `Set-Cookie`) and final URL exactly as received. Masking stays where values leave the panel: MCP results, HTML/JUnit reports, runner and CLI output, logs, the Activity view, errors and snippets.
+
 ## MCP streaming (unreleased)
 - Extension MCP server: new tools `open_stream`, `stream_send`, `stream_read`, `stream_close` and `list_streams` let agents open saved WebSocket, SSE, Socket.IO and gRPC requests (unary, server-, client- and bidi-streaming), send messages, read events by cursor with an optional wait, and close. Sessions have IDs, a cap on events kept (drops are counted), per-event text cap, idle expiry (5 min), a lifetime limit (30 min) and a maximum of 8 sessions. They close when the agent disconnects.
 - Same host gate as the other tools: loopback plus `.plainwire/mcp.json` `allowedHosts`, checked on the connect URL, every SSE redirect and the OAuth2 token request. Every event, error and result is masked. Messages written by the agent cannot use secret variables.

@@ -373,7 +373,7 @@ Plainwire keeps a cookie jar per environment, like a browser:
 - **Redirects:** cookies are looked up for each hop's own URL, so a redirect to another host never receives the first host's cookies (manual `Cookie` headers are dropped on cross-origin redirects, like `Authorization`).
 - **Storage:** cookies are secrets. They are stored in VS Code **SecretStorage** (the OS keychain or VS Code's encrypted store), per workspace and environment, never in request, environment or any other workspace file, so they cannot be committed. Session cookies (no expiry) are kept until you clear them.
 - **View / edit / clear:** the **Cookies** button in the request editor or **Plainwire: Manage Cookies** lists the active environment's cookies with values masked. Reveal one explicitly, edit its value, delete it, or clear all. `HttpOnly` cookies are sent and are masked like the rest.
-- `Set-Cookie` values are masked (`sid=•••; Path=/`) in the response Headers view and history; cookie values never appear in logs or error messages.
+- The response panel (Body, Headers, Copy, Save, Find, the in-panel history) shows `Set-Cookie` and every other value exactly as the server sent it. Cookie values never appear in logs, error messages, MCP results or reports (masked as `sid=•••; Path=/`).
 - Turn the jar off with `plainwire.cookies.enabled`.
 
 ### WebSocket and SSE

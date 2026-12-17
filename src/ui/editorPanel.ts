@@ -433,7 +433,7 @@ export class RequestPanel {
     const timeoutMs = vscode.workspace.getConfiguration('plainwire').get<number>('timeoutMs', 30000);
     // OAuth2 token (if any) comes from the in-memory session cache; everything returned is redacted.
     const cj = await jarFor(this.env.active);
-    const x = await executeRequest(req, maps, sendRequest, { timeoutMs, signal: ctrl.signal, cache: sessionTokenCache, redactor: sessionRedactor, allowUnresolved, cookieJar: cj?.jar, onCookiesChanged: cj?.changed, readFile, captured: maps[0], authCode: authCodeOptions(this.ctx), preRun: preLoad ? { load: preLoad, state: preRunState } : undefined, ntlmDispatcher: singleConnectionDispatcher });
+    const x = await executeRequest(req, maps, sendRequest, { timeoutMs, signal: ctrl.signal, cache: sessionTokenCache, redactor: sessionRedactor, allowUnresolved, keepRaw: true, cookieJar: cj?.jar, onCookiesChanged: cj?.changed, readFile, captured: maps[0], authCode: authCodeOptions(this.ctx), preRun: preLoad ? { load: preLoad, state: preRunState } : undefined, ntlmDispatcher: singleConnectionDispatcher });
     if (x.captured?.length || x.preRun?.ran.length) this.env.notifyChanged();
     if (this.inflight !== ctrl) return; // superseded
     this.inflight = undefined;
@@ -443,9 +443,11 @@ export class RequestPanel {
     const entry: HistoryEntry = {
       at: new Date().toLocaleTimeString(),
       method: x.method,
-      url: x.url,
+      // The user's own response panel shows what the server sent (Pretty/Raw/Copy/Save/Find):
+      // no masking here. Masking stays on MCP results, reports, logs, Activity and snippets.
+      url: x.rawUrl ?? x.url,
       env: this.env.active ?? null,
-      response: x.response,
+      response: x.rawResponse ?? x.response,
       tests: hasExpect
         ? { passed: x.expect.passed, statusPassed: x.expect.statusPassed, expectedStatus: req.expect?.status !== undefined ? String(req.expect.status) : '2xx', checks: x.expect.checks }
         : null,

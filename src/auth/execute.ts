@@ -31,6 +31,8 @@ export interface ExecuteOptions {
   redactor: Redactor;
   /** Send even with unresolved {{vars}} (explicit user choice). Default: block, like the CLI. */
   allowUnresolved?: boolean;
+  /** Also return rawResponse/rawUrl (unmasked). Only the editor's own response panel sets this. */
+  keepRaw?: boolean;
   /** Cookie jar for the active environment (not used for OAuth2 token requests). */
   cookieJar?: CookieJar;
   onCookiesChanged?: () => void;
@@ -74,8 +76,14 @@ export interface ExecuteResult {
   url: string;
   /** Unresolved {{vars}} (request and OAuth2 settings). */
   missingVars: string[];
-  /** Redacted response (body, headers, error). */
+  /** Redacted response (body, headers, error). For MCP, reports, logs, runner output. */
   response: ResponseData;
+  /**
+   * The response exactly as received (secrets NOT masked), and the final URL unmasked.
+   * Only for the user's own response panel; never log, persist or hand it to an agent.
+   */
+  rawResponse?: ResponseData;
+  rawUrl?: string;
   /** expect evaluation (status, assertions, maxTimeMs); strings redacted. */
   expect: ExpectResult;
   /** True when nothing was sent (unresolved OAuth2 settings or token failure). */
@@ -265,6 +273,7 @@ async function executeOne(req: ApiRequest, maps: VarMap[], send: Sender, opts: E
       if (opts.captured) Object.assign(opts.captured, cap.vars);
     }
     const r: ExecuteResult = { method: built.method, url: redactor.redact(built.url), missingVars: missing, response: redactResponse(raw, redactor.redact), expect, notSent };
+    if (opts.keepRaw) { r.rawResponse = raw; r.rawUrl = built.url; }
     if (cap && Object.keys(cap.vars).length) r.captured = Object.keys(cap.vars);
     if (st.verifySsl === false) r.tlsWarning = TLS_OFF_WARNING;
     if (scriptLogs.length) r.scriptLogs = scriptLogs;
