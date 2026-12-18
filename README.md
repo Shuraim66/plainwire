@@ -29,7 +29,7 @@ No account. No sign-in. No telemetry. Works fully offline. Free core, forever - 
 - **Export** a folder as Postman v2.1, OpenAPI 3.0 (JSON or YAML) or `.http`. Copy any request as cURL, fetch, Python requests or Go, and gRPC calls as grpcurl.
 - **Folder settings**: headers and auth inherited from `_folder.json`, in the extension and the CLI.
 - **Mock server** on 127.0.0.1 from your request files or an OpenAPI file.
-- **MCP server for AI agents** (Claude Code, Cursor, VS Code): the **Set up MCP** button on the Requests view toolbar writes the config. Agents can list and run requests, and open WebSocket, SSE, Socket.IO and gRPC streams (send, read, close), with a host allow-list and secret masking.
+- **MCP server for AI agents** (Claude Code, Cursor, VS Code, Codex): the **Set up MCP** button on the Requests view toolbar writes the config. Agents can list and run requests, and open WebSocket, SSE, Socket.IO and gRPC streams (send, read, close), with a host allow-list and secret masking.
 - **Proxy**: HTTP, HTTPS and SOCKS5 proxies, VS Code `http.proxy` and `HTTPS_PROXY` / `NO_PROXY`; credentials in SecretStorage. Shown in each request's **Settings** tab.
 - **Cookies, docs and history**: per-environment cookie jar, Markdown docs per request (Docs tab), in-memory response history and an Activity view of recent sends.
 - **Safety by default**: a hostile request file in a shared repo cannot quietly send your secrets to a new host - the first send to any new host asks first.
@@ -630,7 +630,7 @@ The **Pre-run** tab runs other saved requests before this one, for example a log
 
 ## MCP server (AI agents)
 
-Click the **plug** button (**Set up MCP**) on the Requests view toolbar (or its **...** menu, or the Command Palette) and pick Claude Code, Cursor and/or VS Code. Plainwire writes the client config into the workspace (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`; other servers in those files are kept) pointing at a small launcher in the extension's storage folder. Every extension start refreshes the launcher, so the config keeps working after updates. Free, no account.
+Click the **plug** button (**Set up MCP**) on the Requests view toolbar (or its **...** menu, or the Command Palette) and pick Claude Code, Cursor, VS Code and/or Codex. Plainwire writes the client config into the workspace (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.codex/config.toml` as `[mcp_servers.plainwire]` with `command`/`args`; other servers and settings in those files are kept) pointing at a small launcher in the extension's storage folder. Every extension start refreshes the launcher, so the config keeps working after updates. Codex reads a project `.codex/config.toml` only when the project is trusted in Codex; otherwise copy the `[mcp_servers.plainwire]` table into `~/.codex/config.toml`. Free, no account.
 
 Tools: `list_requests`, `run_request` (HTTP and GraphQL), `run_collection`, `get_environments`, `import` (preview unless `write: true`), and the stream tools `open_stream`, `stream_send`, `stream_read`, `stream_close`, `list_streams` (below).
 

@@ -41,7 +41,7 @@ Initial release.
 - Export to Postman, OpenAPI and `.http`; Copy as cURL; code snippets for cURL, JavaScript fetch, Python requests and Go.
 
 ### MCP server
-- **Plainwire: Set up MCP** writes the config for Claude Code, Cursor or VS Code. Tools to list, run and import requests, run collections, read environments, and open, send to, read and close WebSocket, SSE, Socket.IO and gRPC streams. Loopback only unless hosts are allowed in `.plainwire/mcp.json`; secrets and tokens are masked in every result.
+- **Plainwire: Set up MCP** writes the config for Claude Code, Cursor, VS Code or Codex (`.codex/config.toml`, merged with existing settings). Tools to list, run and import requests, run collections, read environments, and open, send to, read and close WebSocket, SSE, Socket.IO and gRPC streams. Loopback only unless hosts are allowed in `.plainwire/mcp.json`; secrets and tokens are masked in every result.
 
 ### Go CLI
 - `plainwire run` for CI (table, JSON, JUnit and HTML reporters; data files, iterations, parallel runs, cookies), `plainwire load` for load tests, and `plainwire mcp`, an MCP server on stdio. Prebuilt binaries for Linux, macOS and Windows.

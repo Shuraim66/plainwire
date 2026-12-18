@@ -188,6 +188,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
       { label: 'Claude Code', description: CLIENT_FILES['claude-code'], client: 'claude-code' as McpClient, picked: true },
       { label: 'Cursor', description: CLIENT_FILES.cursor, client: 'cursor' as McpClient },
       { label: 'VS Code (Copilot agent mode)', description: CLIENT_FILES.vscode, client: 'vscode' as McpClient },
+      { label: 'Codex', description: CLIENT_FILES.codex, client: 'codex' as McpClient },
     ], { canPickMany: true, title: 'Set up the Plainwire MCP server for...' });
     if (!picks || !picks.length) return;
     try {

@@ -12,7 +12,7 @@ import { PassThrough } from 'node:stream';
 import * as esbuild from 'esbuild';
 import { McpServer, parseArgs } from '../src/mcp/server';
 import { PlainwireTools } from '../src/mcp/tools';
-import { mergeConfig, writeClientConfig, writeShim, shimScript, shimName } from '../src/mcp/setup';
+import { mergeConfig, mergeCodexToml, writeClientConfig, writeShim, shimScript, shimName } from '../src/mcp/setup';
 
 const SECRET = 'sk-PLANTED-9f8e7d6c5b4a';
 const ENV_SECRET = 'envpw-PLANTED-1234abcd';
@@ -201,6 +201,34 @@ describe('MCP setup', () => {
     const v = JSON.parse(fs.readFileSync(writeClientConfig('vscode', ws, shim), 'utf8'));
     expect(v.servers.plainwire).toMatchObject({ type: 'stdio', command: shim });
     expect(() => mergeConfig('cursor', '[1]', shim, ws)).toThrow();
+    fs.rmSync(ws, { recursive: true });
+  });
+  it('writes Codex .codex/config.toml, preserving existing config and replacing a stale plainwire table', () => {
+    const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-mcp-codex-'));
+    const shim = '/stable/plainwire-mcp';
+    const fresh = fs.readFileSync(writeClientConfig('codex', ws, shim), 'utf8');
+    expect(fresh).toBe(`[mcp_servers.plainwire]\ncommand = "${shim}"\nargs = ["--workspace", "${ws}"]\n`);
+    const existing = [
+      '# my settings', 'model = "o3"', '',
+      '[mcp_servers.other]', 'command = "x"', '',
+      '[mcp_servers.plainwire]', 'command = "/old/shim"', 'args = []', '',
+      '[mcp_servers.plainwire.env]', 'FOO = "1"', '',
+      '[profiles.fast]', 'model = "mini"', '',
+    ].join('\n');
+    fs.writeFileSync(path.join(ws, '.codex', 'config.toml'), existing);
+    const merged = fs.readFileSync(writeClientConfig('codex', ws, shim), 'utf8');
+    expect(merged).toContain('# my settings\nmodel = "o3"\n\n[mcp_servers.other]\ncommand = "x"\n\n[mcp_servers.plainwire]\n');
+    expect(merged).toContain('[profiles.fast]\nmodel = "mini"\n');
+    expect(merged).not.toContain('/old/shim');
+    expect(merged).not.toContain('plainwire.env');
+    expect(merged.match(/\[mcp_servers\.plainwire\]/g)!.length).toBe(1);
+    // idempotent
+    expect(mergeCodexToml(merged, shim, ws)).toBe(merged);
+    // escaping of Windows paths and quotes
+    expect(mergeCodexToml('', 'C:\\a "b"\\plainwire-mcp.cmd', 'C:\\ws')).toContain('command = "C:\\\\a \\"b\\"\\\\plainwire-mcp.cmd"');
+    // appended after unrelated config
+    expect(mergeCodexToml('model = "o3"\n', shim, ws)).toMatch(/^model = "o3"\n\n\[mcp_servers\.plainwire\]\n/);
+    expect(() => mergeCodexToml('mcp_servers = { plainwire = { command = "x" } }\n', shim, ws)).toThrow();
     fs.rmSync(ws, { recursive: true });
   });
   it('shim path is stable across extension updates; content follows the new version', () => {
