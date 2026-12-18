@@ -11,3 +11,7 @@ run_build.sh
 *-prompt.txt
 opus55-*.log
 run_*.sh
+
+# Internal status/notes (kept locally, not published)
+*_STATUS.md
+TODO.md
