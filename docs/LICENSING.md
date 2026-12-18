@@ -1,6 +1,6 @@
 # Licensing (code only)
 
-Plainwire's core is free forever. A future Pro tier unlocks extras with an **offline** license key. No feature is gated in 0.1.0.
+Plainwire's core is free forever. A future Pro tier unlocks extras with an **offline** license key. No feature is gated.
 
 ## Promises
 

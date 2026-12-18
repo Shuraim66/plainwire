@@ -53,7 +53,7 @@ No account. No sign-in. No telemetry. Works fully offline. Free core, forever - 
 
 ## Install
 
-- VS Code: Extensions view, search for **Plainwire**, Install. (Marketplace and Open VSX listings: pending first publish.)
+- VS Code: Extensions view, search for **Plainwire**, Install. Or install from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=shuraim.plainwire) or [Open VSX](https://open-vsx.org/extension/shuraim/plainwire) (VSCodium, Cursor and other Open VSX editors).
 - From a file: `code --install-extension plainwire-<version>.vsix`.
 - CLI: see [Command line runner (CLI)](#command-line-runner-cli).
 

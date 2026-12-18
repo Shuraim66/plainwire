@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 - 2026-12-18
+
+- README: Install section links the Visual Studio Marketplace and Open VSX listings (replaces the "pending first publish" note).
+- Version strings (User-Agent `Plainwire/0.1.1`, MCP server info) follow the package version.
+
 ## 0.1.0 - 2026-12-18
 
 Initial release.

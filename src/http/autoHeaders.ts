@@ -16,7 +16,7 @@ import { buildRequest } from './build';
 import { contentTypeFor } from '../model/bodyFormat';
 
 /** Sent by sendRequest when the request has no User-Agent header. Must match package.json "version". */
-export const PLAINWIRE_USER_AGENT = 'Plainwire/0.1.0';
+export const PLAINWIRE_USER_AGENT = 'Plainwire/0.1.1';
 
 export interface AutoHeader {
   name: string;

@@ -11,7 +11,7 @@ import { DEFAULT_REQUESTS_FOLDER } from '../model/folder';
 import { isInside } from '../model/safefs';
 import { setProxyConfig } from '../http/proxy';
 
-export const SERVER_INFO = { name: 'plainwire', version: '0.1.0' };
+export const SERVER_INFO = { name: 'plainwire', version: '0.1.1' };
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 type Msg = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
