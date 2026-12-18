@@ -47,7 +47,7 @@ import { initProxy } from './ui/proxySettings';
 import { initCookieStore, jarFor, manageCookies } from './ui/cookieStore';
 import { Node, RequestTree } from './ui/tree';
 import { RequestTreeDnd } from './ui/treeDnd';
-import { addVariable, createEnvironment, deleteEnvironment, deleteVariable, editVariable, EnvNode, EnvTree, moveVariable } from './ui/envView';
+import { addVariable, createEnvironment, deleteEnvironment, deleteVariable, editVariable, EnvNode, EnvTree, moveVariable, renameEnvironment } from './ui/envView';
 
 let warnedFolder = false;
 
@@ -334,7 +334,8 @@ export function activate(ctx: vscode.ExtensionContext): void {
 
   // ---------- Environments view ----------
   const envTree = new EnvTree(env);
-  ctx.subscriptions.push(vscode.window.createTreeView('plainwire.environments', { treeDataProvider: envTree }));
+  const envTreeView = vscode.window.createTreeView('plainwire.environments', { treeDataProvider: envTree });
+  ctx.subscriptions.push(envTreeView);
 
   // Activity: sends across requests, newest first; filter; click re-opens the request.
   const activity = new ActivityLog(ctx, () => paths()?.root);
@@ -360,6 +361,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
   });
   reg('plainwire.env.create', () => createEnvironment(env));
   reg('plainwire.env.activate', (n?: EnvNode) => (n?.kind === 'env' ? env.setActive(n.name) : env.pick()));
+  reg('plainwire.env.rename', (n?: EnvNode) => renameEnvironment(env, n ?? envTreeView.selection.find((x) => x.kind === 'env')));
   reg('plainwire.env.delete', (n: EnvNode) => deleteEnvironment(env, n));
   reg('plainwire.addVariable', (name?: unknown) => addVariable(env, { name: typeof name === 'string' ? name : undefined }));
   reg('plainwire.env.addVariable', (n?: EnvNode) => addVariable(env, { envName: n?.kind === 'env' ? n.name : undefined }));

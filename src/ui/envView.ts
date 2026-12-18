@@ -7,7 +7,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { addEnvironment, checkEnvName, checkVarName, deleteEnvVar, dotenvVars, gitignoreCovers, removeDotenv, removeEnvironment, setEnvVar, upsertDotenv, variableRows, VarSource } from '../model/envEdit';
+import { addEnvironment, checkEnvName, checkEnvRename, checkVarName, deleteEnvVar, dotenvVars, gitignoreCovers, removeDotenv, removeEnvironment, renameEnvironment as renameEnvFile, setEnvVar, upsertDotenv, variableRows, VarSource } from '../model/envEdit';
 import { ENV_FILE } from '../model/environments';
 import { looksSecret } from '../model/variables';
 import { EnvManager } from './env';
@@ -272,5 +272,65 @@ export async function deleteEnvironment(env: EnvManager, node: EnvNode): Promise
     if (env.active === node.name) await env.setActive(undefined);
   } catch (e) {
     void vscode.window.showErrorMessage((e as Error).message);
+  }
+}
+
+/**
+ * Rename an environment: updates its key in environments.json (position and
+ * variables kept), the active environment follows, captured values follow,
+ * and the per-environment secrets file .env.<name> is offered a rename.
+ * Returns the new name when something was renamed.
+ */
+export async function renameEnvironment(env: EnvManager, node?: EnvNode): Promise<string | undefined> {
+  let from = node?.kind === 'env' ? node.name : undefined;
+  const { file, error } = env.readEnvFile();
+  if (error) {
+    void vscode.window.showErrorMessage(`Fix ${ENV_FILE} first; it could not be parsed, so it was not overwritten.`);
+    return undefined;
+  }
+  if (!from) {
+    const names = Object.keys(file.environments);
+    if (!names.length) {
+      void vscode.window.showInformationMessage('No environments to rename.');
+      return undefined;
+    }
+    from = (await vscode.window.showQuickPick(names.map((n) => ({ label: n, description: n === env.active ? 'active' : undefined })), { title: 'Rename environment' }))?.label;
+    if (!from) return undefined;
+  }
+  const old = from;
+  const to = (await vscode.window.showInputBox({ title: `Rename environment "${old}"`, prompt: 'New name', value: old, valueSelection: [0, old.length], validateInput: (v) => checkEnvRename(v, old, file) }))?.trim();
+  if (!to || to === old) return undefined;
+  const wasActive = env.active === old;
+  try {
+    // Re-read: the file may have changed while the input box was open.
+    const cur = env.readEnvFile();
+    if (cur.error) throw new Error(`${ENV_FILE} could not be parsed; fix it first (it was not overwritten).`);
+    env.writeEnvFile(renameEnvFile(cur.file, old, to));
+  } catch (e) {
+    void vscode.window.showErrorMessage(`Could not rename "${old}": ${(e as Error).message}`);
+    return undefined;
+  }
+  env.renameCaptured(old, to);
+  if (wasActive) await env.setActive(to);
+  await offerDotenvRename(env, old, to);
+  void vscode.window.setStatusBarMessage(`Plainwire: environment "${old}" renamed to "${to}"`, 4000);
+  return to;
+}
+
+async function offerDotenvRename(env: EnvManager, from: string, to: string): Promise<void> {
+  const a = env.dotenvNameFor(from);
+  const b = env.dotenvNameFor(to);
+  if (a === b || env.readDotenvText(a) === undefined) return;
+  if (env.readDotenvText(b) !== undefined) {
+    void vscode.window.showWarningMessage(`Secrets for "${to}" now come from ${b}, which already exists. ${a} was left as is; merge it by hand if needed.`);
+    return;
+  }
+  const yes = `Rename to ${b}`;
+  const pick = await vscode.window.showInformationMessage(`"${to}" reads its secrets from ${b}. Rename ${a} to ${b}?`, yes, 'Keep');
+  if (pick !== yes) return;
+  try {
+    env.renameDotenv(a, b);
+  } catch (e) {
+    void vscode.window.showErrorMessage(`Could not rename ${a}: ${(e as Error).message}`);
   }
 }

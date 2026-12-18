@@ -1,5 +1,8 @@
 # Changelog
 
+## Rename environment (unreleased)
+- Environments view: **Rename Environment...** (inline pencil, right-click, or F2 on a selected environment). Empty, reserved and duplicate names are refused as you type. The key in `environments.json` is renamed in place (order and variables kept); the active environment, captured values and open request tabs follow the new name. If `.env.<old>` exists you are offered to rename it to `.env.<new>`; when `.env.<new>` already exists it is left alone and you are told. A broken `environments.json` is not overwritten.
+
 ## Stale send-error banner, gRPC stream button spacing (unreleased)
 - Fixed: a "Not sent: the message is not valid JSON" banner (gRPC, and the same refusals for WebSocket, Socket.IO, GraphQL subscription variables and HTTP body format) stayed after the message was fixed and sent. The banner now clears when the message is edited into valid JSON/XML, on every Send/Invoke retry, and when a message goes out. Unrelated banners (host not confirmed, connection errors) are left alone.
 - Fixed: the gRPC Send / End stream / Cancel buttons touched each other; they now have a 4px gap like the other action bars.

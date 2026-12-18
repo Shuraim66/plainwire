@@ -32,6 +32,30 @@ export function addEnvironment(file: EnvironmentsFile, name: string, vars: VarMa
   return out;
 }
 
+/** Validate a new name for environment `from` (same name = unchanged, not an error). */
+export function checkEnvRename(name: string, from: string, file: EnvironmentsFile): string | undefined {
+  const n = name.trim();
+  if (n === from) return undefined;
+  if (!Object.hasOwn(file.environments, from)) return `"${from}" no longer exists`;
+  return checkEnvName(n, file);
+}
+
+/**
+ * Rename environment `from` to `to`, keeping its position among the other
+ * environments and its variables as-is. Returns a new object.
+ */
+export function renameEnvironment(file: EnvironmentsFile, from: string, to: string): EnvironmentsFile {
+  const name = to.trim();
+  if (name === from) return structuredClone(file);
+  const bad = checkEnvRename(name, from, file);
+  if (bad) throw new Error(bad);
+  const out = structuredClone(file);
+  const envs: EnvironmentsFile['environments'] = {};
+  for (const [k, v] of Object.entries(out.environments)) envs[k === from ? name : k] = v;
+  out.environments = envs;
+  return out;
+}
+
 export function removeEnvironment(file: EnvironmentsFile, name: string): EnvironmentsFile {
   const out = structuredClone(file);
   delete out.environments[name];

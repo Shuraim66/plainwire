@@ -300,6 +300,12 @@
         "icon": "$(check)"
       },
       {
+        "command": "plainwire.env.rename",
+        "title": "Rename Environment...",
+        "category": "Plainwire",
+        "icon": "$(edit)"
+      },
+      {
         "command": "plainwire.env.delete",
         "title": "Delete Environment",
         "category": "Plainwire"
@@ -609,6 +615,11 @@
           "group": "inline@2"
         },
         {
+          "command": "plainwire.env.rename",
+          "when": "view == plainwire.environments && viewItem =~ /^environment(\\.active)?$/",
+          "group": "inline@3"
+        },
+        {
           "command": "plainwire.env.activate",
           "when": "view == plainwire.environments && viewItem == environment",
           "group": "1_env@1"
@@ -617,6 +628,11 @@
           "command": "plainwire.env.addVariable",
           "when": "view == plainwire.environments && viewItem =~ /^environment/",
           "group": "1_env@2"
+        },
+        {
+          "command": "plainwire.env.rename",
+          "when": "view == plainwire.environments && viewItem =~ /^environment(\\.active)?$/",
+          "group": "1_env@3"
         },
         {
           "command": "plainwire.env.delete",
@@ -722,6 +738,11 @@
         "command": "plainwire.switchEnvironment",
         "key": "ctrl+alt+e",
         "mac": "cmd+alt+e"
+      },
+      {
+        "command": "plainwire.env.rename",
+        "key": "f2",
+        "when": "focusedView == plainwire.environments"
       }
     ],
     "configuration": {

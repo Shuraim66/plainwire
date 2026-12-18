@@ -104,6 +104,31 @@ export class EnvManager implements vscode.Disposable {
     this.notifyChanged();
   }
 
+  /**
+   * Rename a root .env.<x> file (both names must be .env.<x>). Refuses when the
+   * target exists or either path is unsafe; never overwrites.
+   */
+  renameDotenv(from: string, to: string): void {
+    const p = this.paths();
+    if (!p) throw new Error('Open a folder first.');
+    for (const n of [from, to]) if (!/^\.env\.[A-Za-z0-9_.-]+$/.test(n) || n.includes('..')) throw new Error(`Refusing to rename ${n}`);
+    const a = path.join(p.root, from);
+    const b = path.join(p.root, to);
+    assertSafeTarget(p.root, a);
+    assertSafeTarget(p.root, b);
+    if (fs.existsSync(b)) throw new Error(`${to} already exists; it was not overwritten.`);
+    fs.renameSync(a, b);
+    this.notifyChanged();
+  }
+
+  /** Move in-memory captured variables to a renamed environment. */
+  renameCaptured(from: string, to: string): void {
+    const m = this.captured.get(from);
+    if (!m) return;
+    this.captured.delete(from);
+    this.captured.set(to, { ...(this.captured.get(to) ?? {}), ...m });
+  }
+
   private readDotenv(name: string): VarMap | undefined {
     const p = this.paths();
     if (!p) return undefined;
