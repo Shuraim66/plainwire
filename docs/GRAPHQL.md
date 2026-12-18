@@ -1,6 +1,6 @@
 # GraphQL schema explorer and autocomplete
 
-Post-launch 7. No file format change: schemas are fetched on demand and kept in memory only.
+Schemas are fetched on demand and kept in memory only.
 
 ## Use
 

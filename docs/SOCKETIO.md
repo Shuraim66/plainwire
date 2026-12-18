@@ -1,6 +1,6 @@
 # Socket.IO requests
 
-Status: post-launch 4. Editor only; the CLI and Run Collection report these requests as SKIPPED and never connect.
+Editor only; the CLI and Run Collection report these requests as SKIPPED and never connect.
 
 ## File format
 

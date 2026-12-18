@@ -1,6 +1,6 @@
 # AWS SigV4, Digest auth and client certificates (mTLS)
 
-Post-launch 6. Additive to file format version 1. Older Plainwire versions reject the new auth types with "unknown auth type" and ignore `settings.clientCert`.
+Part of request file format version 1.
 
 ## AWS Signature Version 4
 

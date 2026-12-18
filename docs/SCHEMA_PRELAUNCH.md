@@ -1,7 +1,7 @@
-# Request format v1 additions (pre-launch): OAuth2 client credentials + declarative assertions
+# Request format v1: OAuth2 client credentials, declarative assertions, file uploads, settings
 
-Both additions are **additive**; `version` stays `1`. A file that uses them is refused (FormatError, never silently
-sent unauthenticated) by older builds because `auth.type` / assertion fields are validated strictly.
+These fields are part of format `version` `1`. Invalid values are refused (FormatError, never silently
+sent unauthenticated) because `auth.type` / assertion fields are validated strictly.
 This document is the contract for the extension (TypeScript) and the CLI (Go). Parity goldens live in
 `test/fixtures/parity/` and are loaded by BOTH test suites.
 
@@ -110,7 +110,7 @@ Result per check `{ label, passed, expected, received }`:
 Reporters: JSON gets `"assertions": [{label, passed, expected, received}]` per result (omitted when none);
 JUnit `<failure message>` lists failing checks.
 
-## 3. File uploads (launch polish 3, additive)
+## 3. File uploads
 
 - `body.form[i].type`: `"text"` (default, omitted) or `"file"`. File fields only in `form-data`; `value` is the path
   (relative to the workspace root / CLI `--root`, `{{vars}}` substituted). Optional `contentType`, `fileName`.
@@ -119,7 +119,7 @@ JUnit `<failure message>` lists failing checks.
   `--allow-files-outside-root`). Unreadable file: request not sent, reason without contents. GET/HEAD never read.
 - Content-Type guess table shared by `src/http/files.ts` and `cli/internal/build/files.go`.
 
-## 4. `settings` (launch polish 3, additive)
+## 4. `settings`
 
 `{ verifySsl?: boolean, followRedirects?: boolean, maxRedirects?: 0..50, timeoutMs?: 1..3600000 }`. Written only
 when non-default (`verifySsl`/`followRedirects` only as `false`, `maxRedirects` not when 10). Invalid values are a

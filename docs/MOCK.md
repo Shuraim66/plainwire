@@ -1,6 +1,6 @@
 # Mock server
 
-Post-launch 10. Extension command **Plainwire: Start Mock Server...**, stopped with **Plainwire: Stop Mock Server** or by clicking the `Mock :port` status bar item.
+Extension command **Plainwire: Start Mock Server...**, stopped with **Plainwire: Stop Mock Server** or by clicking the `Mock :port` status bar item.
 
 ## Sources
 

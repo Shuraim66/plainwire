@@ -1,4 +1,4 @@
-# gRPC (phase 1)
+# gRPC
 
 ## File format (request format v1, additive)
 

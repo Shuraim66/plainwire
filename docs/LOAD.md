@@ -1,6 +1,6 @@
 # CLI load testing (`plainwire load`)
 
-Post-launch 9 (CLI), extension panel added in GUI pass 2. A quick check of how an API you own behaves under modest load, not a stress-testing platform.
+CLI `plainwire load` and the extension Load Test panel. A quick check of how an API you own behaves under modest load, not a stress-testing platform.
 
 ```bash
 plainwire load api/orders --env staging --allow-host https://staging.example.com --vus 10 --duration 30s --rps 50

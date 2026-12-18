@@ -1,6 +1,6 @@
 # Licensing (code only)
 
-Post-launch 12. Plainwire's core is free forever. A future Pro tier unlocks extras with an **offline** license key. No feature is gated yet: this release adds only the license machinery.
+Plainwire's core is free forever. A future Pro tier unlocks extras with an **offline** license key. No feature is gated in 0.1.0.
 
 ## Promises
 

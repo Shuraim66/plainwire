@@ -1,6 +1,6 @@
 # OpenAPI sync
 
-Post-launch 11. **Plainwire: Sync with OpenAPI File...** (Command Palette or a collection folder's context menu) re-imports an updated OpenAPI 3.0 / 3.1 file into an existing collection without overwriting your edits.
+**Plainwire: Sync with OpenAPI File...** (Command Palette or a collection folder's context menu) re-imports an updated OpenAPI 3.0 / 3.1 file into an existing collection without overwriting your edits.
 
 ## How it works
 
