@@ -4,14 +4,9 @@
 
 No account. No sign-in. No telemetry. Works fully offline. Free core, forever - file storage will never be paywalled.
 
-<!-- SCREENSHOTS: placeholders, to be captured by Shuraim before publishing.
-     Marketplace images must be https URLs (or repo-relative paths that resolve on the published repo).
-     1. media/screenshots/editor.png   - request editor + JSON response (dark theme)
-     2. media/screenshots/tree.png     - Requests tree next to a git diff of a request file
-     3. media/screenshots/runner.png   - collection run with pass/fail and assertions
-     4. media/screenshots/import.png   - Thunder Client import preview
-     5. media/screenshots/graphql.png  - GraphQL schema explorer + autocomplete
--->
+![Plainwire request editor: a POST request with a JSON body on the left, the 201 Created JSON response on the right, and the Requests and Environments views in the sidebar](https://raw.githubusercontent.com/Shuraim66/plainwire/main/images/01-editor-response.png)
+
+*Request editor and response view. Requests are plain JSON files under `plainwire/`; environments and secrets sit in the sidebar.*
 
 ## Features
 
@@ -33,6 +28,28 @@ No account. No sign-in. No telemetry. Works fully offline. Free core, forever - 
 - **Proxy**: HTTP, HTTPS and SOCKS5 proxies, VS Code `http.proxy` and `HTTPS_PROXY` / `NO_PROXY`; credentials in SecretStorage. Shown in each request's **Settings** tab.
 - **Cookies, docs and history**: per-environment cookie jar, Markdown docs per request (Docs tab), in-memory response history and an Activity view of recent sends.
 - **Safety by default**: a hostile request file in a shared repo cannot quietly send your secrets to a new host - the first send to any new host asks first.
+
+## Screenshots
+
+**GraphQL** - visual query builder driven by the fetched schema, with autocomplete in the query editor.
+
+![GraphQL request with the schema-driven query builder ticking fields under the query, and the JSON result on the right](https://raw.githubusercontent.com/Shuraim66/plainwire/main/images/02-graphql-builder.png)
+
+**Load testing** - ramp-up profile with a live chart of VUs, req/s, p95 latency and errors, per-request stats and saved run history.
+
+![Load test of an HTTP request: profile settings, summary tiles, a chart of VUs, requests per second and 95th percentile latency over 40 seconds, and a history table of earlier runs](https://raw.githubusercontent.com/Shuraim66/plainwire/main/images/03-load-chart.png)
+
+**WebSocket** - live message timeline with JSON pretty-printing, a hexdump view per frame, filtering and Copy all.
+
+![Connected WebSocket request receiving a stream of JSON events, one frame shown as a hexdump](https://raw.githubusercontent.com/Shuraim66/plainwire/main/images/04-websocket-stream.png)
+
+**gRPC** - bidirectional streaming with Send, End stream and Cancel; messages written as proto3 JSON.
+
+![gRPC bidirectional streaming call to a Chat method, showing a sent message and the echoed reply in the timeline](https://raw.githubusercontent.com/Shuraim66/plainwire/main/images/05-grpc-bidi.png)
+
+**MCP setup** - one button writes the MCP config for Claude Code, Cursor, VS Code or Codex.
+
+![Set up MCP picker listing Claude Code (.mcp.json), Cursor (.cursor/mcp.json), VS Code (.vscode/mcp.json) and Codex (.codex/config.toml)](https://raw.githubusercontent.com/Shuraim66/plainwire/main/images/06-mcp-setup.png)
 
 ## Install
 
