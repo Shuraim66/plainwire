@@ -408,7 +408,7 @@
   }
   function reportDetails(r) {
     if (!r.summaryOnly && isWsReport(r)) return wsDetails(r);
-    if (r.summaryOnly) return h('div', { class: 'details' }, h('p', { class: 'muted', id: 'summary-only' }, 'Only the summary was saved for this run (saved by an older version, or older than the 20 newest runs), so the chart, per-request table, status counts and top errors are not available.'));
+    if (r.summaryOnly) return h('div', { class: 'details' }, h('p', { class: 'muted', id: 'summary-only' }, 'Only the summary is kept for runs older than the 20 newest, so the chart, per-request table, status counts and top errors are not available.'));
     const status = Object.entries(r.status || {}).sort();
     const per = r.perRequest || [];
     return h('div', { class: 'details' },

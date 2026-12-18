@@ -80,7 +80,7 @@ Right-click items in the tree to rename, delete, add folders, or run a folder.
 
 ## File format (version 1)
 
-Everything lives under the folder set by `plainwire.requestsFolder` (default `plainwire/`, user or workspace setting). Workspaces with existing Plainwire requests in a legacy `api/` folder get a one-time offer to move them to `plainwire/` or keep using `api/`; nothing moves without your choice.
+Everything lives under the folder set by `plainwire.requestsFolder` (default `plainwire/`, user or workspace setting).
 
 ```
 plainwire/
@@ -532,7 +532,7 @@ cd cli && go build -o plainwire ./cmd/plainwire
 ### Usage
 
 ```sh
-plainwire run                                   # every request under ./plainwire (or legacy ./api if only that exists)
+plainwire run                                   # every request under ./plainwire
 plainwire run plainwire/users                         # one folder
 plainwire run plainwire/users/get-user.json           # one request file
 plainwire run --env staging --allow-host https://staging.example.com
@@ -687,7 +687,7 @@ Plainwire deliberately has no cloud sync and no account (see the importer notes 
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `plainwire.requestsFolder` | `plainwire/` | Workspace-relative folder holding request files. Workspaces still using a legacy `api/` folder are offered a one-time move. (`plainwire.folder` is deprecated and only read as a fallback.) |
+| `plainwire.requestsFolder` | `plainwire/` | Workspace-relative folder holding request files. |
 | `plainwire.timeoutMs` | `30000` | Request timeout in milliseconds. |
 | `plainwire.historySize` | `20` | Responses kept in memory per editor. |
 | `plainwire.cookies.enabled` | `true` | Store cookies from responses per environment (SecretStorage) and send matching cookies. |

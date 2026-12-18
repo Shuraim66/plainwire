@@ -191,7 +191,7 @@ describe('load test panel webview', () => {
     await h.post({ type: 'historyDetail', id: 'old', entry: { ...base, id: 'old', thresholdPass: false }, detail: null });
     const c2 = [...h.document.querySelectorAll('.card')].map((c) => c.textContent);
     expect(c2).toEqual(['100total requests', '50.0req/s', '4.0 msavg response', '10.0%HTTP error rate', '-failed checks', '9.0 msp95', 'FAILp95 gate']);
-    expect(h.document.getElementById('summary-only')!.textContent).toContain('Only the summary was saved');
+    expect(h.document.getElementById('summary-only')!.textContent).toContain('Only the summary is kept');
     expect(h.document.getElementById('chart')).toBeNull();
     // Deleting the open run closes it.
     await h.post({ type: 'history', entries: [{ ...base, id: 'full', hasDetail: true }] });

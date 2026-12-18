@@ -81,7 +81,7 @@ func usage(w io.Writer) {
 	fmt.Fprint(w, `plainwire - run Plainwire request files from the command line
 
 Usage:
-  plainwire run [path] [flags]   run a request file or a folder of them (default: plainwire/, or legacy api/)
+  plainwire run [path] [flags]   run a request file or a folder of them (default: plainwire/)
   plainwire load <path> [flags]  short load test: VUs, duration, rate cap; throughput, errors, p50/p95/p99
   plainwire mcp [flags]          MCP server on stdio for AI agents (loopback + allowlisted hosts only, secrets masked)
   plainwire --version            print the version
@@ -132,7 +132,7 @@ func runCmd(args []string, env Env) int {
 		w := fs.Output()
 		fmt.Fprint(w, `Usage: plainwire run [path] [flags]
 
-Runs every request file under path (default: plainwire/, or legacy api/) in tree order, or a
+Runs every request file under path (default: plainwire/) in tree order, or a
 single request file. Exit code 0 when all pass, 1 when any fail, 2 on a
 usage or configuration error.
 
@@ -449,18 +449,9 @@ func findEnvironments(path, root string) string {
 }
 
 // DefaultRequestsDir returns the folder `plainwire run` uses when no path is
-// given: plainwire/ (the extension default), falling back to a legacy api/
-// folder when only that one exists.
+// given: plainwire/ under cwd (the extension default).
 func DefaultRequestsDir(cwd string) string {
-	primary := filepath.Join(cwd, "plainwire")
-	if st, err := os.Stat(primary); err == nil && st.IsDir() {
-		return primary
-	}
-	legacy := filepath.Join(cwd, "api")
-	if st, err := os.Stat(legacy); err == nil && st.IsDir() {
-		return legacy
-	}
-	return primary
+	return filepath.Join(cwd, "plainwire")
 }
 
 // envSlug mirrors the extension's slugify for ASCII names: the importer writes
@@ -508,7 +499,7 @@ func readEnvDotenv(root, name string) (model.VarMap, error) {
 }
 
 // FolderBoundary is the top folder whose _folder.json applies to a run of
-// path: the requests folder (plainwire/ or legacy api/ under root) when path
+// path: the requests folder (plainwire/ under root) when path
 // is inside it, else root. Nothing above it is read.
 func FolderBoundary(path, root string) string {
 	abs, err := filepath.Abs(path)

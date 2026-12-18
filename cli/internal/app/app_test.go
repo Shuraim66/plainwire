@@ -48,8 +48,8 @@ func resolve(maps []model.VarMap, s string) string {
 
 func TestVariablePrecedence(t *testing.T) {
 	dir := t.TempDir()
-	write(t, filepath.Join(dir, "api", "r.json"), req)
-	write(t, filepath.Join(dir, "api", "environments.json"), `{"kind":"environments","version":1,"environments":{"dev":{"a":"envjson","b":"envjson","c":"envjson"}}}`)
+	write(t, filepath.Join(dir, "plainwire", "r.json"), req)
+	write(t, filepath.Join(dir, "plainwire", "environments.json"), `{"kind":"environments","version":1,"environments":{"dev":{"a":"envjson","b":"envjson","c":"envjson"}}}`)
 	write(t, filepath.Join(dir, ".env.dev"), "a=dotenvdev\nb=dotenvdev\n")
 	write(t, filepath.Join(dir, ".env"), "a=dotenv\nb=dotenv\nc=dotenv\nd=dotenv\n")
 	getenv := func(k string) string {
@@ -76,7 +76,7 @@ func TestVariablePrecedence(t *testing.T) {
 
 func TestConfigErrorsExit2(t *testing.T) {
 	dir := t.TempDir()
-	write(t, filepath.Join(dir, "api", "r.json"), req)
+	write(t, filepath.Join(dir, "plainwire", "r.json"), req)
 	none := func(string) string { return "" }
 	for _, args := range [][]string{
 		{"run", "--var-from-env", "MISSING"},
@@ -95,7 +95,7 @@ func TestConfigErrorsExit2(t *testing.T) {
 
 func TestSecretNotInConfigErrors(t *testing.T) {
 	dir := t.TempDir()
-	write(t, filepath.Join(dir, "api", "r.json"), req)
+	write(t, filepath.Join(dir, "plainwire", "r.json"), req)
 	_, code, out := capture(t, dir, func(string) string { return "" }, "run", "--var", "TOKEN=topsecretvalue", "--var", "=x")
 	if code != ExitUsage || strings.Contains(out, "topsecretvalue") {
 		t.Fatalf("code %d out %q", code, out)
@@ -113,7 +113,7 @@ func TestFlagsAfterPath(t *testing.T) {
 
 func TestRedactionPolicy(t *testing.T) {
 	dir := t.TempDir()
-	write(t, filepath.Join(dir, "api", "r.json"), req)
+	write(t, filepath.Join(dir, "plainwire", "r.json"), req)
 	write(t, filepath.Join(dir, ".env"), "plain=dotenv-plain-value\n")
 	var red *runner.Redactor
 	var stdout, stderr bytes.Buffer
@@ -153,7 +153,7 @@ func TestEnvDotenvCaseMatchesImporter(t *testing.T) {
 
 func TestTLSOffWarningAndStrictTLS(t *testing.T) {
 	dir := t.TempDir()
-	write(t, filepath.Join(dir, "api", "insecure.json"), `{"kind":"request","version":1,"name":"insecure","method":"GET","url":"https://localhost/","settings":{"verifySsl":false}}`)
+	write(t, filepath.Join(dir, "plainwire", "insecure.json"), `{"kind":"request","version":1,"name":"insecure","method":"GET","url":"https://localhost/","settings":{"verifySsl":false}}`)
 	_, code, out := capture(t, dir, func(string) string { return "" }, "run")
 	if code != 0 || !strings.Contains(out, "WARNING: TLS certificate verification is OFF for 1 request(s)") || !strings.Contains(out, "insecure") {
 		t.Fatalf("exit %d: %s", code, out)

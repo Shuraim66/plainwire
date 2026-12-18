@@ -1,5 +1,8 @@
 # Changelog
 
+## Pre-release cleanup (unreleased)
+- Requests folder: `plainwire.requestsFolder` is the only setting (default `plainwire/`). The pre-release `plainwire.folder` setting, the one-time `api/` move offer and the CLI's `api/` fallback are gone; `plainwire run` and `plainwire mcp` default to `plainwire/`. Set `plainwire.requestsFolder` (or pass a path / `--requests-folder`) to use another folder.
+
 ## Rename environment (unreleased)
 - Environments view: **Rename Environment...** (inline pencil, right-click, or F2 on a selected environment). Empty, reserved and duplicate names are refused as you type. The key in `environments.json` is renamed in place (order and variables kept); the active environment, captured values and open request tabs follow the new name. If `.env.<old>` exists you are offered to rename it to `.env.<new>`; when `.env.<new>` already exists it is left alone and you are told. A broken `environments.json` is not overwritten.
 
@@ -242,7 +245,7 @@ Release notes draft. Everything under "Unreleased" and "0.1.0 - unreleased" belo
 - Code snippets: Copy as Code Snippet for cURL, JavaScript fetch, Python requests and Go net/http. Variables stay unresolved, OAuth2 is a marked placeholder, files are referenced by path.
 - Per-request settings: Verify TLS certificate (on by default; off is loudly warned in the editor, response, runner and CLI), follow redirects, max redirects, timeout. CLI honours them, `--strict-tls` forces verification. Imported from Postman `protocolProfileBehavior` and cURL `-k` / `--max-time`.
 - CLI network errors now start with a plain-language headline (DNS, refused, timeout, reset, unreachable, TLS) like the extension.
-- README settings table lists `plainwire.requestsFolder` (`plainwire.folder` is deprecated).
+- README settings table lists `plainwire.requestsFolder`.
 
 ### Launch polish 2
 
@@ -253,7 +256,7 @@ Release notes draft. Everything under "Unreleased" and "0.1.0 - unreleased" belo
 
 ### Launch polish 1
 
-- Requests folder now defaults to `plainwire/` (was `api/`), configurable with `plainwire.requestsFolder` (user or workspace). `plainwire.folder` still works but is deprecated. Workspaces with Plainwire requests in `api/` get a one-time offer to move them or keep `api/`. The CLI `plainwire run` default follows: `plainwire/`, or legacy `api/` when only that exists.
+- Requests folder defaults to `plainwire/`, configurable with `plainwire.requestsFolder` (user or workspace). The CLI `plainwire run` default is `plainwire/` too.
 - Sidebar "..." menu now always lists labeled import actions (Thunder Client, Postman, cURL), not only in the empty state.
 - Imported environments with mixed-case names (e.g. "Opensearch") resolve their secrets from `.env.<slug>` (`.env.opensearch`) in both the extension and the CLI; no manual rename.
 - Send and Run are blocked when `{{variables}}` are unresolved, with a message naming them and a hint when a similar name exists (`{{baseURL}}` vs `{{baseUrl}}`). Send offers an explicit "Send anyway"; Run fails the item without sending, like the CLI.

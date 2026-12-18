@@ -754,13 +754,6 @@
           "scope": "resource",
           "description": "Workspace-relative folder that holds request files and environments.json. Set in user or workspace settings. Must stay inside the workspace."
         },
-        "plainwire.folder": {
-          "type": "string",
-          "default": "",
-          "deprecationMessage": "Use plainwire.requestsFolder instead.",
-          "markdownDeprecationMessage": "Use `#plainwire.requestsFolder#` instead.",
-          "description": "Deprecated: use plainwire.requestsFolder."
-        },
         "plainwire.timeoutMs": {
           "type": "number",
           "default": 30000,

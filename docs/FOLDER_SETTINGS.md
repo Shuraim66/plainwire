@@ -34,7 +34,7 @@ Folder settings apply everywhere a request is sent or exported:
 - exports
 - the Go CLI: `plainwire run`, `plainwire load` and `plainwire mcp`
 
-`_folder.json` files outside the requests folder are never read. For the CLI, that is the `plainwire/` (or legacy `api/`) folder under `--root` when the run path is inside it, otherwise `--root`. Symlinked `_folder.json` files are ignored.
+`_folder.json` files outside the requests folder are never read. For the CLI, that is the `plainwire/` folder under `--root` when the run path is inside it, otherwise `--root`. Symlinked `_folder.json` files are ignored.
 
 If a `_folder.json` is broken, the requests below it are not sent. The error names the file.
 

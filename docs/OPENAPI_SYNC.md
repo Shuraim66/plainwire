@@ -27,7 +27,7 @@ Since this release every request imported from OpenAPI carries an additive `orig
 - Only `method`, `url`, `params`, `headers`, `body`, `auth` and `docs` are synced. The name, file name, order, assertions, captures, settings, mock response and anything else are never touched.
 - Operations are matched by `op` (method and path template). If not found, they are matched by `operationId`, so a renamed path updates the same file.
 - New operations are added as new files (in their tag folder, created when missing).
-- Operations no longer in the spec are **listed, never deleted**. Requests without an `origin` (hand-made, or imported before this release) are left alone.
+- Operations no longer in the spec are **listed, never deleted**. Requests without an `origin` (hand-made, or imported from another format) are left alone.
 - Literal secrets in the new spec go to `.env` as `{{VARS}}`, exactly like import.
 
 ## Safety

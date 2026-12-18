@@ -28,7 +28,7 @@ export interface LoadHistoryEntry {
   /** WebSocket load runs: requests = messages sent, rps = messages sent per second, latency = echo (or connect) latency. */
   kind?: 'websocket';
   ws?: { connections: number; received: number; disconnects: number; expectEcho: boolean };
-  /** Only on the newest LOAD_HISTORY_DETAIL_MAX runs; older runs (and runs saved by older versions) are summary-only. */
+  /** Only on the newest LOAD_HISTORY_DETAIL_MAX runs; older runs are summary-only. */
   detail?: LoadHistoryDetail;
 }
 

@@ -22,7 +22,7 @@ func mcpCmd(args []string, env Env) int {
 	var allow multi
 	var timeout time.Duration
 	fs.StringVar(&workspace, "workspace", "", "workspace `dir` (default: current directory)")
-	fs.StringVar(&folder, "requests-folder", "", "requests folder relative to the workspace (default: plainwire/, or legacy api/)")
+	fs.StringVar(&folder, "requests-folder", "", "requests folder relative to the workspace (default: plainwire/)")
 	fs.StringVar(&envName, "env", "", "default environment `name`")
 	fs.Var(&allow, "allow-host", "also allow this `origin` (repeatable); loopback is always allowed. Also read: <workspace>/.plainwire/mcp.json \"allowedHosts\"")
 	fs.DurationVar(&timeout, "timeout", 30*time.Second, "per-request `timeout`")

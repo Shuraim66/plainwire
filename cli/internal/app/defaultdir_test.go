@@ -8,19 +8,15 @@ import (
 
 func TestDefaultRequestsDir(t *testing.T) {
 	dir := t.TempDir()
-	if got := DefaultRequestsDir(dir); got != filepath.Join(dir, "plainwire") {
+	want := filepath.Join(dir, "plainwire")
+	if got := DefaultRequestsDir(dir); got != want {
 		t.Fatalf("empty: got %s", got)
 	}
+	// An api/ folder is not a requests folder.
 	if err := os.Mkdir(filepath.Join(dir, "api"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := DefaultRequestsDir(dir); got != filepath.Join(dir, "api") {
-		t.Fatalf("legacy only: got %s", got)
-	}
-	if err := os.Mkdir(filepath.Join(dir, "plainwire"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if got := DefaultRequestsDir(dir); got != filepath.Join(dir, "plainwire") {
-		t.Fatalf("both: got %s", got)
+	if got := DefaultRequestsDir(dir); got != want {
+		t.Fatalf("api/ present: got %s", got)
 	}
 }
