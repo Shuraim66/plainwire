@@ -1,5 +1,9 @@
 # Changelog
 
+## Stale send-error banner, gRPC stream button spacing (unreleased)
+- Fixed: a "Not sent: the message is not valid JSON" banner (gRPC, and the same refusals for WebSocket, Socket.IO, GraphQL subscription variables and HTTP body format) stayed after the message was fixed and sent. The banner now clears when the message is edited into valid JSON/XML, on every Send/Invoke retry, and when a message goes out. Unrelated banners (host not confirmed, connection errors) are left alone.
+- Fixed: the gRPC Send / End stream / Cancel buttons touched each other; they now have a 4px gap like the other action bars.
+
 ## gRPC client and bidi streaming in the GUI (unreleased)
 
 The gRPC method dropdown no longer disables client-streaming and bidirectional methods (the stale "not supported yet" hover is gone). Pick e.g. `Chat (bidi-streaming)`, Invoke sends the first message, Send sends more, End stream half-closes. COMPARISON.md and TODO.md no longer list it as missing.

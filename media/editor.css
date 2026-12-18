@@ -35,6 +35,7 @@ input.url::selection { color: transparent; background: var(--vscode-editor-selec
 .var.ok { color: var(--teal); }
 .var.bad { color: var(--err); text-decoration: underline wavy; text-underline-offset: 3px; }
 .actionbar { display: flex; flex-wrap: nowrap; gap: 4px; align-items: center; padding: 0 10px 4px; min-width: 0; }
+.grpc-stream-btns { display: inline-flex; gap: 4px; align-items: center; flex: none; }
 .actionbar > * { flex: none; white-space: nowrap; }
 .actionbar .btn2 { padding: 2px 8px; font-size: 12px; }
 .btn2.env { display: inline-flex; flex: 0 1 auto; min-width: 48px; max-width: 200px; overflow: hidden; white-space: nowrap; }

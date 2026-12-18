@@ -151,6 +151,7 @@
   }
   function send() {
     clearTimeout(saveTimer);
+    clearSendError(); // a retry: a refusal of this attempt shows again
     if (isStream()) {
       if (isDuplex() && streamState === 'open') { sendMessage(); return; }
       if (isGrpc() && streamState === 'open' && streamInfo.clientStreaming) { vscode.postMessage({ type: 'grpcWrite', text: (req.body && req.body.content) || '{}' }); return; }
@@ -805,7 +806,7 @@
     if (ct) out.append(ct);
     if (b.type === 'json' || b.type === 'text' || b.type === 'xml') {
       const st = statusLine(b.type, () => b.content);
-      out.append(codeEditor(b.content, b.type, `${b.type.toUpperCase()} body`, (v) => { b.content = v; st.paint(); }), st.el);
+      out.append(codeEditor(b.content, b.type, `${b.type.toUpperCase()} body`, (v) => { b.content = v; st.paint(); clearSendErrorIfValid(b.type, v); }), st.el);
       const bodyView = CM ? liveViews[liveViews.length - 1] : null;
       if (CM && (b.type === 'json' || b.type === 'xml')) {
         out.append(h('div', { class: 'row' }, h('button', { class: 'btn2', onclick: () => {
@@ -836,7 +837,7 @@
         h('div', { class: 'gql' + (gql.open && gql.schema ? ' with-explorer' : '') },
           h('div', null, h('div', { class: 'label' }, 'Query'), queryHost),
           gql.open && gql.schema ? gqlExplorerHost() : null,
-          h('div', null, h('div', { class: 'label' }, 'Variables (JSON)'), codeEditor(b.variables, 'json', 'GraphQL variables', (v) => { b.variables = v; st.paint(); }), st.el)));
+          h('div', null, h('div', { class: 'label' }, 'Variables (JSON)'), codeEditor(b.variables, 'json', 'GraphQL variables', (v) => { b.variables = v; st.paint(); clearSendErrorIfValid('json', v); }), st.el)));
       gql.varsView = liveViews[liveViews.length - 1] || null;
     } else {
       out.append(h('p', { class: 'muted' }, 'This request has no body.'));
@@ -1484,7 +1485,7 @@
     if (req.body.type !== 'json') req.body = { type: 'json', content: req.body.content || '{}' };
     const out = h('div', { class: 'pane-body' });
     const st = statusLine('json', () => req.body.content);
-    out.append(codeEditor(req.body.content, 'json', 'gRPC request message (JSON)', (v) => { req.body.content = v; st.paint(); }), st.el,
+    out.append(codeEditor(req.body.content, 'json', 'gRPC request message (JSON)', (v) => { req.body.content = v; st.paint(); clearSendErrorIfValid('json', v); }), st.el,
       h('div', { class: 'row' },
         CM ? h('button', { class: 'btn2', onclick: () => {
           try { req.body.content = CM.formatJson(req.body.content || ''); scheduleSave(); renderRequest(); } catch (err) { showError('Message is not valid JSON, so it cannot be formatted.'); }
@@ -1596,7 +1597,7 @@
     const st = statusLine(mode, () => req.body.content);
     out.append(codeEditor(b.content, mode, mode === 'json' ? 'JSON message' : 'Text message', (v) => {
       if (req.body.type === 'none') req.body.type = 'text';
-      req.body.content = v; st.paint();
+      req.body.content = v; st.paint(); clearSendErrorIfValid(mode, v);
     }), st.el);
     const open = streamState === 'open';
     out.append(h('div', { class: 'row' },
@@ -1808,6 +1809,30 @@
   function showError(msg) {
     const el = document.getElementById('err');
     if (el) { el.textContent = msg; el.hidden = !msg; }
+  }
+  // Banners that refused a message/send because of its content. They describe the message as it was,
+  // so they go once the message is fixed, retried, or a later send goes out.
+  const SEND_ERR_RE = /^(Not sent:|Not subscribed:|Body is not valid JSON|Body is not well-formed XML|Message not sent:|Message is empty\.|Message is not valid JSON|No open client stream\.)/;
+  function clearSendError(re) {
+    const el = document.getElementById('err');
+    if (el && !el.hidden && (re || SEND_ERR_RE).test(el.textContent || '')) showError('');
+  }
+  /** On a message edit: drop a stale send-error banner once the message would be accepted. */
+  function clearSendErrorIfValid(mode, text) {
+    const t = String(text || '');
+    if (!t.trim()) return;
+    // Nothing to validate (text): the edit only fixes an empty-message refusal; an unresolved {{var}} stays.
+    if (mode !== 'json' && mode !== 'xml') { clearSendError(/^Message is empty\./); return; }
+    // With a {{var}} the JSON is only checked after substitution: drop just the syntax refusal.
+    if (mode === 'json' && /\{\{/.test(t)) { clearSendError(/not valid JSON|invalid JSON/i); return; }
+    let ok = true;
+    if (CM) ok = !problemFor(mode, t);
+    if (ok && mode === 'json') {
+      let v; try { v = JSON.parse(t); } catch (e) { ok = false; }
+      // Valid JSON that is not an object still fails a "must be a JSON object" refusal.
+      if (ok && (!v || typeof v !== 'object' || Array.isArray(v))) { clearSendError(/not valid JSON|invalid JSON/i); return; }
+    }
+    if (ok) clearSendError();
   }
 
   /** Secondary request actions for row 2 and its overflow menu (protocol-aware). */
@@ -2184,6 +2209,7 @@
         if (m.event && typeof m.event === 'object') {
           appendTimeline(m.event);
           clearStaleNotConnected(false);
+          if (m.event.kind === 'sent') clearSendError(); // a message went out: an earlier refusal is stale
           if (isStream() || gqlSubShown()) paintCounts();
         }
         break;
