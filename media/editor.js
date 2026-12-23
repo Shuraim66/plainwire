@@ -980,13 +980,7 @@
   function settingsEditor() {
     return h('div', { class: 'pane-body' },
       h('label', { class: 'row' }, h('span', { class: 'w' }, 'Name'), h('input', { class: 't grow', value: req.name, oninput: (e) => { req.name = e.target.value; scheduleSave(); } })),
-      h('label', { class: 'row' }, h('span', { class: 'w' }, 'Expected status'),
-        h('input', { type: 'number', class: 't num', min: '100', max: '599', placeholder: 'any 2xx', value: req.expect && req.expect.status ? String(req.expect.status) : '', oninput: (e) => {
-          const v = parseInt(e.target.value, 10);
-          req.expect = req.expect || {};
-          if (v >= 100 && v <= 599) req.expect.status = v; else delete req.expect.status;
-          pruneExpect(); scheduleSave();
-        } }), h('span', { class: 'muted' }, 'checked on send and by the collection runner')),
+      h('p', { class: 'muted' }, 'Expected status, response time and assertions are in the Tests tab.'),
       networkSettings(),
       proxySettingsBox(),
       mockSettings(),
@@ -1226,6 +1220,8 @@
     if (typeof a.value === 'string') { try { JSON.parse(a.value); return JSON.stringify(a.value); } catch (e) { return a.value; } }
     return JSON.stringify(a.value);
   }
+  const SOURCE_LABEL = { json: 'Body JSON path', header: 'Header', body: 'Body text' };
+  const OP_LABEL = { notEquals: 'not equals', notExists: 'does not exist', notContains: 'does not contain', type: 'is of type' };
   const needsValue = (op) => op !== 'exists' && op !== 'notExists';
   /** -> { assertion } or { error } */
   function draftToAssertion(d) {
@@ -1326,14 +1322,22 @@
     if (!drafts) drafts = ((req.expect && req.expect.assertions) || []).map(draftFromAssertion);
     const e = req.expect || {};
     const out = h('div', { class: 'pane-body' },
-      h('label', { class: 'row' }, h('span', { class: 'w' }, 'Max time (ms)'),
+      h('p', { class: 'muted' }, 'Scriptless tests: pick checks from the dropdowns, no JavaScript needed. Saved in this request file under "expect" and run on every send, by the collection runner, the CLI and MCP.'),
+      h('label', { class: 'row' }, h('span', { class: 'w' }, 'Status code equals'),
+        h('input', { type: 'number', class: 't num', min: '100', max: '599', placeholder: 'any 2xx', 'aria-label': 'Expected status code', value: e.status ? String(e.status) : '', oninput: (ev) => {
+          const v = parseInt(ev.target.value, 10);
+          req.expect = req.expect || {};
+          if (v >= 100 && v <= 599) req.expect.status = v; else delete req.expect.status;
+          pruneExpect(); scheduleSave();
+        } })),
+      h('label', { class: 'row' }, h('span', { class: 'w' }, 'Response time under (ms)'),
         h('input', { type: 'number', class: 't num', min: '1', step: '1', placeholder: 'no limit', value: e.maxTimeMs ? String(e.maxTimeMs) : '', oninput: (ev) => {
           const v = Number(ev.target.value);
           req.expect = req.expect || {};
           if (Number.isInteger(v) && v > 0) req.expect.maxTimeMs = v; else delete req.expect.maxTimeMs;
           pruneExpect(); scheduleSave();
         } })),
-      h('div', { class: 'label' }, 'Assertions (all must pass, together with the expected status in Settings)'));
+      h('div', { class: 'label' }, 'Assertions (all must pass)'));
     const table = h('table', { class: 'kv asserts' });
     const body = h('tbody');
     drafts.forEach((d, i) => {
@@ -1349,7 +1353,7 @@
         if (!ASSERT_OPS[d.source].includes(d.op)) d.op = ASSERT_OPS[d.source][0];
         if (d.source === 'body') d.key = '';
         rerender();
-      } }, Object.keys(ASSERT_OPS).map((x) => h('option', { value: x }, x)));
+      } }, Object.keys(ASSERT_OPS).map((x) => h('option', { value: x }, SOURCE_LABEL[x] || x)));
       srcSel.value = d.source;
       const keyCell = d.source === 'body'
         ? h('span', { class: 'muted' }, 'response body')
@@ -1358,7 +1362,7 @@
         d.op = ev.target.value;
         if (d.op === 'type' && !JSON_TYPES.includes(d.value)) d.value = 'string';
         rerender();
-      } }, ASSERT_OPS[d.source].map((x) => h('option', { value: x }, x)));
+      } }, ASSERT_OPS[d.source].map((x) => h('option', { value: x }, OP_LABEL[x] || x)));
       opSel.value = d.op;
       let valCell;
       if (!needsValue(d.op)) valCell = h('span', { class: 'muted' }, '-');

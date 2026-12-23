@@ -15,6 +15,7 @@ No account. No sign-in. No telemetry. Works fully offline. Free core, forever - 
 - **Auth**: basic, bearer (API keys go in a header), OAuth2 (client credentials, authorization code + PKCE with a loopback redirect), AWS SigV4, Digest, NTLM (NTLMv2), inherited folder auth, and client certificates (mTLS, also for gRPC).
 - **Environments** with `{{variables}}`; secrets live in `.env` files that stay out of git.
 - **Protocols**: HTTP, GraphQL (schema explorer and visual query builder, autocomplete, subscriptions; the schema is fetched automatically for trusted hosts), WebSocket, Server-Sent Events, Socket.IO, gRPC (unary, server, client and bidirectional streaming, proto files or reflection, mTLS, compression, health check, Copy as grpcurl).
+- **Scriptless GUI testing**: a visible **Tests** tab in every request with add/remove rows and dropdowns - status code equals, response time under, header exists/equals, body JSON path exists/equals/contains, body text contains. No JavaScript. Rows are saved in the request's JSON file (git-diffable) and run on send, in the collection runner, the CLI and MCP, with pass/fail per row in the response panel.
 - **Tests and chaining**: status, header and JSONPath assertions; capture values from one response into the next request; pre-run requests (for example a login) with conditions.
 - **Scripts**: pre- and post-request JavaScript (`pw.*`, a subset of Postman's `pm.*`) in a sandbox; results show in the response panel under Tests and Script logs.
 - **Collection runner**: run a folder, with data files (CSV/JSON), iterations, parallel runs and a standalone HTML report.
@@ -253,7 +254,7 @@ clear error instead of sending them unauthenticated. Full contract: [docs/SCHEMA
 String values may use `{{variables}}`. The extension runner and the CLI evaluate assertions with the same shared
 golden tests. Failures show expected vs received; values of secret-looking fields and headers (token, secret,
 password, api key, cookie, authorization, session) are shown as `<masked>`. Edit them in the editor's
-**Assertions** tab. Assertions never run code.
+**Tests** tab (scriptless rows with dropdowns, next to the expected status and max time). Assertions never run code.
 
 ### gRPC
 
