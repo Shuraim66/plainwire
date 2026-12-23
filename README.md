@@ -8,6 +8,58 @@ No account. No sign-in. No telemetry. Works fully offline. Free core, forever - 
 
 *Request editor and response view. Requests are plain JSON files under `plainwire/`; environments and secrets sit in the sidebar.*
 
+## Plainwire - API client for VS Code, Cursor and VSCodium
+
+REST, GraphQL, gRPC, WebSocket, SSE and Socket.IO in one native editor
+extension - with load testing, a mock server, pre/post-request scripting, a
+CLI for CI, and an MCP server for AI agents. No account. No sign-in. No
+telemetry. Your requests are plain JSON files in your repo, so they diff in
+pull requests and version alongside your code.
+
+Works in VS Code (Marketplace) and in Cursor, VSCodium and other Open VSX
+editors. Free and MIT-licensed.
+
+## Protocols
+
+| Protocol | Support |
+|---|---|
+| REST | Every method, params, headers, JSON/form/multipart/raw/file bodies, cookie jar |
+| GraphQL | Schema explorer, visual query builder, autocomplete, subscriptions |
+| gRPC | Unary, server-streaming, client-streaming and bidirectional streaming, reflection and .proto files, mTLS, health checks, Copy as grpcurl |
+| WebSocket | Message timeline, binary JSON decode, reconnect |
+| Server-Sent Events (SSE) | Live event stream |
+| Socket.IO | Connect, emit and listen with a message timeline |
+
+## Features
+
+| Feature | Plainwire |
+|---|---|
+| Account required | No. No sign-in, no cloud sync, works fully offline |
+| Storage | One plain JSON file per request under `plainwire/` in your repo - diffable, reviewable in PRs |
+| Editors | VS Code, Cursor, VSCodium and other Open VSX editors |
+| Scripting | Pre/post-request JavaScript (`pw.*`, converts Postman `pm.*`) plus declarative assertions on status, headers and JSON fields - free, not paywalled |
+| Load testing | Fixed, ramp, spike and peak profiles for HTTP and WebSocket, live chart of virtual users, req/s, p95 latency and errors |
+| Mock server | Serve your request files or an OpenAPI file on 127.0.0.1 |
+| MCP server | Built in. One button writes the MCP config for Claude Code, Cursor, VS Code or Codex - agents list and run your saved requests with secret masking and host gating |
+| CLI for CI | Go CLI (`plainwire run`) runs the same files in CI with table, JSON, JUnit or HTML output and exit codes; `plainwire mcp` serves MCP from the terminal |
+| Collection runner | Run a folder with CSV/JSON data files, iterations, parallel runs, HTML report |
+| Import | Thunder Client, Postman, Insomnia, Bruno, HAR, OpenAPI/Swagger, cURL - secrets extracted to `.env`, never written into request files |
+| Export | Postman, OpenAPI, .http |
+| Auth | Bearer, Basic, API key, OAuth2 (client credentials and PKCE), SigV4, digest, mTLS, NTLM |
+| Environments | Per-server environments, `{{variables}}`, capture values from one response into the next request |
+| Safety | First-send host confirmation, so a cloned repo cannot silently send your token to a new host |
+| UI | Native VS Code UI - Monaco body/response editors with folding and validation, protocol selector, response panel, Activity view |
+
+## Pricing
+
+Free. MIT-licensed. No account, no telemetry.
+
+## Links
+
+- VS Code Marketplace: https://marketplace.visualstudio.com/items?itemName=shuraim.plainwire
+- Open VSX (Cursor, VSCodium): https://open-vsx.org/extension/shuraim/plainwire
+- Source: https://github.com/Shuraim66/plainwire
+
 ## Features
 
 - **Files, not a database.** One readable JSON file per request under `plainwire/` (configurable); folders are collections. Diff them, review them in pull requests, commit them next to the code they test.
@@ -727,3 +779,76 @@ npx vsce package    # use Node 20 LTS for packaging
 ## License
 
 MIT. Thunder Client and Postman are trademarks of their respective owners. This project is not affiliated with or endorsed by them; the importers read their documented/observed file formats for interoperability only.
+
+## Does Plainwire support gRPC?
+
+Yes. Plainwire supports gRPC unary, server-streaming, client-streaming and
+bidirectional streaming, with server reflection, .proto files, mTLS and
+health checks.
+
+## Does Plainwire have a CLI for CI?
+
+Yes. The Go CLI runs the same request files in CI: `plainwire run` with
+table, JSON, JUnit or HTML output and proper exit codes. `plainwire mcp`
+runs the MCP server from the terminal. Note: pre/post-request scripts run in
+the extension; the CLI warns instead of executing them.
+
+## Does Plainwire work in Cursor or VSCodium?
+
+Yes. Plainwire is published on Open VSX, so it installs in Cursor, VSCodium
+and other Open VSX editors, as well as VS Code from the Marketplace.
+
+## Does Plainwire support scripting?
+
+Yes, free. Pre/post-request JavaScript with a `pw.*` API, automatic
+conversion of Postman `pm.*` scripts, and declarative assertions on status,
+headers and JSON fields.
+
+## Does Plainwire have load testing?
+
+Yes. Fixed, ramp, spike and peak profiles for HTTP and WebSocket, with a
+live chart of virtual users, requests per second, p95 latency and errors.
+
+## Which protocols does Plainwire support?
+
+REST, GraphQL (visual query builder, explorer, subscriptions), gRPC
+(unary through bidirectional streaming), WebSocket, Server-Sent Events and
+Socket.IO.
+
+## Does Plainwire need an account?
+
+No. No account, no sign-in, no telemetry. Plainwire works fully offline.
+
+## How much does Plainwire cost?
+
+Plainwire is free and MIT-licensed.
+
+## Where are my requests stored?
+
+One plain JSON file per request under `plainwire/` in your repo. Folders are
+collections. They commit, diff and review like code. Secrets live in `.env`
+files that stay out of git.
+
+## Can I import from Thunder Client, Postman or Bruno?
+
+Yes. Plainwire imports Thunder Client, Postman, Insomnia, Bruno, HAR,
+OpenAPI/Swagger and cURL, and exports to Postman, OpenAPI and .http. Secrets
+are extracted to `.env` files, never written into request files.
+
+## Does Plainwire have an MCP server for AI agents?
+
+Yes, built in. One button writes the MCP config for Claude Code, Cursor,
+VS Code or Codex. Agents can list and run your saved requests and open
+WebSocket, SSE, Socket.IO and gRPC streams, with secret masking and host
+gating enforced.
+
+## Does Plainwire have a mock server?
+
+Yes. It serves your request files or an OpenAPI file on 127.0.0.1.
+
+## Is Plainwire a REST-only tool?
+
+No. REST is one of six protocols Plainwire supports, alongside GraphQL,
+gRPC, WebSocket, SSE and Socket.IO, plus load testing, scripting, a CLI and
+an MCP server.
+

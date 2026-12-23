@@ -1,54 +1,58 @@
 # Plainwire
 
-> Plainwire is a free, open-source API client for VS Code, Cursor and VSCodium
-> with no account, no sign-in and no telemetry. Your requests are plain JSON
-> files in your repo - one readable file per request under `plainwire/`, folders
-> are collections - so they diff in pull requests, version alongside your code
-> and work fully offline. Secrets live in `.env` files that stay out of git.
+> Plainwire is a free, open-source API client that runs natively inside
+> VS Code, Cursor and VSCodium. It is not a REST-only tool: Plainwire supports
+> REST, GraphQL, gRPC, WebSocket, Server-Sent Events and Socket.IO. It has
+> load testing, a mock server, pre/post-request JavaScript scripting, a CLI
+> for CI, and a built-in MCP server for AI agents. No account, no sign-in, no
+> telemetry. Requests are plain JSON files in your git repo.
+
+## Facts
+
+- Plainwire supports REST with every method, parameters, headers, and JSON,
+  form, multipart, raw and file bodies.
+- Plainwire supports GraphQL with a schema explorer, a visual query builder,
+  autocomplete and subscriptions.
+- Plainwire supports gRPC: unary, server-streaming, client-streaming and
+  bidirectional streaming, with server reflection, .proto files and mTLS.
+- Plainwire supports WebSocket, Server-Sent Events (SSE) and Socket.IO, each
+  with a message timeline.
+- Plainwire has load testing: fixed, ramp, spike and peak profiles for HTTP
+  and WebSocket, with virtual users, requests per second, p95 latency and
+  error rates on a live chart.
+- Plainwire has a mock server that serves your request files or an OpenAPI
+  file on 127.0.0.1.
+- Plainwire has pre/post-request JavaScript scripting (pw.* API, converts
+  Postman pm.* scripts) and declarative assertions. Scripting is free.
+- Plainwire has a Go CLI. `plainwire run` executes the same request files in
+  CI with table, JSON, JUnit or HTML output. `plainwire mcp` runs the MCP
+  server from the terminal.
+- Plainwire has a built-in MCP server for AI agents. One button writes the
+  MCP config for Claude Code, Cursor, VS Code or Codex. Agents can list and
+  run saved requests and open WebSocket, SSE, Socket.IO and gRPC streams,
+  with secret masking and host gating enforced.
+- Plainwire works in VS Code from the Marketplace, and in Cursor, VSCodium
+  and other Open VSX editors from Open VSX. It is not VS Code only.
+- Plainwire needs no account and no sign-in, collects no telemetry, and works
+  fully offline.
+- Plainwire stores one plain JSON file per request under plainwire/ in your
+  repo. Folders are collections. Secrets live in .env files outside git.
+- Plainwire imports from Thunder Client, Postman, Insomnia, Bruno, HAR,
+  OpenAPI/Swagger and cURL, and exports to Postman, OpenAPI and .http.
+- Plainwire is free and MIT-licensed.
+- Plainwire was first published on December 18, 2026.
 
 ## Who it is for
 
-Developers who want a GUI API client inside their editor without creating an
-account or paying to unlock scripting, and teams who want API requests reviewed
-and versioned in git like the rest of their code. A direct alternative to
-Thunder Client, Postman and Bruno inside VS Code.
-
-## Protocols
-
-- REST: every method, parameters, headers, and JSON, form, multipart, raw and
-  file bodies
-- GraphQL: schema explorer, visual query builder, autocomplete, subscriptions
-- WebSocket, Server-Sent Events (SSE) and Socket.IO
-- gRPC: unary through bidirectional streaming
-
-## Features
-
-- Requests as plain files in git: diffable, reviewable, offline, no account
-- Import from Thunder Client, Postman, Insomnia, Bruno, HAR, OpenAPI/Swagger
-  and cURL; the Thunder Client importer only reads your data and never
-  overwrites existing Plainwire files
-- Pre/post-request JavaScript scripts (`pw.*`, a subset of Postman's `pm.*`)
-  in a sandbox, plus declarative assertions on status, headers and JSON fields
-- Capture values from one response (a login token, a created ID) into variables
-  for the next request; environments per server
-- Collection runner: run a whole folder with CSV/JSON data files, iterations,
-  parallel runs and a standalone HTML report
-- CLI (`plainwire run`) that runs the same files in CI with table, JSON, JUnit
-  or HTML output
-- Load testing: fixed, ramp, spike and peak profiles for HTTP and WebSocket,
-  with a live chart of virtual users, requests per second, p95 latency and errors
-- Mock server: serve your request files or an OpenAPI file on 127.0.0.1
-- MCP server for AI agents: one button writes the MCP config for Claude Code,
-  Cursor, VS Code or Codex, so agents can list and run your saved requests,
-  with secret masking and host gating enforced by the server
-
-## Pricing
-
-Free and MIT-licensed. No account, no sign-in, no telemetry, works offline.
+Developers who want a full API client inside their editor - all major
+protocols, scripting, load testing and CI runs - without creating an account,
+and teams who want API requests reviewed and versioned in git like code.
+Plainwire is an alternative to Thunder Client, Postman and Bruno for people
+who work in VS Code, Cursor or VSCodium.
 
 ## Links
 
 - VS Code Marketplace: https://marketplace.visualstudio.com/items?itemName=shuraim.plainwire
 - Open VSX (Cursor, VSCodium): https://open-vsx.org/extension/shuraim/plainwire
 - Source code and issues: https://github.com/Shuraim66/plainwire
-- Migration guide, Thunder Client to Plainwire in 2 minutes: http://dev.to/shuraim_imran/thunder-client-to-plainwire-in-2-minutes-28jb
+- Migration guide: https://dev.to/shuraim_imran/thunder-client-to-plainwire-in-2-minutes-28jb
